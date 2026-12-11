@@ -121,7 +121,7 @@ const lampsHold = Object.values(PIXEL_PALETTES).every((palette) => {
     && PIXEL_RAMPS.lantern.includes(nearestEntry(0xcb891c, palette).hex) && [16, 8, 0].every((s) => ((nearestEntry(0xf0f2f4, palette).hex >> s) & 255) >= 0xe0);
 });
 check('lamps keep their colour in every look (red tail, amber windows and lanterns, white headlights)', lampsHold);
-check('whole-number pixel scale of about 270 rows', pixelScale(1080) === 4 && pixelScale(720) === 3 && pixelScale(300) === 2 && pixelScale(2160) === 8);
+check('whole-number pixel scale of about 480 rows', pixelScale(1080) === 2 && pixelScale(1440) === 3 && pixelScale(300) === 2 && pixelScale(2160) === 5);
 // PixelPass's 32^3 LUT lists 8 candidates per cell; the shader picks among them exactly, so the true nearest must be there.
 let lutSeed = 7;
 const lutMisses = Object.values(PIXEL_PALETTES).reduce((sum, palette) => {

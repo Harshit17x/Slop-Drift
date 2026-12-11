@@ -2,20 +2,22 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { PALETTE_MAX, hexToOklab, paletteFor } from './palettes.js';
 
-// Picsell's pixel-art frame (pixelcore's rules for the final image): the scene renders at about 270 rows into a small
+// Picsell's pixel-art frame (pixelcore's rules for the final image): the scene renders at about 480 rows into a small
 // target, which is tone-mapped like the screen would be and snapped to the look's palette by Oklab nearest, still at
-// that size; a last pass shows each art pixel as an exact k x k block (whole-number scale, never a fraction). A 4x4
-// ordered dither runs only at the seam between two steps of one ramp, so gradients step cleanly and no unrelated hue
-// is ever mixed in. Every per-pixel cost except the final block copy runs on the small target.
+// that size; a last pass shows each art pixel as an exact k x k block (whole-number scale, never a fraction). No
+// dither: a screen-anchored pattern crawls under a moving camera (pixelcore keeps it at 0-0.06, and 0 off the art's
+// own plane), so gradients step in clean flat bands. A join pass then folds lone pixels into their neighbours
+// (pixelcore: lone pixels under 1 %), keeping sparks brighter than their surround. Every per-pixel cost except the
+// final block copy runs on the small target.
 //
 // The light is what makes pixel art read as a place (pixelcore's "lit, layered, living"), so before the snap the
 // small frame also gets: glow halos from a quarter-size bright pass (the snap turns them into stepped rings around
-// lamps, windows and mushrooms), a dark ink edge on silhouettes (depth, so planes never outline themselves), and haze
-// laid in flat depth bands like painted parallax planes. Cars are not art: they are hidden from the small frame (their
-// shadows stay) and drawn afterwards at full resolution, depth-tested against the world.
+// lamps, windows and mushrooms), a dark ink edge where a silhouette stands well clear of what is behind it (drawn two
+// steps down its own ramp, never a foreign dark), and haze laid in flat depth bands like painted parallax planes.
+// Cars are not art: they are hidden from the small frame (their shadows stay) and drawn afterwards at full
+// resolution, depth-tested against the world.
 
-const TARGET_ROWS = 270;
-const SEAM = 0.12; // half-width of the seam dither band (0 = hard steps)
+const TARGET_ROWS = 480; // small cells: 2x2 screen pixels at 1080p, 3x3 at 1440p
 // Palette LUT: per cell of display sRGB, the 8 entries nearest its centre (two RGBA texels). The shader measures the
 // exact Oklab distance to just those 8, which matched a full 64-entry search on 400k random colours per look.
 const LUT_SIZE = 32;
@@ -104,7 +106,6 @@ uniform float uFar;
 uniform highp sampler3D tLut;
 uniform vec4 uLab[${PALETTE_MAX}]; // Oklab, ramp in w
 uniform vec3 uRgb[${PALETTE_MAX}];
-uniform float uSeam;
 
 vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 vec3 oklab(vec3 c) {
@@ -118,12 +119,6 @@ vec3 oklab(vec3 c) {
     1.9779984951 * lms.x - 2.4285922050 * lms.y + 0.4505937099 * lms.z,
     0.0259040371 * lms.x + 0.7827717662 * lms.y - 0.8086757660 * lms.z);
 }
-float bayer4(ivec2 p) {
-  int i = (p.x & 3) + 4 * (p.y & 3);
-  int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
-  return (float(m[i]) + 0.5) / 16.0;
-}
-
 float viewDistance(ivec2 p) {
   float z = texelFetch(tDepth, clamp(p, ivec2(0), textureSize(tDepth, 0) - 1), 0).r;
   return z >= 0.99999 ? 1e6 : -perspectiveDepthToViewZ(z, uNear, uFar);
@@ -133,16 +128,21 @@ void main() {
   ivec2 texel = ivec2(gl_FragCoord.xy);
   vec3 colour = texelFetch(tScene, texel, 0).rgb;
   float d = viewDistance(texel);
+  bool ink = false;
   if (d < 1e5) {
     // Haze in four flat bands (painted planes, not a smooth ramp); the sky already is the haze.
     float band = floor(clamp((d - 70.0) / 650.0, 0.0, 1.0) * 4.0) / 4.0;
     colour = mix(colour, uHaze, band * uHazeAmount);
-    // Ink edge: a pixel clearly nearer than its neighbours on an axis is a silhouette. 1/distance is affine across
-    // a plane in screen space, so ground and walls seen at a grazing angle never outline themselves.
-    float inv = 1.0 / d;
-    float lapX = inv - 0.5 * (1.0 / viewDistance(texel + ivec2(1, 0)) + 1.0 / viewDistance(texel - ivec2(1, 0)));
-    float lapY = inv - 0.5 * (1.0 / viewDistance(texel + ivec2(0, 1)) + 1.0 / viewDistance(texel - ivec2(0, 1)));
-    if (max(lapX, lapY) > 0.06 * inv) colour *= 0.5;
+    // Ink edge: on an axis, one neighbour on the same surface and the other well behind (background about 1.7x as
+    // far). 1/distance is affine across a plane in screen space, so ground and walls at a grazing angle never
+    // outline themselves, tufts against their own ground stay clean, and 1-pixel motes and tips (both neighbours
+    // behind) keep their colour.
+    float inv = 1.0 / d, e = 0.2 * inv;
+    float iL = 1.0 / viewDistance(texel - ivec2(1, 0)), iR = 1.0 / viewDistance(texel + ivec2(1, 0));
+    float iD = 1.0 / viewDistance(texel - ivec2(0, 1)), iU = 1.0 / viewDistance(texel + ivec2(0, 1));
+    // Nothing past 400 m: the far hill rings are flat depth planes, and outlined they read as wire lines in the sky.
+    ink = d < 400.0 && ((inv - 0.5 * (iL + iR) > e && min(inv - iL, inv - iR) < e)
+       || (inv - 0.5 * (iD + iU) > e && min(inv - iD, inv - iU) < e));
   }
   // Glow: the quarter-size bright pass, spread over about ten art pixels; the snap steps it into rings.
   vec2 g = (vec2(texel) + 0.5) / vec2(textureSize(tScene, 0));
@@ -160,20 +160,35 @@ void main() {
   ivec4 b = ivec4(texelFetch(tLut, cell + ivec3(1, 0, 0), 0) * 255.0 + 0.5);
   int cand[8] = int[8](a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w);
   vec3 lab = oklab(toLinear(srgb));
-  int first = 0, second = 0;
-  float d1 = 1e9, d2 = 1e9;
+  int pick = 0;
+  float best = 1e9;
   for (int k = 0; k < 8; k++) {
     int i = cand[k];
     vec3 e = uLab[i].xyz - lab;
     float d = dot(e, e);
-    if (d < d1) { d2 = d1; second = first; d1 = d; first = i; }
-    else if (d < d2) { d2 = d; second = i; }
+    if (d < best) { best = d; pick = i; }
   }
-  // Seam dither: only between two steps of the same ramp, only near the midpoint between them.
-  float t = sqrt(d1) / max(sqrt(d1) + sqrt(d2), 1e-6);
-  bool seam = uSeam > 0.0 && uLab[first].w == uLab[second].w && t > 0.5 - uSeam;
-  int pick = seam && bayer4(texel) < (t - (0.5 - uSeam)) / (2.0 * uSeam) ? second : first;
+  // Ink: two steps down the pixel's own ramp (ramps are stored dark to light, side by side).
+  if (ink) for (int s = 0; s < 2; s++) if (pick > 0 && uLab[pick - 1].w == uLab[pick].w) pick--;
   gl_FragColor = vec4(uRgb[pick], 1.0);
+}`;
+
+// pixelcore's join: a pixel with no equal 4-neighbour that is not a link of a 45-degree line takes its neighbours'
+// colour, unless it is brighter than all of them (stars, fireflies, lamp specks stay).
+const joinShader = /* glsl */ `
+uniform sampler2D tArt;
+const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
+bool same(vec3 a, vec3 b) { return all(lessThan(abs(a - b), vec3(0.002))); }
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), hi = textureSize(tArt, 0) - 1;
+  #define AT(x, y) texelFetch(tArt, clamp(p + ivec2(x, y), ivec2(0), hi), 0).rgb
+  vec3 c = AT(0, 0), l = AT(-1, 0), r = AT(1, 0), u = AT(0, 1), d = AT(0, -1);
+  bool lone = !same(c, l) && !same(c, r) && !same(c, u) && !same(c, d)
+    && !(same(c, AT(-1, 1)) && same(c, AT(1, -1))) && !(same(c, AT(1, 1)) && same(c, AT(-1, -1)));
+  bool spark = dot(c, Y) > max(max(dot(l, Y), dot(r, Y)), max(dot(u, Y), dot(d, Y))) + 0.1;
+  vec3 m = same(l, r) || same(l, u) || same(l, d) ? l : same(r, u) || same(r, d) ? r : same(u, d) ? u
+    : ((p.x ^ p.y) & 1) == 1 ? l : r;
+  gl_FragColor = vec4(lone && !spark ? m : c, 1.0);
 }`;
 
 export class PixelPass {
@@ -216,14 +231,22 @@ export class PixelPass {
         tLut: { value: this.lut },
         uLab: { value: Array.from({ length: PALETTE_MAX }, () => new THREE.Vector4()) },
         uRgb: { value: Array.from({ length: PALETTE_MAX }, () => new THREE.Vector3()) },
-        uSeam: { value: SEAM },
       },
       vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: snapShader,
       depthTest: false, depthWrite: false, toneMapped: false,
     });
+    this.joined = new THREE.WebGLRenderTarget(1, 1, {
+      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false,
+    });
+    this.join = new THREE.ShaderMaterial({
+      uniforms: { tArt: { value: this.art.texture } },
+      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: joinShader,
+      depthTest: false, depthWrite: false, toneMapped: false,
+    });
     this.blit = new THREE.ShaderMaterial({
-      uniforms: { tArt: { value: this.art.texture }, tDepth: { value: this.target.depthTexture }, uScale: { value: this.scale } },
+      uniforms: { tArt: { value: this.joined.texture }, tDepth: { value: this.target.depthTexture }, uScale: { value: this.scale } },
       vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
       // The world's depth goes to the screen with its colour, so the full-resolution cars are hidden behind it.
       fragmentShader: `uniform sampler2D tArt; uniform sampler2D tDepth; uniform int uScale;
@@ -273,6 +296,7 @@ export class PixelPass {
     if (this.target.width !== w || this.target.height !== h) {
       this.target.setSize(w, h);
       this.art.setSize(w, h);
+      this.joined.setSize(w, h);
       this.glow.setSize(Math.ceil(w / GLOW_DOWN), Math.ceil(h / GLOW_DOWN));
     }
     const u = this.snap.uniforms;
@@ -313,6 +337,9 @@ export class PixelPass {
       this.quad.render(renderer);
       renderer.setRenderTarget(this.art);
       this.quad.material = this.snap;
+      this.quad.render(renderer);
+      renderer.setRenderTarget(this.joined);
+      this.quad.material = this.join;
       this.quad.render(renderer);
       renderer.setRenderTarget(prior);
       this.quad.material = this.blit;
@@ -363,6 +390,8 @@ export class PixelPass {
     this.target.depthTexture?.dispose();
     this.target.dispose();
     this.art.dispose();
+    this.joined.dispose();
+    this.join.dispose();
     this.glow.dispose();
     this.bright.dispose();
     this.lut.dispose();

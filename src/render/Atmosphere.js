@@ -180,6 +180,8 @@ const PAPER_OVERRIDES = Object.freeze({
 // palette (render/pixel/palettes.js), so the sky comes out banded and the haze reads as distinct depth bands. Fill low,
 // key strong: lit-to-shadow about 2:1 in lightness, with tinted hemispheres so shadows keep a hue instead of going grey.
 // envIntensity stays low because only the terrain is PBR: a bright sky probe would light it apart from the toon pieces.
+// No scene fog: PixelPass lays the haze in flat bands, and a smooth fog ramp under them adds contours that swim
+// (pixelcore: depth planes or fog, never both). fogColor is still the bands' colour.
 const PIXEL_OVERRIDES = Object.freeze({
   // Crisp fantasy noon: a high warm key, a clear blue sky banding from deep zenith to a pale rim, white clouds.
   day: Object.freeze({
@@ -187,7 +189,7 @@ const PIXEL_OVERRIDES = Object.freeze({
     turbidity: 2.6, rayleigh: 1.4, mie: 0.004, mieG: 0.8,
     exposure: 0.52, sun: 0xfff0d0, sunIntensity: 5,
     hemiSky: 0xb8d8ff, hemiGround: 0x4f6a3a, hemiIntensity: 2, envIntensity: 0.12,
-    fogDensity: 0.00055, fogTint: 0xcfe2f4, fogGain: 1,
+    fogDensity: 0, fogTint: 0xcfe2f4, fogGain: 1,
     clouds: 0.4, cloudDensity: 0.45, stars: 0, moon: false,
   }),
   // Golden hour: the sky's sun sits on the western rim, so thick air bands it red, gold and pale over an indigo dome,
@@ -198,7 +200,7 @@ const PIXEL_OVERRIDES = Object.freeze({
     turbidity: 6, rayleigh: 3.2, mie: 0.006, mieG: 0.84,
     exposure: 1.1, sun: 0xffa050, sunIntensity: 7.5,
     hemiSky: 0xb09ae0, hemiGround: 0x6a4058, hemiIntensity: 2.4, envIntensity: 0.1,
-    fogDensity: 0.0007, fogColor: 0x9a5a68,
+    fogDensity: 0, fogColor: 0x9a5a68,
     clouds: 0.5, cloudDensity: 0.45, stars: 0.1, moon: false,
   }),
   // Moonlit: a cool key high in the south-south-west casts real shadows, a strong blue-teal sky fill keeps the shadows
@@ -209,7 +211,7 @@ const PIXEL_OVERRIDES = Object.freeze({
     turbidity: 1, rayleigh: 0.6, mie: 0.0005, mieG: 0.6,
     exposure: 0.7, sun: 0x9fb2ff, sunIntensity: 5.5,
     hemiSky: 0x5a7ad0, hemiGround: 0x2a3060, hemiIntensity: 4, envIntensity: 0.15,
-    fogDensity: 0.0006, fogColor: 0x343c78,
+    fogDensity: 0, fogColor: 0x343c78,
     clouds: 0.1, cloudDensity: 0.25, stars: 0.95, moon: true,
   }),
 });
@@ -319,6 +321,13 @@ export class Atmosphere {
     shadowCamera.far = SHADOW_DISTANCE * 2;
     shadowCamera.updateProjectionMatrix();
     scene.add(this.sun, this.sun.target);
+    if (world?.config?.map === 'pixel') {
+      // three's PCF spins its taps by per-pixel screen noise: at art size every penumbra pixel snaps differently and
+      // the edge fizzes and crawls. Radius 0 collapses the taps to one hardware-filtered lookup: a clean edge.
+      this.sun.shadow.radius = 0;
+      // Below ~7 degrees the clouds' top two octaves change faster than an art pixel, so the horizon fizzes.
+      this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace('i < 4;', 'i < 2;');
+    }
 
     this.hemisphere = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
     this.hemisphere.name = 'AtmosphereHemisphere';

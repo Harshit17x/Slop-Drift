@@ -603,7 +603,7 @@ export class Game {
     this.scene.add(this.car.group);
     this.cameraRig = new CameraRig({ world: this.world });
     this.cameraRig.cockpitEye = this.car.cockpitEye;
-    this.effects = new Effects(this.scene);
+    this.effects = new Effects(this.scene, { pixel: this.map?.id === 'pixel' });
     this.damage = new CarDamage({ scene: this.scene, world: this.world, effects: this.effects });
     this.damage.attach(this.car);
   }
@@ -2429,7 +2429,7 @@ export class Game {
     this.scenery?.setQuality?.(quality);
     this.roads?.setQuality?.(quality);
     this.landmarks?.setQuality?.(quality);
-    // Picsell: 270 rows can't resolve a 4096 shadow map; 2048 every frame costs less than Ultra's 4096 at 30 Hz.
+    // Picsell: ~480 art rows can't resolve a 4096 shadow map; 2048 every frame costs less than Ultra's 4096 at 30 Hz.
     this.atmosphere?.setQuality?.(this.map?.id === 'pixel' && quality.shadowMapSize > 2048 ? { ...quality, shadowMapSize: 2048 } : quality);
     this.effects?.setQuality?.(quality);
     this.car?.setQuality?.(quality);
@@ -2465,7 +2465,7 @@ export class Game {
   }
 
   usesDynamicResolution() {
-    // Picsell renders ~270 rows at any buffer size: a smaller buffer only changes k (and can raise the row count).
+    // Picsell renders ~480 rows at any buffer size: a smaller buffer only changes k (and can raise the row count).
     if (this.map?.id === 'pixel') return false;
     return this.settings.quality === 'Auto' ||
       (['apex', 'paper'].includes(this.map?.id) && ['Low','Medium'].includes(this.settings.quality));
@@ -2481,7 +2481,7 @@ export class Game {
     // Picsell: the browser must scale the buffer to the screen by a whole number, or art blocks come out uneven and
     // blurred (a 1.25 or 1.5 Windows display scaled a capped buffer up by a fraction). So the buffer is the device
     // size divided by floor(ratio): 1:1 on fractional screens, CSS size scaled up exactly on 2x and 3x ones. The art
-    // is ~270 rows either way; only the block copy and the cars run at buffer size.
+    // is ~480 rows either way; only the block copy and the cars run at buffer size.
     const pixel = this.map?.id === 'pixel';
     this.canvas.style.imageRendering = pixel ? 'pixelated' : '';
     const device = window.devicePixelRatio || 1;

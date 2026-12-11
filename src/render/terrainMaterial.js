@@ -552,6 +552,9 @@ const FRAGMENT_COLOR = /* glsl */ `
     albedo = mix(albedo, vec3(0.156, 0.156, 0.216), step(0.5, steep));
     terrainWorldNormal = nW;
     terrainRoughness = 1.0;
+    // Flat light like the toon pieces: no smooth gully ramp, and the hill's own shade lit or not.
+    terrainOcclusion = 1.0;
+    terrainSunShade = mix(0.2, 1.0, step(0.6, terrainSunShade));
   }
   #endif
   diffuseColor.rgb = albedo * mix(0.72, 1.0, min(1.0, terrainOcclusion));
@@ -574,6 +577,11 @@ reflectedLight.indirectDiffuse *= vec3(1.06, 0.97, 0.86);
 #else
 reflectedLight.directDiffuse *= terrainSunShade;
 reflectedLight.directSpecular *= terrainSunShade;
+#endif
+#ifdef PIXEL_GROUND
+// No sheen: it follows the view, so its bands would slide over the ground as the camera moves.
+reflectedLight.directSpecular = vec3(0.0);
+reflectedLight.indirectSpecular = vec3(0.0);
 #endif
 `;
 
@@ -646,6 +654,10 @@ export function createTerrainMaterial(shared, { heightMap, lodStep, skirtDepth }
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${FRAGMENT_LIGHTS_END}`);
     if (shared.uPaperFibre) shader.fragmentShader = paperLeakLights(shader.fragmentShader);
+    // Picsell: the sun in thirds, as the toon pieces step it (same mean brightness, so the ground keeps its tones).
+    if (shared.uPixelGround) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',
+      THREE.ShaderChunk.lights_physical_pars_fragment.replace('vec3 irradiance = dotNL * directLight.color;',
+        'vec3 irradiance = floor( dotNL * 3.0 + 0.5 ) / 3.0 * directLight.color;'));
   };
   material.customProgramCacheKey = () => 'slop-terrain-v8';
   material.userData.terrainUniforms = own;

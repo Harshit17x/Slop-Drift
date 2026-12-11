@@ -452,7 +452,8 @@ export class RoadView {
           float d = length( g - c - 0.15 - 0.7 * vec2( paveHash( c ), paveHash( c + 31.7 ) ) );
           if ( d < f1 ) { f2 = f1; f1 = d; id = c; } else if ( d < f2 ) f2 = d;
         }
-        float detail = smoothstep( 4.0, 7.0, 0.55 / artPx );
+        // Whole setts drop to the mean tone with distance (no half-mixed tones for the snap to band; fixed to the road).
+        float detail = step( paveHash( id + 2.9 ), smoothstep( 4.0, 7.0, 0.55 / artPx ) );
         float shade = paveHash( id + 7.3 );
         // Three close stone tones and thin slate joints: a calm road surface, not crazy paving.
         vec3 sett = shade < 0.3 ? vec3( 0.25, 0.24, 0.27 ) : shade < 0.8 ? vec3( 0.33, 0.315, 0.32 ) : vec3( 0.44, 0.40, 0.36 ); // warm greys: cool ones snap to the sky's haze

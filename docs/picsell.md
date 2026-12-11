@@ -6,17 +6,18 @@ progression are the game's own; only the world and the final image are new.
 The look follows the pixelcore skill (github.com/xikhar/pixelcore, MIT). pixelcore is a 2D engine, so none of its
 code is used; its rules are ported to three.js:
 
-- **Whole-number pixels.** The frame renders at about 270 rows and each art pixel is an exact k×k block of screen
-  pixels.
+- **Whole-number pixels.** The frame renders at about 480 rows (small cells: 2×2 at 1080p) and each art pixel is an
+  exact k×k block of screen pixels. The browser also scales the canvas by a whole number (`Game.applyPixelRatio`), so
+  1.25 and 1.5 Windows displays get even blocks too.
 - **A small hue-shifted palette per look.** Ramps run dark to light; darks drift cool toward one shared near-black and
-  lights drift warm. The lit frame is snapped to the palette by Oklab nearest. Dither appears only at the seam between
-  two steps of one ramp.
-- **Three-step toon light on flat facets.**
-- **Variation by patches, never per pixel.**
+  lights drift warm. The lit frame is snapped to the palette by Oklab nearest. No dither (a screen-locked pattern
+  crawls under a moving camera), and a join pass folds lone pixels into their neighbours.
+- **Three-step toon light on flat facets**, the ground included (its sun is stepped in thirds, no sheen).
+- **Variation by patches, never per pixel.** Smoke, skid marks, beams, glow pools and fireflies are flat tones too.
 - **One shared wind** for everything that sways, plus fireflies and mushroom glow after dark.
 - **Lit and layered**, after the pixelcore gallery: glow halos stepped into rings around every lamp, window and
-  mushroom; dark ink edges on silhouettes; haze in flat depth bands; light beams slanting through the wood and the glade;
-  rain at night.
+  mushroom; ink edges two steps down their own ramp where a silhouette within 400 m stands clear of what is behind it;
+  haze in flat depth bands (no scene fog); light beams slanting through the wood and the glade; rain at night.
 - **Cars are not pixel art.** The player's car, ghosts and other players are drawn at full resolution over the pixel
   world, depth-tested against it, and they keep their shadows.
 

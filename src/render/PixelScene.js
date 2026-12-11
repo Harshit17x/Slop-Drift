@@ -208,7 +208,7 @@ export class PixelScene {
     this.obstacles = [];
     this.clearings = [];
     this.lastCar = null;
-    this.artScale = 234; // art pixels per metre at 1 m (PixelPass's small target); update() keeps it current
+    this.artScale = 468; // art pixels per metre at 1 m (PixelPass's small target); update() keeps it current
 
     const low = (quality?.shadowMapSize ?? 2048) <= 1024;
     this.trail = new WakeTrail(low ? 3 : 8);
@@ -1495,6 +1495,12 @@ export class PixelScene {
     this.decals.finish();
     this.decals.mesh.name = 'pixel:glow';
     this.group.add(this.decals.mesh);
+    // Pixel art lights in flat steps (shared nightFx shaders, so patched here, not for PaperRazzi): pools and halos
+    // in quarter rings; fireflies as whole-pixel squares that blink on and off rather than soft growing sprites.
+    const decal = this.decals.material, fly = this.fireflies.material;
+    decal.fragmentShader = decal.fragmentShader.replace('vec3 c = mix(', 'a = floor(a * 4.0 + 0.5) / 4.0;\n          vec3 c = mix(');
+    fly.vertexShader = fly.vertexShader.replace('clamp(uScale * 0.16 / max(d, 0.5), 1.5, 9.0)', 'floor(clamp(uScale * 0.08 / max(d, 0.5), 1.0, 4.0) + 0.5)');
+    fly.fragmentShader = fly.fragmentShader.replace('exp(-r * 3.2) * vA', 'step(0.5, vA)');
 
     const v = this.site(this.pixel.marks.start + 200, 0);
     this.flocks.push({ x: v.x + 40, z: v.z, R: 70, alt: this.heightAt(v.x, v.z) + 50, speed: 0.07, phase: 1, n: 4 });
@@ -1572,7 +1578,7 @@ export class PixelScene {
           float d = -mv.z;
           bool show = fract(seed * 13.7) < uLevel[kind] && a < 0.9 && d > 1.5 && d < 110.0;
           vColor = uColors[int(aMote.z + 0.5)] * uShade[kind];
-          gl_PointSize = show ? clamp(floor(size * uScale / d + 0.5), 1.0, 5.0) : 0.0;
+          gl_PointSize = show ? clamp(floor(size * uScale / d + 0.5), 2.0, 5.0) : 0.0; // pixelcore: marks 2 px or more
           gl_Position = show ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: 'varying vec3 vColor; void main() { gl_FragColor = vec4(vColor, 1.0); }',
@@ -1622,7 +1628,7 @@ export class PixelScene {
         void main() {
           float across = 1.0 - abs(vUv.x * 2.0 - 1.0);
           float along = smoothstep(0.0, 0.25, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
-          gl_FragColor = vec4(uColor * (across * across * along * uLevel), 1.0);
+          gl_FragColor = vec4(uColor * (floor(across * across * along * 3.0 + 0.5) / 3.0 * uLevel), 1.0); // flat bands
         }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
@@ -1657,7 +1663,7 @@ export class PixelScene {
           p.y = fall - 8.0;
           p.x += fall * 0.06;
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          vFade = smoothstep(4.0, 9.0, -mv.z) * (1.0 - smoothstep(30.0, 45.0, -mv.z)); // none right at the lens: streaks, not bars
+          vFade = step(6.0, -mv.z) * step(-mv.z, 38.0); // none right at the lens: streaks, not bars; one flat tone
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `uniform float uLevel; varying float vFade;
