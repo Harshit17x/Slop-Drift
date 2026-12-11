@@ -194,23 +194,23 @@ const PIXEL_OVERRIDES = Object.freeze({
   // while the key itself stays a little higher to rake long amber light and shadows across the road. Lilac fill, a rose
   // haze. Preetham cannot make a lilac dome; the dusk ramp pulls its slate blues that way.
   sunset: Object.freeze({
-    skyElevation: 0.3, lightElevation: 15, azimuth: 255,
-    turbidity: 4, rayleigh: 3, mie: 0.004, mieG: 0.8,
-    exposure: 1, sun: 0xffa050, sunIntensity: 7.5,
-    hemiSky: 0x9a8ad8, hemiGround: 0x4a3050, hemiIntensity: 1.8, envIntensity: 0.1,
-    fogDensity: 0.0007, fogColor: 0x704050,
+    skyElevation: 2.5, lightElevation: 15, azimuth: 255,
+    turbidity: 6, rayleigh: 3.2, mie: 0.006, mieG: 0.84,
+    exposure: 1.1, sun: 0xffa050, sunIntensity: 7.5,
+    hemiSky: 0xb09ae0, hemiGround: 0x6a4058, hemiIntensity: 2.4, envIntensity: 0.1,
+    fogDensity: 0.0007, fogColor: 0x9a5a68,
     clouds: 0.5, cloudDensity: 0.45, stars: 0.1, moon: false,
   }),
   // Moonlit: a cool key high in the south-south-west casts real shadows, a strong blue-teal sky fill keeps the shadows
   // a readable dark teal and indigo (not black), and the sky's sun low over the far rim (opposite the moon) in thin air
   // leaves a navy-to-indigo dome for the night ramps to band. Exposure stays up so lamps and windows pop.
   night: Object.freeze({
-    skyElevation: 4, lightElevation: 42, azimuth: 208,
-    turbidity: 1, rayleigh: 0.8, mie: 0.0005, mieG: 0.6,
+    skyElevation: 1, lightElevation: 42, azimuth: 208,
+    turbidity: 1, rayleigh: 0.6, mie: 0.0005, mieG: 0.6,
     exposure: 0.7, sun: 0x9fb2ff, sunIntensity: 5.5,
     hemiSky: 0x5a7ad0, hemiGround: 0x2a3060, hemiIntensity: 4, envIntensity: 0.15,
     fogDensity: 0.0006, fogColor: 0x343c78,
-    clouds: 0.2, cloudDensity: 0.3, stars: 0.95, moon: true,
+    clouds: 0.1, cloudDensity: 0.25, stars: 0.95, moon: true,
   }),
 });
 

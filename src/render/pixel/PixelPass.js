@@ -7,6 +7,12 @@ import { PALETTE_MAX, hexToOklab, paletteFor } from './palettes.js';
 // that size; a last pass shows each art pixel as an exact k x k block (whole-number scale, never a fraction). A 4x4
 // ordered dither runs only at the seam between two steps of one ramp, so gradients step cleanly and no unrelated hue
 // is ever mixed in. Every per-pixel cost except the final block copy runs on the small target.
+//
+// The light is what makes pixel art read as a place (pixelcore's "lit, layered, living"), so before the snap the
+// small frame also gets: glow halos from a quarter-size bright pass (the snap turns them into stepped rings around
+// lamps, windows and mushrooms), a dark ink edge on silhouettes (depth, so planes never outline themselves), and haze
+// laid in flat depth bands like painted parallax planes. Cars are not art: they are hidden from the small frame (their
+// shadows stay) and drawn afterwards at full resolution, depth-tested against the world.
 
 const TARGET_ROWS = 270;
 const SEAM = 0.12; // half-width of the seam dither band (0 = hard steps)
@@ -15,6 +21,16 @@ const SEAM = 0.12; // half-width of the seam dither band (0 = hard steps)
 const LUT_SIZE = 32;
 const LUT_PICKS = 8;
 const luts = new WeakMap(); // palette -> Uint8Array
+const CAR_LAYER = 7; // unused elsewhere: marks the full-resolution car pass
+const GLOW_DOWN = 4; // the bright pass runs at a quarter of the art size
+// Per look: glow threshold (scene-linear luminance, before exposure), glow gain, haze strength of the farthest band.
+const LOOK_FX = Object.freeze({
+  day: Object.freeze({ threshold: 3.5, glow: 0.45, haze: 0.32 }),
+  sunset: Object.freeze({ threshold: 1.3, glow: 0.8, haze: 0.38 }),
+  night: Object.freeze({ threshold: 0.42, glow: 1.5, haze: 0.28 }),
+});
+// Hides a car from the small frame but keeps it in the shadow pass (which uses its own depth material).
+const HIDDEN = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false });
 
 /** Screen pixels per art pixel for a drawing buffer this many pixels high. */
 export function pixelScale(bufferHeight) {
@@ -54,9 +70,37 @@ export function buildPaletteLut(palette, size = LUT_SIZE) {
 
 const lutFor = (palette) => luts.get(palette) || luts.set(palette, buildPaletteLut(palette)).get(palette);
 
+const brightShader = /* glsl */ `
+#include <packing>
+uniform sampler2D tScene;
+uniform sampler2D tDepth;
+uniform float uThreshold;
+uniform float uNear;
+uniform float uFar;
+void main() {
+  ivec2 base = ivec2(gl_FragCoord.xy) * ${GLOW_DOWN};
+  ivec2 last = textureSize(tScene, 0) - 1;
+  vec3 sum = vec3(0.0);
+  for (int y = 0; y < ${GLOW_DOWN}; y++) for (int x = 0; x < ${GLOW_DOWN}; x++) sum += texelFetch(tScene, min(base + ivec2(x, y), last), 0).rgb;
+  vec3 c = sum / ${GLOW_DOWN * GLOW_DOWN}.0;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  // Nothing within ~20 m glows: the headlights' pool on the road would ring the car with a halo.
+  float z = texelFetch(tDepth, min(base + ${GLOW_DOWN / 2}, last), 0).r;
+  float near = smoothstep(12.0, 24.0, -perspectiveDepthToViewZ(z, uNear, uFar));
+  gl_FragColor = vec4(c * near * max(l - uThreshold, 0.0) / max(l, 1e-4), 1.0);
+}`;
+
 const snapShader = /* glsl */ `
 #include <tonemapping_pars_fragment>
+#include <packing>
 uniform sampler2D tScene;
+uniform sampler2D tDepth;
+uniform sampler2D tGlow;
+uniform float uGlow;
+uniform vec3 uHaze;
+uniform float uHazeAmount;
+uniform float uNear;
+uniform float uFar;
 uniform highp sampler3D tLut;
 uniform vec4 uLab[${PALETTE_MAX}]; // Oklab, ramp in w
 uniform vec3 uRgb[${PALETTE_MAX}];
@@ -80,10 +124,37 @@ float bayer4(ivec2 p) {
   return (float(m[i]) + 0.5) / 16.0;
 }
 
+float viewDistance(ivec2 p) {
+  float z = texelFetch(tDepth, clamp(p, ivec2(0), textureSize(tDepth, 0) - 1), 0).r;
+  return z >= 0.99999 ? 1e6 : -perspectiveDepthToViewZ(z, uNear, uFar);
+}
+
 void main() {
   ivec2 texel = ivec2(gl_FragCoord.xy);
+  vec3 colour = texelFetch(tScene, texel, 0).rgb;
+  float d = viewDistance(texel);
+  if (d < 1e5) {
+    // Haze in four flat bands (painted planes, not a smooth ramp); the sky already is the haze.
+    float band = floor(clamp((d - 70.0) / 650.0, 0.0, 1.0) * 4.0) / 4.0;
+    colour = mix(colour, uHaze, band * uHazeAmount);
+    // Ink edge: a pixel clearly nearer than its neighbours on an axis is a silhouette. 1/distance is affine across
+    // a plane in screen space, so ground and walls seen at a grazing angle never outline themselves.
+    float inv = 1.0 / d;
+    float lapX = inv - 0.5 * (1.0 / viewDistance(texel + ivec2(1, 0)) + 1.0 / viewDistance(texel - ivec2(1, 0)));
+    float lapY = inv - 0.5 * (1.0 / viewDistance(texel + ivec2(0, 1)) + 1.0 / viewDistance(texel - ivec2(0, 1)));
+    if (max(lapX, lapY) > 0.06 * inv) colour *= 0.5;
+  }
+  // Glow: the quarter-size bright pass, spread over about ten art pixels; the snap steps it into rings.
+  vec2 g = (vec2(texel) + 0.5) / vec2(textureSize(tScene, 0));
+  vec2 gs = 1.5 / vec2(textureSize(tGlow, 0));
+  vec3 glow = texture2D(tGlow, g).rgb * 0.25
+    + (texture2D(tGlow, g + vec2(gs.x, 0.0)).rgb + texture2D(tGlow, g - vec2(gs.x, 0.0)).rgb
+     + texture2D(tGlow, g + vec2(0.0, gs.y)).rgb + texture2D(tGlow, g - vec2(0.0, gs.y)).rgb) * 0.125
+    + (texture2D(tGlow, g + gs).rgb + texture2D(tGlow, g - gs).rgb
+     + texture2D(tGlow, g + vec2(gs.x, -gs.y)).rgb + texture2D(tGlow, g - vec2(gs.x, -gs.y)).rgb) * 0.0625;
+  colour += glow * uGlow;
   // shortcut: ACES like every map (Game.js, Atmosphere.js); follow renderer.toneMapping if another operator is used.
-  vec3 srgb = clamp(sRGBTransferOETF(vec4(ACESFilmicToneMapping(texelFetch(tScene, texel, 0).rgb), 1.0)).rgb, 0.0, 1.0);
+  vec3 srgb = clamp(sRGBTransferOETF(vec4(ACESFilmicToneMapping(colour), 1.0)).rgb, 0.0, 1.0);
   ivec3 cell = ivec3(min(srgb * ${LUT_SIZE}.0, vec3(${LUT_SIZE - 1}.0))) * ivec3(2, 1, 1);
   ivec4 a = ivec4(texelFetch(tLut, cell, 0) * 255.0 + 0.5);
   ivec4 b = ivec4(texelFetch(tLut, cell + ivec3(1, 0, 0), 0) * 255.0 + 0.5);
@@ -114,7 +185,18 @@ export class PixelPass {
     // Half float keeps the sky and the lamps above 1.0 for the tone mapping done here; nearest, no MSAA: it is the art.
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true,
+      depthTexture: new THREE.DepthTexture(1, 1),
     });
+    this.glow = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.bright = new THREE.ShaderMaterial({
+      uniforms: { tScene: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uThreshold: { value: 1 },
+        uNear: { value: 0.1 }, uFar: { value: 1000 } },
+      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: brightShader,
+      depthTest: false, depthWrite: false, toneMapped: false,
+    });
+    this.fx = LOOK_FX.day;
+    this.hidden = []; // [object, its material, ...] for the frame being drawn
     // The snapped frame, as the palette's own sRGB bytes (no colour conversion on the way to the screen).
     this.art = new THREE.WebGLRenderTarget(1, 1, {
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false,
@@ -124,6 +206,13 @@ export class PixelPass {
     this.snap = new THREE.ShaderMaterial({
       uniforms: {
         tScene: { value: this.target.texture },
+        tDepth: { value: this.target.depthTexture },
+        tGlow: { value: this.glow.texture },
+        uGlow: { value: 0 },
+        uHaze: { value: new THREE.Color() },
+        uHazeAmount: { value: 0 },
+        uNear: { value: 0.1 },
+        uFar: { value: 1000 },
         tLut: { value: this.lut },
         uLab: { value: Array.from({ length: PALETTE_MAX }, () => new THREE.Vector4()) },
         uRgb: { value: Array.from({ length: PALETTE_MAX }, () => new THREE.Vector3()) },
@@ -134,10 +223,16 @@ export class PixelPass {
       depthTest: false, depthWrite: false, toneMapped: false,
     });
     this.blit = new THREE.ShaderMaterial({
-      uniforms: { tArt: { value: this.art.texture }, uScale: { value: this.scale } },
+      uniforms: { tArt: { value: this.art.texture }, tDepth: { value: this.target.depthTexture }, uScale: { value: this.scale } },
       vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: 'uniform sampler2D tArt; uniform int uScale; void main() { gl_FragColor = texelFetch(tArt, ivec2(gl_FragCoord.xy) / uScale, 0); }',
-      depthTest: false, depthWrite: false, toneMapped: false,
+      // The world's depth goes to the screen with its colour, so the full-resolution cars are hidden behind it.
+      fragmentShader: `uniform sampler2D tArt; uniform sampler2D tDepth; uniform int uScale;
+        void main() {
+          ivec2 p = ivec2(gl_FragCoord.xy) / uScale;
+          gl_FragColor = texelFetch(tArt, p, 0);
+          gl_FragDepth = texelFetch(tDepth, p, 0).r;
+        }`,
+      depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth, toneMapped: false,
     });
     this.quad = new FullScreenQuad(this.snap);
     // ~50 ms a look on a desktop CPU: build all three while the map loads, so the in-race look switch never hitches.
@@ -149,6 +244,7 @@ export class PixelPass {
   /** Load a look's palette ('day' | 'sunset' | 'night'; dawn shows as dusk). */
   setLook(name) {
     const palette = paletteFor(name);
+    this.fx = LOOK_FX[name === 'night' ? 'night' : name === 'sunset' || name === 'dawn' ? 'sunset' : 'day'];
     if (palette === this.look) return;
     this.look = palette;
     const u = this.snap.uniforms;
@@ -161,8 +257,11 @@ export class PixelPass {
     this.lut.needsUpdate = true;
   }
 
-  /** Draw the scene as pixel art into the current render target, normally the screen (call instead of renderer.render). */
-  render(scene, camera) {
+  /**
+   * Draw the scene as pixel art into the current render target, normally the screen (call instead of renderer.render).
+   * `cars`: roots drawn at full resolution over the art instead of in it; `haze`: the fog colour the bands fade to.
+   */
+  render(scene, camera, cars = [], haze = null) {
     const renderer = this.renderer;
     const size = renderer.getDrawingBufferSize(this.size);
     const k = (this.scale = pixelScale(size.y));
@@ -174,11 +273,31 @@ export class PixelPass {
     if (this.target.width !== w || this.target.height !== h) {
       this.target.setSize(w, h);
       this.art.setSize(w, h);
+      this.glow.setSize(Math.ceil(w / GLOW_DOWN), Math.ceil(h / GLOW_DOWN));
+    }
+    const u = this.snap.uniforms;
+    u.uNear.value = camera.near;
+    u.uFar.value = camera.far;
+    u.uGlow.value = this.fx.glow;
+    u.uHazeAmount.value = haze ? this.fx.haze : 0;
+    if (haze) u.uHaze.value.copy(haze);
+    this.bright.uniforms.uThreshold.value = this.fx.threshold;
+    this.bright.uniforms.uNear.value = camera.near;
+    this.bright.uniforms.uFar.value = camera.far;
+    const hidden = this.hidden;
+    hidden.length = 0;
+    for (const root of cars) {
+      root?.traverseVisible((node) => {
+        if (!node.material || !node.layers.test(camera.layers)) return;
+        hidden.push(node, node.material);
+        node.material = Array.isArray(node.material) ? node.material.map(() => HIDDEN) : HIDDEN;
+        node.layers.enable(CAR_LAYER);
+      });
     }
     this.blit.uniforms.uScale.value = k;
     const prior = renderer.getRenderTarget();
     const autoReset = renderer.info.autoReset;
-    const offset = camera.isPerspectiveCamera && !camera.view?.enabled;
+    let offset = camera.isPerspectiveCamera && !camera.view?.enabled;
     const aspect = camera.aspect;
     // Several draws: keep renderer.info counting the scene too (the debug panel reads it), like LiveBloom.
     if (autoReset) renderer.info.reset();
@@ -188,13 +307,28 @@ export class PixelPass {
       if (offset) camera.setViewOffset(fullW, fullH, 0, fullH - h, w, h);
       renderer.setRenderTarget(this.target);
       renderer.render(scene, camera);
+      for (let i = 0; i < hidden.length; i += 2) hidden[i].material = hidden[i + 1];
+      renderer.setRenderTarget(this.glow);
+      this.quad.material = this.bright;
+      this.quad.render(renderer);
       renderer.setRenderTarget(this.art);
       this.quad.material = this.snap;
       this.quad.render(renderer);
       renderer.setRenderTarget(prior);
       this.quad.material = this.blit;
       this.quad.render(renderer);
+      if (offset) {
+        camera.aspect = aspect; // setViewOffset set it from the buffer size
+        camera.clearViewOffset();
+        offset = false;
+      }
+      if (hidden.length) this.renderCars(scene, camera);
     } finally {
+      for (let i = 0; i < hidden.length; i += 2) {
+        hidden[i].material = hidden[i + 1];
+        hidden[i].layers.disable(CAR_LAYER);
+      }
+      hidden.length = 0;
       renderer.info.autoReset = autoReset;
       if (offset) {
         camera.aspect = aspect; // setViewOffset set it from the buffer size
@@ -203,9 +337,34 @@ export class PixelPass {
     }
   }
 
+  /** The cars at full resolution over the art: only the car layer, the world's lights, the shadow map as it stands. */
+  renderCars(scene, camera) {
+    const renderer = this.renderer;
+    const shadows = renderer.shadowMap;
+    const { autoClear } = renderer;
+    const { autoUpdate, needsUpdate } = shadows;
+    const mask = camera.layers.mask;
+    for (const child of scene.children) if (child.isLight) child.layers.enable(CAR_LAYER);
+    renderer.autoClear = false;
+    shadows.autoUpdate = false; // a car-only shadow map would wipe the world's shadows off the car
+    shadows.needsUpdate = false;
+    camera.layers.set(CAR_LAYER);
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      camera.layers.mask = mask;
+      renderer.autoClear = autoClear;
+      shadows.autoUpdate = autoUpdate;
+      shadows.needsUpdate = needsUpdate;
+    }
+  }
+
   dispose() {
+    this.target.depthTexture?.dispose();
     this.target.dispose();
     this.art.dispose();
+    this.glow.dispose();
+    this.bright.dispose();
     this.lut.dispose();
     this.snap.dispose();
     this.blit.dispose();

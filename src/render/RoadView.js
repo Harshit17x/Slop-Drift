@@ -441,8 +441,8 @@ export class RoadView {
         float artPx = max( length( fwidth( xz ) ), 1e-4 ); // metres per art pixel
         float lat = vColor.g;
         float fromEdge = vColor.b - abs( lat );
-        // Setts ~0.8 m across on a jittered grid (Voronoi, so they sit right on every bend).
-        vec2 g = xz / 0.8;
+        // Setts ~0.55 m across on a jittered grid (Voronoi, so they sit right on every bend).
+        vec2 g = xz / 0.55;
         vec2 cell = floor( g );
         vec2 id = cell;
         float f1 = 9.0;
@@ -452,17 +452,18 @@ export class RoadView {
           float d = length( g - c - 0.15 - 0.7 * vec2( paveHash( c ), paveHash( c + 31.7 ) ) );
           if ( d < f1 ) { f2 = f1; f1 = d; id = c; } else if ( d < f2 ) f2 = d;
         }
-        float detail = smoothstep( 5.0, 9.0, 0.8 / artPx );
+        float detail = smoothstep( 4.0, 7.0, 0.55 / artPx );
         float shade = paveHash( id + 7.3 );
-        vec3 sett = shade < 0.3 ? vec3( 0.195, 0.188, 0.246 ) : shade < 0.8 ? vec3( 0.323, 0.314, 0.371 ) : vec3( 0.527, 0.503, 0.527 );
-        sett = mix( sett, PAVE_JOINT, step( f2 - f1, max( 0.14, 2.0 * artPx / 0.8 ) ) );
+        // Three close stone tones and thin slate joints: a calm road surface, not crazy paving.
+        vec3 sett = shade < 0.3 ? vec3( 0.25, 0.24, 0.27 ) : shade < 0.8 ? vec3( 0.33, 0.315, 0.32 ) : vec3( 0.44, 0.40, 0.36 ); // warm greys: cool ones snap to the sky's haze
+        sett = mix( sett, vec3( 0.11, 0.105, 0.14 ), step( f2 - f1, max( 0.1, 1.6 * artPx / 0.55 ) ) );
         vec3 paving = mix( vec3( 0.29, 0.275, 0.32 ), sett, detail ); // the mean tone far off
         // Worn patches lose whole setts, so their edges follow the stones up close.
-        float worn = step( 0.72, paveNoise( mix( xz, ( id + 0.5 ) * 0.8, detail ) / 9.0 + 3.1 ) );
-        // Packed-earth wheel ruts, two per lane, coming and going along the road.
+        float worn = step( 0.84, paveNoise( mix( xz, ( id + 0.5 ) * 0.55, detail ) / 9.0 + 3.1 ) );
+        // Wheel paths, two per lane: the setts there are worn darker and smoother (earth only where whole setts are gone).
         float lane = abs( abs( lat ) - vColor.b * 0.5 );
-        float rut = step( abs( lane - 0.8 ), 0.24 ) * step( 0.5, paveNoise( xz / 6.0 ) );
-        paving = mix( paving, PAVE_EARTH, max( worn, rut ) );
+        float rut = step( abs( lane - 0.8 ), 0.3 ) * step( 0.45, paveNoise( xz / 6.0 ) );
+        paving = mix( mix( paving, paving * 0.78, rut ), PAVE_EARTH, worn );
         // A pale kerb along each edge, its blocks in two tones, a dark joint on the road side.
         float kerb = step( fromEdge, 0.5 );
         vec3 kerbStone = mix( vec3( 0.658, 0.631, 0.631 ), vec3( 0.392, 0.371, 0.413 ), step( 0.5, paveHash( floor( xz / 1.1 ) ) ) * detail );
@@ -491,7 +492,7 @@ export class RoadView {
             .replace('#include <common>', `#include <common>\n${PARS}`)
             .replace('#include <color_fragment>', soft ? TUFTS : COBBLES);
         };
-        material.customProgramCacheKey = () => (soft ? 'pixel-verge-v1' : 'pixel-cobbles-v1');
+        material.customProgramCacheKey = () => (soft ? 'pixel-verge-v1' : 'pixel-cobbles-v2');
         return material;
       };
       this.asphaltMesh = this.addMesh(this.track(asphalt.build()), pave(false), 'RoadAsphalt');

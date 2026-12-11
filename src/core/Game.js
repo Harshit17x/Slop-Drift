@@ -2338,12 +2338,18 @@ export class Game {
     if (this.state !== 'replay') this.updateHud(state);
     // The weekend's depth-of-field photo renders itself; everything else draws normally.
     // Picsell draws the frame as pixel art (render/pixel/PixelPass.js).
-    if (this.pixelPass) this.pixelPass.render(this.scene, camera);
+    if (this.pixelPass) {
+      // Cars stay as they are on every map: drawn at full resolution over the pixel world, not into it.
+      const cars = (this.pixelCars ||= []);
+      cars.length = 0;
+      cars.push(this.car?.group, this.meta?.ghostCar?.group, this.remotePlayers?.group);
+      this.pixelPass.render(this.scene, camera, cars, this.atmosphere.fogColor);
+    }
     else if (!this.apexMeeting?.renderPhoto(camera)) this.renderer.render(this.scene, camera);
     // Bloom and the speed blur each cost a full-frame copy + passes: drop them while dynamic resolution
     // is already cutting pixels.
     const blurAffordable = !this.usesDynamicResolution() || this.renderScale.scale >= 1;
-    if (blurAffordable) this.liveBloom?.apply();
+    if (blurAffordable && !this.pixelPass) this.liveBloom?.apply(); // Picsell draws its glow in pixels (PixelPass)
     if (this.state === 'running' && this.settings.motionBlur && blurAffordable && !photoCamera && !this.pixelPass) { // blur would smear the pixels
       this.speedBlur.render(this.renderer, camera, state, this.cameraRig.mode === 'cockpit', dt);
     } else this.speedBlur.boostEnvelope = 0;
@@ -2472,11 +2478,14 @@ export class Game {
     // Phones on Auto: one render pixel per CSS pixel at most. Their small dense screens hide the difference and
     // their GPUs are the bottleneck; a quality the player picked by hand is left alone.
     const cap = this.touchDevice && this.settings.quality === 'Auto' ? Math.min(1, quality.pixelRatio) : quality.pixelRatio;
-    // Picsell on a whole-number-ratio screen: a CSS-size buffer, scaled up exactly by the browser, shows the same
-    // ~270-row art with crisp blocks, and the full-size passes after it (block copy, bloom) cost 1/ratio^2.
-    const crisp = this.map?.id === 'pixel' && Number.isInteger(window.devicePixelRatio || 1);
-    this.canvas.style.imageRendering = crisp ? 'pixelated' : '';
-    const dpr = crisp ? 1 : Math.max(0.5, Math.min(window.devicePixelRatio || 1, cap) * scale);
+    // Picsell: the browser must scale the buffer to the screen by a whole number, or art blocks come out uneven and
+    // blurred (a 1.25 or 1.5 Windows display scaled a capped buffer up by a fraction). So the buffer is the device
+    // size divided by floor(ratio): 1:1 on fractional screens, CSS size scaled up exactly on 2x and 3x ones. The art
+    // is ~270 rows either way; only the block copy and the cars run at buffer size.
+    const pixel = this.map?.id === 'pixel';
+    this.canvas.style.imageRendering = pixel ? 'pixelated' : '';
+    const device = window.devicePixelRatio || 1;
+    const dpr = pixel ? device / Math.max(1, Math.floor(device)) : Math.max(0.5, Math.min(device, cap) * scale);
     if (Math.abs(this.renderer.getPixelRatio() - dpr) < 1e-3) return;
     this.renderer.setPixelRatio(dpr);
     this.onResize();
@@ -2514,6 +2523,7 @@ export class Game {
 
   onResize() {
     if (!this.renderer || !this.root) return;
+    if (this.map?.id === 'pixel') this.applyPixelRatio(); // browser zoom changes the ratio Picsell's buffer follows
     const width = Math.max(1, this.root.clientWidth || window.innerWidth);
     const height = Math.max(1, this.root.clientHeight || window.innerHeight);
     this.renderer.setSize(width, height, false);

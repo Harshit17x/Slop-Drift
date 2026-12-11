@@ -14,6 +14,11 @@ code is used; its rules are ported to three.js:
 - **Three-step toon light on flat facets.**
 - **Variation by patches, never per pixel.**
 - **One shared wind** for everything that sways, plus fireflies and mushroom glow after dark.
+- **Lit and layered**, after the pixelcore gallery: glow halos stepped into rings around every lamp, window and
+  mushroom; dark ink edges on silhouettes; haze in flat depth bands; light beams slanting through the wood and the glade;
+  rain at night.
+- **Cars are not pixel art.** The player's car, ghosts and other players are drawn at full resolution over the pixel
+  world, depth-tested against it, and they keep their shadows.
 
 ## World
 

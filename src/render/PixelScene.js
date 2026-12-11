@@ -7,7 +7,7 @@
 // Life (pixelcore: never a statue, motion held in steps): one shared wind (PaperRazzi's, render/paper/wind.js) sways
 // every tree, tuft, flower, flag and banner and bends the verge away from the car; sheep and deer graze, the sails
 // turn, flames flicker (the flame pixels only: the light pools never do), mushrooms pulse, water falls and ripples,
-// and leaves, spray, motes, petals and chimney smoke drift. Statics share one instanced mesh per shape, coloured per
+// and leaves, spray, motes, petals and fire smoke drift. Statics share one instanced mesh per shape, coloured per
 // instance, so the whole realm draws in under thirty calls. Looks change instantly.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -15,6 +15,7 @@ import { createRandom } from '../world/noise.js';
 import { WIND_LOOKS, WakeTrail, windUniforms, windify, windDir } from './paper/wind.js';
 import { Birds, Fireflies, GlowDecals } from './paper/nightFx.js';
 import { pixelScale } from './pixel/PixelPass.js';
+import { resolveAtmospherePreset } from './Atmosphere.js';
 
 // Albedo is the unlit mid-tone of each material (pixelcore: never paint light into it), taken from the ramps in
 // pixel/palettes.js; the palette snap does the rest.
@@ -38,11 +39,11 @@ const LEAF = 0, SPRAY = 1, MOTE = 2, PETAL = 3, SMOKE = 4;
 // drifting kind (leaf, spray, mote, petal, smoke) the share shown and its light; the far hill rings, nearest first
 // (unlit, so lifted to land on the palette after ACES darkens them).
 const LOOKS = Object.freeze({
-  day: { window: 0x2b2238, glow: 0, mushroom: 0.15, fireflies: 0, birds: true, water: 1,
+  day: { window: 0x2b2238, glow: 0, mushroom: 0.15, fireflies: 0, birds: true, water: 1, beams: 0.16, beam: 0xfff0c8, rain: 0,
     motes: [1, 1, 0.35, 1, 1], light: [1, 1, 1, 1, 1], hills: [0x6e9d96, 0x92c8c3, 0xbcf0f0] },
-  sunset: { window: 0xe0901e, glow: 0.6, mushroom: 0.7, fireflies: 0.5, birds: true, water: 0.8,
+  sunset: { window: 0xe0901e, glow: 0.6, mushroom: 0.7, fireflies: 0.5, birds: true, water: 0.8, beams: 0.32, beam: 0xffa860, rain: 0,
     motes: [0.8, 1, 0.7, 0.7, 1], light: [0.8, 0.85, 1, 0.8, 0.75], hills: [0x533955, 0x82445c, 0xc35a57] },
-  night: { window: 0xffd04a, glow: 1, mushroom: 1.8, fireflies: 1, birds: false, water: 0.45,
+  night: { window: 0xffd04a, glow: 1, mushroom: 1.8, fireflies: 1, birds: false, water: 0.45, beams: 0.07, beam: 0x9eaadc, rain: 1,
     motes: [0.4, 0.8, 1, 0, 0.6], light: [0.35, 0.45, 1.3, 0.35, 0.4], hills: [0x36375b, 0x424875, 0x4f598e] },
 });
 
@@ -245,6 +246,8 @@ export class PixelScene {
     this.buildStatics();
     this.buildHills();
     this.buildLife();
+    this.buildBeams();
+    this.buildRain();
     this.world.setObstacles?.(this.obstacles);
     this.setTimeOfDay('day');
   }
@@ -475,11 +478,10 @@ export class PixelScene {
     }
     const door = front(0, d / 2 + 0.06);
     this.put('box', { x: door.x, y, z: door.z, yaw, sx: 1.3, sy: 2.5, sz: 0.24, color: COLOR.darkBark });
-    // A chimney at one gable end, on the ridge; its smoke leans downwind.
+    // A chimney at one gable end, on the ridge (no smoke: a puff over every roof read as noise).
     const chimney = this.local(x, z, yaw, (random() < 0.5 ? -1 : 1) * (w / 2 - 1.3), 0);
     const top = y + h + roofH + 0.7;
     this.put('box', { x: chimney.x, y: y + h, z: chimney.z, yaw, sx: 0.9, sy: top - y - h, sz: 0.9, color: COLOR.darkStone });
-    this.puff(chimney.x, top, chimney.z, 5);
     // Now and then a barrel and a crate by the gable end.
     if (random() < 0.45) {
       const q = this.local(x, z, yaw, (random() < 0.5 ? -1 : 1) * (w / 2 + 1.1), -side * (d / 2 - 1.2));
@@ -1581,6 +1583,94 @@ export class PixelScene {
     this.group.add(this.motePoints);
   }
 
+  // ------------------------------------------------------------------ light beams and rain (the reference moods)
+
+  /**
+   * Shafts of light slanting down through the wood and the glade toward the look's sun (or moon): soft additive
+   * cards that turn about their own axis to face the camera, so the snap steps them into the bright bands pixel
+   * art draws for light falling through a window or a canopy.
+   */
+  buildBeams() {
+    const random = createRandom(this.pixel.seed + 23);
+    const spots = [];
+    const { forest, glade } = this.pixel;
+    for (const [from, to, every] of [[forest.from - 60, forest.to + 120, 26], [glade.from, glade.to, 22], [this.pixel.village.from, this.pixel.village.to, 70]]) {
+      for (let s = from; s < to; s += every * (0.7 + random() * 0.6)) {
+        const p = this.site(s, (random() < 0.5 ? -1 : 1) * (7 + random() * 20));
+        spots.push(p.x, this.heightAt(p.x, p.z), p.z, 22 + random() * 14, 1.6 + random() * 2.4);
+      }
+    }
+    const geometry = this.track(new THREE.InstancedBufferGeometry());
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0]), 3));
+    geometry.setIndex([0, 1, 2, 2, 1, 3]);
+    const records = new THREE.InstancedInterleavedBuffer(new Float32Array(spots), 5);
+    geometry.setAttribute('aBeam', new THREE.InterleavedBufferAttribute(records, 4, 0)); // foot xyz, length
+    geometry.setAttribute('aBeamW', new THREE.InterleavedBufferAttribute(records, 1, 4)); // width
+    geometry.instanceCount = spots.length / 5;
+    this.beamUniforms = { uSun: { value: new THREE.Vector3(0, 1, 0) }, uColor: { value: new THREE.Color() }, uLevel: { value: 0 } };
+    const material = this.track(new THREE.ShaderMaterial({
+      uniforms: this.beamUniforms,
+      vertexShader: `attribute vec4 aBeam; attribute float aBeamW; uniform vec3 uSun; varying vec2 vUv;
+        void main() {
+          vec3 foot = aBeam.xyz;
+          vec3 side = normalize(cross(uSun, cameraPosition - foot));
+          vec3 p = foot + uSun * (position.y * aBeam.w) + side * position.x * aBeamW;
+          vUv = position.xy + vec2(0.5, 0.0);
+          gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: `uniform vec3 uColor; uniform float uLevel; varying vec2 vUv;
+        void main() {
+          float across = 1.0 - abs(vUv.x * 2.0 - 1.0);
+          float along = smoothstep(0.0, 0.25, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
+          gl_FragColor = vec4(uColor * (across * across * along * uLevel), 1.0);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    this.beams = new THREE.Mesh(geometry, material);
+    this.beams.name = 'pixel:beams';
+    this.beams.frustumCulled = false;
+    this.beams.renderOrder = 2;
+    this.group.add(this.beams);
+  }
+
+  /** Night rain: one line draw of thin streaks round the camera (one art pixel wide in PixelPass's frame). */
+  buildRain() {
+    const random = createRandom(this.pixel.seed + 31);
+    const count = Math.round(1400 * Math.max(0.4, this.density));
+    const position = new Float32Array(count * 6);
+    const speed = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      const x = (random() - 0.5) * 70, y = random() * 40, z = (random() - 0.5) * 70, len = 0.45 + random() * 0.5;
+      position.set([x, y, z, x + 0.12, y - len, z + 0.05], i * 6);
+      speed[i * 2] = speed[i * 2 + 1] = 16 + random() * 10;
+    }
+    const geometry = this.track(new THREE.BufferGeometry());
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geometry.setAttribute('aSpeed', new THREE.BufferAttribute(speed, 1));
+    this.rainUniforms = { uTime: this.life.uTime, uLevel: { value: 0 } };
+    const material = this.track(new THREE.ShaderMaterial({
+      uniforms: this.rainUniforms,
+      vertexShader: `attribute float aSpeed; uniform float uTime; varying float vFade;
+        void main() {
+          vec3 p = position;
+          float fall = mod(p.y - uTime * aSpeed, 40.0);
+          p.y = fall - 8.0;
+          p.x += fall * 0.06;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          vFade = smoothstep(4.0, 9.0, -mv.z) * (1.0 - smoothstep(30.0, 45.0, -mv.z)); // none right at the lens: streaks, not bars
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `uniform float uLevel; varying float vFade;
+        void main() { gl_FragColor = vec4(vec3(0.62, 0.67, 0.86) * vFade * uLevel, 1.0); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    this.rain = new THREE.LineSegments(geometry, material);
+    this.rain.name = 'pixel:rain';
+    this.rain.frustumCulled = false;
+    this.rain.visible = false;
+    this.group.add(this.rain);
+  }
+
   // ------------------------------------------------------------------ looks and life
 
   /** 'day' | 'sunset' | 'night' (dawn shows as dusk); instant, as pixel art cuts. */
@@ -1599,6 +1689,13 @@ export class PixelScene {
       this.moteUniforms.uLevel.value[i] = look.motes[i];
       this.moteUniforms.uShade.value[i] = look.light[i];
     }
+    const preset = resolveAtmospherePreset(key, 'pixel');
+    const a = (preset.azimuth * Math.PI) / 180, e = (preset.lightElevation * Math.PI) / 180;
+    this.beamUniforms.uSun.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
+    this.beamUniforms.uColor.value.setHex(look.beam);
+    this.beamUniforms.uLevel.value = look.beams;
+    this.rainUniforms.uLevel.value = look.rain;
+    this.rain.visible = look.rain > 0;
     const wind = WIND_LOOKS[key];
     this.wind.uWind.value.z = wind.strength;
     this.wind.uWind.value.w = wind.gust;
@@ -1619,6 +1716,7 @@ export class PixelScene {
     }
     this.waterUniforms.uTime.value = this.time;
     this.life.uTime.value = this.time;
+    if (this.rain.visible && cameraPosition) this.rain.position.set(cameraPosition.x, cameraPosition.y, cameraPosition.z);
     this.fireflies.uniforms.uTime.value = step;
     this.birds.uniforms.uTime.value = step;
     // The sails turn a notch at a time.
