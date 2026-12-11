@@ -106,6 +106,11 @@ export function modesForWorld(world) {
       drift:['Pop-up Drift Attack','120 s · orchard esses and the windmill hairpin'],roam:['Free Unfold','Drive anywhere in the paper countryside']};
     return overrides[mode.id]?{...mode,label:overrides[mode.id][0],tagline:overrides[mode.id][1]}:mode;
   });
+  if(world?.config?.map==='pixel')return modes.map(mode=>{
+    const overrides={sprint:['Quest Sprint','2.8 km · one lap of the realm'],circuit:['Two-Realm Circuit','Two laps · village, castle and falls'],
+      drift:['Spellbound Drift Attack','120 s · forest esses and the castle hairpin'],roam:['Free Roam the Realm','Drive anywhere in the pixel kingdom']};
+    return overrides[mode.id]?{...mode,label:overrides[mode.id][0],tagline:overrides[mode.id][1]}:mode;
+  });
   if(world?.config?.map!=='hollow')return modes;
   return modes.map(mode=>mode.id==='sprint'?{...mode,label:'Hollow Creek Circuit',tagline:'5 km · main circuit'}:
     mode.id==='circuit'?{...mode,label:'Creek Endurance',tagline:'Two laps of the main circuit'}:

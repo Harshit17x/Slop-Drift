@@ -52,8 +52,8 @@ function meadow(x, z) {
   return 18 + rise + hill + pond;
 }
 
-/** Blend the road's heights into the meadow with a smooth falloff; detail only away from the road. */
-function shapeTerrain(world) {
+/** Blend the road's heights into the ground (`wild`, the meadow by default) with a smooth falloff. Picsell reuses it. */
+export function shapeTerrain(world, wild = meadow) {
   const grid = world.grid;
   const road = world.roads[0];
   const { size, cell, half } = grid;
@@ -90,8 +90,8 @@ function shapeTerrain(world) {
       const i = row + ix;
       const weight = weights[i];
       const t = weight > 0 ? smoothstep(0.2, 0.85, weight) : 0;
-      const wild = meadow(x, z) + detail(x, z);
-      grid.heights[i] = weight > 0 ? lerp(wild, sums[i] / weight, t) : wild;
+      const ground = wild(x, z) + detail(x, z);
+      grid.heights[i] = weight > 0 ? lerp(ground, sums[i] / weight, t) : ground;
     }
   }
   grid.updateRange();

@@ -98,6 +98,8 @@ export class TerrainView {
         this.uniforms.uCaveDirB={value:new THREE.Vector4(-en.tx,-(en.grade||0),-en.tz,c.shellHeight*.94)};
       }
     }
+    // Picsell: flat patch-toned ground for the pixel look (PIXEL_GROUND in terrainMaterial.js).
+    if (world.config.map === 'pixel') this.uniforms.uPixelGround = { value: 1 };
     if (world.config.map === 'paper') {
       // Paper Vale: the ground is one printed paper sheet (PAPER_GROUND in terrainMaterial.js).
       this.paperFibre = createPaperFibreTexture(world.config.seed);

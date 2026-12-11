@@ -176,18 +176,57 @@ const PAPER_OVERRIDES = Object.freeze({
     clouds: 0, cloudDensity: 0.2, stars: 0, moon: true,
   }),
 });
+// Picsell: the shared Preetham sky in three looks (dawn shows as dusk). PixelPass snaps the frame to each look's
+// palette (render/pixel/palettes.js), so the sky comes out banded and the haze reads as distinct depth bands. Fill low,
+// key strong: lit-to-shadow about 2:1 in lightness, with tinted hemispheres so shadows keep a hue instead of going grey.
+// envIntensity stays low because only the terrain is PBR: a bright sky probe would light it apart from the toon pieces.
+const PIXEL_OVERRIDES = Object.freeze({
+  // Crisp fantasy noon: a high warm key, a clear blue sky banding from deep zenith to a pale rim, white clouds.
+  day: Object.freeze({
+    skyElevation: 40, lightElevation: 48, azimuth: 215,
+    turbidity: 2.6, rayleigh: 1.4, mie: 0.004, mieG: 0.8,
+    exposure: 0.52, sun: 0xfff0d0, sunIntensity: 5,
+    hemiSky: 0xb8d8ff, hemiGround: 0x4f6a3a, hemiIntensity: 2, envIntensity: 0.12,
+    fogDensity: 0.00055, fogTint: 0xcfe2f4, fogGain: 1,
+    clouds: 0.4, cloudDensity: 0.45, stars: 0, moon: false,
+  }),
+  // Golden hour: the sky's sun sits on the western rim, so thick air bands it red, gold and pale over an indigo dome,
+  // while the key itself stays a little higher to rake long amber light and shadows across the road. Lilac fill, a rose
+  // haze. Preetham cannot make a lilac dome; the dusk ramp pulls its slate blues that way.
+  sunset: Object.freeze({
+    skyElevation: 0.3, lightElevation: 15, azimuth: 255,
+    turbidity: 4, rayleigh: 3, mie: 0.004, mieG: 0.8,
+    exposure: 1, sun: 0xffa050, sunIntensity: 7.5,
+    hemiSky: 0x9a8ad8, hemiGround: 0x4a3050, hemiIntensity: 1.8, envIntensity: 0.1,
+    fogDensity: 0.0007, fogColor: 0x704050,
+    clouds: 0.5, cloudDensity: 0.45, stars: 0.1, moon: false,
+  }),
+  // Moonlit: a cool key high in the south-south-west casts real shadows, a strong blue-teal sky fill keeps the shadows
+  // a readable dark teal and indigo (not black), and the sky's sun low over the far rim (opposite the moon) in thin air
+  // leaves a navy-to-indigo dome for the night ramps to band. Exposure stays up so lamps and windows pop.
+  night: Object.freeze({
+    skyElevation: 4, lightElevation: 42, azimuth: 208,
+    turbidity: 1, rayleigh: 0.8, mie: 0.0005, mieG: 0.6,
+    exposure: 0.7, sun: 0x9fb2ff, sunIntensity: 5.5,
+    hemiSky: 0x5a7ad0, hemiGround: 0x2a3060, hemiIntensity: 4, envIntensity: 0.15,
+    fogDensity: 0.0006, fogColor: 0x343c78,
+    clouds: 0.2, cloudDensity: 0.3, stars: 0.95, moon: true,
+  }),
+});
+
 // The paper sun sets in the west before night; the moon waits where the night look puts it.
 const PAPER_SET_SUN = Object.freeze({ azimuth: 262, elevation: -12 });
 
 /** Resolve sky and lighting preset for a time of day and map id (Mussoorie gets Himalayan Winterline lighting). */
 export function resolveAtmospherePreset(name, mapId = null) {
-  const key = mapId === 'paper' ? paperLookKey(name) : PRESETS[name] ? name : 'day';
+  const key = mapId === 'paper' || mapId === 'pixel' ? paperLookKey(name) : PRESETS[name] ? name : 'day';
   const base = PRESETS[key];
   const overrides = mapId === 'mussoorie' ? MUSSOORIE_OVERRIDES
     : mapId === 'jungle' ? JUNGLE_OVERRIDES
     : mapId === 'fujimi' ? FUJIMI_OVERRIDES
     : mapId === 'sakura' ? SAKURA_OVERRIDES
     : mapId === 'paper' ? PAPER_OVERRIDES
+    : mapId === 'pixel' ? PIXEL_OVERRIDES
     : null;
   // Tokyo's masked facade emissive leaves the unlit walls darker than the old
   // whole-albedo glow, so night exposure is lifted a touch to keep the street
@@ -431,7 +470,7 @@ export class Atmosphere {
   }
 
   setTimeOfDay(name, force = false) {
-    const key = this.paperSky ? paperLookKey(name) : PRESETS[name] ? name : 'day';
+    const key = this.paperSky || this.world?.config?.map === 'pixel' ? paperLookKey(name) : PRESETS[name] ? name : 'day';
     // Same preset again (boot, every settings apply): skip the rebuild and its horizon read-backs (GPU stalls).
     if (!force && key === this.timeOfDay) return;
     const preset = resolveAtmospherePreset(key, this.world?.config?.map);
