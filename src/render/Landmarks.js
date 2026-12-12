@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from './gltf.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const WINDOW_GLOW = new THREE.Color(0xffb35a);
@@ -204,7 +204,7 @@ export class Landmarks {
       this.atlasTexture = loadAtlasTexture(BUILDING_ATLAS_URL, aniso);
     }
 
-    const gltf = await new GLTFLoader().loadAsync(url);
+    const gltf = await createGLTFLoader().loadAsync(url);
     const byProp = new Map();
     for (const placement of this.world.placements) {
       if (!byProp.has(placement.prop)) byProp.set(placement.prop, []);

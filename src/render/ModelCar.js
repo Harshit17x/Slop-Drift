@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from './gltf.js';
 import { hasRallyKit, loadRallyKit } from './RallyKit.js';
 import { ProceduralCar } from './ProceduralCar.js';
 import { computeCarPaintBounds, PAINT_MODES, patchCarPaint, setCarPaintUniforms } from './carPaintShader.js';
@@ -12,6 +12,13 @@ import { CARS, getCar } from '../vehicle/cars.js';
 // RemotePlayers and the network code treat every car the same.
 
 const WHEEL_NODES = { frontLeft: 'wheel_FL', frontRight: 'wheel_FR', rearLeft: 'wheel_RL', rearRight: 'wheel_RR' };
+const RIG_WHEEL_NODES = {
+  frontLeft: { steer: 'Steer_FL', wheel: 'Wheel_FL' },
+  frontRight: { steer: 'Steer_FR', wheel: 'Wheel_FR' },
+  rearLeft: { wheel: 'Wheel_RL' },
+  rearRight: { wheel: 'Wheel_RR' },
+};
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const templates = new Map();
 
 const loading = new Map();
@@ -23,7 +30,7 @@ let rallyKitLoading = null;
  * @param {string[]} [ids]
  */
 export function loadCarModels(ids) {
-  const loader = new GLTFLoader();
+  const loader = createGLTFLoader();
   const wanted = CARS.filter((car) => car.model && (!ids || ids.includes(car.id)));
   const tasks = wanted.map((car) => {
     if (!loading.has(car.id)) {
@@ -97,7 +104,14 @@ export function createCarModel(carId, options = {}) {
   const template = templates.get(car.id);
   const model = !car.model || !template
     ? new ProceduralCar(options)
-    : new ModelCar({ ...options, car, template, chassisOffsetY: 0, underglowY: car.cockpit === 'suv' ? 0.36 : 0.12 });
+    : new ModelCar({
+      ...options,
+      car,
+      template,
+      width: car.tuning?.inertiaBox?.width,
+      chassisOffsetY: 0,
+      underglowY: car.underglowY ?? (car.cockpit === 'suv' ? 0.36 : 0.12),
+    });
   model.userData.visualCarId = car.id;
   model.userData.visualReady = hasCarModel(car.id);
   return model;
@@ -143,6 +157,7 @@ function makeFinish(material, car, hasVertexColors) {
       depthWrite: !finish.transparent,
       vertexColors: useAo,
     };
+    if (params.map) params.map.colorSpace = THREE.SRGBColorSpace;
     if (clearcoat > 0) {
       params.clearcoat = clearcoat;
       params.clearcoatRoughness = finish.clearcoatRoughness ?? 0.1;
@@ -167,6 +182,28 @@ function makeFinish(material, car, hasVertexColors) {
         vertexAoStrength: finish.vertexAoStrength ?? 0,
         grainStrength: finish.grainStrength ?? 0,
       });
+    } else if (finish.chromaCoatMask) {
+      // Keep full lacquer clearcoat on saturated body paint and sleek gloss on dark baked glass,
+      // while blending desaturated trim seams and light plates cleanly with matte Trim.
+      copy.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `
+          float _coatMask = 1.0;
+          {
+            float _chroma = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) - min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+            float _luma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float _isPaint = smoothstep(0.04, 0.14, _chroma);
+            float _isGlass = (1.0 - _isPaint) * smoothstep(0.08, 0.02, _luma) * 0.55;
+            _coatMask = max(_isPaint, _isGlass);
+            metalnessFactor *= _isPaint;
+            roughnessFactor = mix(0.55, roughnessFactor, _coatMask);
+          }
+          #include <lights_physical_fragment>
+          #ifdef USE_CLEARCOAT
+            material.clearcoat *= _coatMask;
+            material.clearcoatRoughness = clamp(mix(0.45, material.clearcoatRoughness, _coatMask), 0.0525, 0.65);
+          #endif`);
+      };
+      copy.customProgramCacheKey = () => 'scan-chroma-coat-v1';
     } else if (finish.saturation && finish.saturation !== 1) {
       // Legacy fallback for un-rebuilt baked scans.
       const amount = finish.saturation.toFixed(3);
@@ -251,13 +288,28 @@ export class ModelCar extends ProceduralCar {
       return object;
     };
 
-    const body = instance(template.getObjectByName('body'));
-    body.position.set(0, 0, 0);
-    this.chassis.add(body);
-    this.bodyMesh = body;
-    // Exterior cabin sits behind the glass. CarVisual swaps it for the animated driver layout.
-    const exteriorCabin = template.getObjectByName('ROXX_cabin') || template.getObjectByName('GT3R_ExteriorCabin') || template.getObjectByName('Tokyo_ExteriorCabin') || template.getObjectByName('RJ_ExteriorCabin');
-    if (exteriorCabin) this.chassis.add(instance(exteriorCabin));
+    const scale = car.modelScale ?? 1;
+    const yaw = car.modelYaw ?? 0;
+    const flatBody = template.getObjectByName('body');
+    let body;
+    if (flatBody) {
+      body = instance(flatBody);
+      body.position.set(0, 0, 0);
+      this.chassis.add(body);
+      this.bodyMesh = body;
+      // Exterior cabin sits behind the glass. CarVisual swaps it for the animated driver layout.
+      const exteriorCabin = template.getObjectByName('ROXX_cabin') || template.getObjectByName('GT3R_ExteriorCabin') || template.getObjectByName('Tokyo_ExteriorCabin') || template.getObjectByName('RJ_ExteriorCabin');
+      if (exteriorCabin) this.chassis.add(instance(exteriorCabin));
+    } else {
+      body = new THREE.Group();
+      body.name = 'body';
+      body.rotation.y = yaw;
+      body.scale.setScalar(scale);
+      const bodyPart = template.getObjectByName('Body');
+      if (bodyPart) body.add(instance(bodyPart));
+      this.chassis.add(body);
+      this.bodyMesh = body;
+    }
     this.paintable = false;
     this.bodyMaterial = new THREE.MeshStandardMaterial();
     this.ownMaterials.push(this.bodyMaterial);
@@ -284,30 +336,62 @@ export class ModelCar extends ProceduralCar {
       this.ownGeometries.push(lamp.geometry);
     }
 
-    for (const [key, nodeName] of Object.entries(WHEEL_NODES)) {
-      const node = template.getObjectByName(nodeName);
-      const pivot = new THREE.Group();
-      pivot.name = `${key}_pivot`;
-      pivot.position.copy(node.position);
-      pivot.userData.restY = pivot.position.y;
-      const wheel = new THREE.Group();
-      wheel.name = `${key}_wheel`;
-      const mesh = instance(node);
-      mesh.position.set(0, 0, 0);
-      // Spin about the tyre's own centre: thar.glb's wheel geometry sits 1.6 cm off its node origin,
-      // which made every wheel wobble. Shift the spin axis there without moving the wheel on the car.
-      mesh.updateMatrixWorld(true);
-      const centre = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
-      if (Math.abs(centre.y) > 0.005 || Math.abs(centre.z) > 0.005) {
-        mesh.position.set(0, -centre.y, -centre.z);
-        wheel.position.set(0, centre.y, centre.z);
+    if (flatBody) {
+      for (const [key, nodeName] of Object.entries(WHEEL_NODES)) {
+        const node = template.getObjectByName(nodeName);
+        const pivot = new THREE.Group();
+        pivot.name = `${key}_pivot`;
+        pivot.position.copy(node.position);
+        pivot.userData.restY = pivot.position.y;
+        const wheel = new THREE.Group();
+        wheel.name = `${key}_wheel`;
+        const mesh = instance(node);
+        mesh.position.set(0, 0, 0);
+        // Spin about the tyre's own centre: thar.glb's wheel geometry sits 1.6 cm off its node origin,
+        // which made every wheel wobble. Shift the spin axis there without moving the wheel on the car.
+        mesh.updateMatrixWorld(true);
+        const centre = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+        if (Math.abs(centre.y) > 0.005 || Math.abs(centre.z) > 0.005) {
+          mesh.position.set(0, -centre.y, -centre.z);
+          wheel.position.set(0, centre.y, centre.z);
+        }
+        wheel.add(mesh);
+        pivot.add(wheel);
+        this.add(pivot);
+        this.wheels.set(key, wheel);
+        this.wheelPivots.set(key, pivot);
+        this.wheelSpin.set(key, 0);
       }
-      wheel.add(mesh);
-      pivot.add(wheel);
-      this.add(pivot);
-      this.wheels.set(key, wheel);
-      this.wheelPivots.set(key, pivot);
-      this.wheelSpin.set(key, 0);
+    } else {
+      for (const [key, spec] of Object.entries(RIG_WHEEL_NODES)) {
+        const steerNode = spec.steer ? template.getObjectByName(spec.steer) : null;
+        const wheelNode = template.getObjectByName(spec.wheel);
+        const pivot = new THREE.Group();
+        pivot.name = steerNode ? steerNode.name : `${key}_pivot`;
+        const pivotPos = (steerNode ? steerNode.position.clone().add(wheelNode.position) : wheelNode.position.clone())
+          .applyAxisAngle(Y_AXIS, yaw)
+          .multiplyScalar(scale);
+        pivot.position.copy(pivotPos);
+        pivot.userData.restY = pivot.position.y;
+        const wheel = new THREE.Group();
+        wheel.name = wheelNode.name;
+        const mesh = instance(wheelNode);
+        mesh.position.set(0, 0, 0);
+        mesh.rotation.y = yaw;
+        mesh.scale.setScalar(scale);
+        mesh.updateMatrixWorld(true);
+        const centre = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+        if (Math.abs(centre.y) > 0.005 || Math.abs(centre.z) > 0.005) {
+          mesh.position.set(0, -centre.y, -centre.z);
+          wheel.position.set(0, centre.y, centre.z);
+        }
+        wheel.add(mesh);
+        pivot.add(wheel);
+        this.add(pivot);
+        this.wheels.set(key, wheel);
+        this.wheelPivots.set(key, pivot);
+        this.wheelSpin.set(key, 0);
+      }
     }
     this.wheelCentreY = this.wheelPivots.get('frontLeft').position.y;
     return this;

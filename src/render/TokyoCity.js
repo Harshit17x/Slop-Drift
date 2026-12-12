@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { buildStreetStops, buildDriftSectors } from './TokyoStreetStops.js';
 import { TokyoLife } from './TokyoLife.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from './gltf.js';
 import { createRandom } from '../world/noise.js';
 import { FLOOR_NAMES, FLOOR_RISE } from '../world/Tokyo.js';
 import { CityBatch, cityColors, reflectionTexture, signAtlas, drawSign, useSignRect } from './tokyoKit.js';
@@ -9,7 +9,7 @@ import { nextTask } from '../core/yield.js';
 import { buildSectorMap, sectorIdAt, sectorsForSolid } from '../world/tokyoSectors.js';
 import { createPlacementRegistry, registerProp, auditRoadIntrusions as auditPlacementIntrusions } from '../world/tokyoPlacement.js';
 
-const towerUrl=new URL('../assets/maps/tokyo-tower.glb',import.meta.url).href;
+import { TOKYO_TOWER_URL as towerUrl } from './sceneryAssets.js';
 const facades={
   grill:new URL('../assets/maps/tokyo-grill.webp',import.meta.url).href,
   gamehall:new URL('../assets/maps/tokyo-gamehall.webp',import.meta.url).href,
@@ -288,7 +288,7 @@ export class TokyoCity {
     this.lights=Array.from({length:3},()=>{
       const l=new T.PointLight(0xffffff,0,38,2);this.group.add(l);return l;
     });
-    this.towerReady=new GLTFLoader().loadAsync(towerUrl).then(({scene})=>{
+    this.towerReady=createGLTFLoader().loadAsync(towerUrl).then(({scene})=>{
       if(this.disposed){scene.traverse(n=>{n.geometry?.dispose();n.material?.dispose()});return}
       scene.position.set(world.tower.x,0,world.tower.z);this.group.add(scene);this.tower=scene;
     });

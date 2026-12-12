@@ -4,7 +4,8 @@ import {outerGrounds} from './apexGrounds.js';
 import {ApexLandscape} from './ApexLandscape.js';
 import {ApexWoodland} from './ApexWoodland.js';
 import {MeshBuffer} from './road/MeshBuffer.js';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from './gltf.js';
+import {APEX_PYLON_URL} from './sceneryAssets.js';
 import {finishPaddock,crewModel} from './apexFacilities.js';
 import {ApexKit} from './ApexKit.js';
 import {createRandom} from '../world/noise.js';
@@ -231,7 +232,7 @@ export class ApexPark extends ApexWoodland{
     this.fields=outerGrounds(world,this.kit,local,rand);this.group.add(this.fields);
     this.kit.finish();this.setQuality(options.quality);
     const pos=a.p(178,-25,0);
-    this.towerReady=new GLTFLoader().loadAsync(new URL('../assets/maps/apex-pylon.glb',import.meta.url).href).then(({scene})=>{
+    this.towerReady=createGLTFLoader().loadAsync(APEX_PYLON_URL).then(({scene})=>{
       this.pylon=scene;scene.position.copy(pos);scene.rotation.y=Math.PI/2;
       scene.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});this.group.add(scene);
     });
