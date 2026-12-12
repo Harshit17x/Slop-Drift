@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from '../render/gltf.js';
 import {boxFor} from './apexSport.js';
 import {capUnderFlag} from './apexControl.js';
 import {clamp} from '../core/math.js';
@@ -28,7 +28,7 @@ export class ApexGrid{
       indices.push(first,first+1,first+2,first,first+2,first+3);
     }
     this.plateGeometry=new T.BufferGeometry();this.plateGeometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));this.plateGeometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));this.plateGeometry.setIndex(indices);this.plateGeometry.computeVertexNormals();
-    const loader=new GLTFLoader();this.lenses=[];
+    const loader=createGLTFLoader();this.lenses=[];
     this.ready=Promise.all([new URL('../assets/maps/apex-grid-gt.glb',import.meta.url),new URL('../assets/maps/apex-grid-distant.glb',import.meta.url)].map(url=>loader.loadAsync(url.href))).then(([near,far])=>{
       this.template=new T.LOD();this.template.addLevel(near.scene,0);this.template.addLevel(far.scene,52,.14);
       this.template.traverse(n=>{if(n.isMesh && n.material.name==='Headlamp')this.lenses.push(n.material);});

@@ -1,12 +1,13 @@
 import { buildTexturedGrassGeometry } from './Scenery.js';
 import { HollowWeather } from './HollowWeather.js';
+import { HOLLOW_COUPE_URL } from './sceneryAssets.js';
 import { inDepot } from '../world/hollowDistricts.js';
 import { buildCreekIndustry } from './hollowIndustry.js';
 import { buildLandmarks } from './hollowLandmarks.js';
 import { buildHollowCave } from './HollowCave.js';
 import { HollowBats } from './HollowBats.js';
 import { buildHorrorProps } from './hollowHorror.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from './gltf.js';
 import * as T from 'three';
 import { createRandom } from '../world/noise.js';
 
@@ -584,7 +585,7 @@ export class HollowCreekTown {
     this.setQuality(quality);
   }
   async loadCoupe(world){
-    const {scene}=await new GLTFLoader().loadAsync(new URL('../assets/maps/hollow-coupe.glb',import.meta.url).href);
+    const {scene}=await createGLTFLoader().loadAsync(HOLLOW_COUPE_URL);
     const p=world.sites.factory,x=p.x+p.tx*15,z=p.z+p.tz*15;
     scene.position.set(x,world.heightAt(x,z)+.04,z);scene.rotation.y=.28+Math.atan2(p.tx,p.tz);
     this.group.add(scene);this.coupe=scene;

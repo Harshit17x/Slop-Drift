@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from './gltf.js';
 import { hasRallyKit, loadRallyKit } from './RallyKit.js';
 import { ProceduralCar } from './ProceduralCar.js';
 import { computeCarPaintBounds, PAINT_MODES, patchCarPaint, setCarPaintUniforms } from './carPaintShader.js';
@@ -23,7 +23,7 @@ let rallyKitLoading = null;
  * @param {string[]} [ids]
  */
 export function loadCarModels(ids) {
-  const loader = new GLTFLoader();
+  const loader = createGLTFLoader();
   const wanted = CARS.filter((car) => car.model && (!ids || ids.includes(car.id)));
   const tasks = wanted.map((car) => {
     if (!loading.has(car.id)) {

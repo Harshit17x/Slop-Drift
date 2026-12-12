@@ -1,0 +1,55 @@
+#!/usr/bin/env node
+// Compress the game's GLBs in place with gltfpack (EXT_meshopt_compression). The Blender exporters write
+// plain GLBs, so run this after re-exporting a car or map prop: `npm run compress:glb [file.glb ...]`.
+// With no arguments it does every GLB listed below.
+//
+// The flags keep what the game reads from these files exactly as exported:
+//   -kn / -km / -ke  node, mesh and material names (wheel_FL, body, GT_Body, ...) and extras survive;
+//   -vpf / -vtf      positions and UVs stay float: CarDamage dents positions in place, the paint shader
+//                    and computeCarPaintBounds read them raw. Only normals and tangents are quantized.
+// Textures are copied untouched (tools/shrink_glb_textures.py handles those). Every GLTFLoader in the game
+// must have the meshopt decoder: create loaders with createGLTFLoader() from src/render/gltf.js.
+//
+// A file that already uses EXT_meshopt_compression is skipped, so running it twice is harmless.
+
+import { execFileSync } from 'node:child_process';
+import { readFileSync, renameSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT = [
+  'src/assets/cars/gt3r.glb',
+  'src/assets/cars/thar.glb',
+  'src/assets/cars/raijin.glb',
+  'src/assets/cars/tokyo.glb',
+  'src/assets/cars/rally-kit.glb',
+  'src/assets/maps/apex-pylon.glb',
+  'src/assets/maps/apex-grid-gt.glb',
+  'src/assets/maps/apex-grid-distant.glb',
+  'src/assets/maps/hollow-coupe.glb',
+  'src/assets/maps/tokyo-tower.glb',
+  'src/assets/maps/mussoorie/props.glb',
+];
+const FLAGS = ['-cc', '-kn', '-km', '-ke', '-vpf', '-vtf'];
+
+function extensionsUsed(file) {
+  const raw = readFileSync(file);
+  const length = raw.readUInt32LE(12);
+  return JSON.parse(raw.subarray(20, 20 + length).toString('utf8')).extensionsUsed || [];
+}
+
+const files = process.argv.slice(2).length ? process.argv.slice(2) : DEFAULT.map((f) => path.join(root, f));
+const gltfpack = path.join(root, 'node_modules', '.bin', 'gltfpack');
+for (const file of files) {
+  if (extensionsUsed(file).includes('EXT_meshopt_compression')) {
+    console.log(`skip  ${path.relative(root, file)} (already compressed)`);
+    continue;
+  }
+  const before = statSync(file).size;
+  const tmp = `${file}.tmp.glb`;
+  execFileSync(gltfpack, ['-i', file, '-o', tmp, ...FLAGS], { stdio: ['ignore', 'ignore', 'inherit'] });
+  renameSync(tmp, file);
+  const after = statSync(file).size;
+  console.log(`done  ${path.relative(root, file)}  ${(before / 1024).toFixed(0)} KB -> ${(after / 1024).toFixed(0)} KB`);
+}

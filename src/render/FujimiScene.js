@@ -3,14 +3,12 @@
 // Fuji, the skyline and the crest walls arrive merged and placed. Adds the ground, the bay, floodlight
 // and street-lamp pools, moving point lights and the clipping zones that light up when you slide through.
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { createGLTFLoader } from './gltf.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRandom } from '../world/noise.js';
 
 // Literal new URL(..., import.meta.url) calls so Vite bundles every asset in production builds.
-const SCENERY_URL = new URL('../assets/maps/fujimi/fujimi.glb', import.meta.url).href;
-const TOWER_URL = new URL('../assets/maps/tokyo-tower.glb', import.meta.url).href;
+import { FUJIMI_SCENERY_URL as SCENERY_URL, TOKYO_TOWER_URL as TOWER_URL } from './sceneryAssets.js';
 const ADS = [new URL('../assets/maps/tokyo-ad0.webp', import.meta.url).href, new URL('../assets/maps/tokyo-ad1.webp', import.meta.url).href, new URL('../assets/maps/tokyo-ad2.webp', import.meta.url).href, new URL('../assets/maps/tokyo-ad3.webp', import.meta.url).href];
 // Facade atlases (tools/blender/fujimi/make_facades.py): 2 x 2 slots, albedo plus a lit-window mask.
 const ATLASES = {
@@ -162,7 +160,7 @@ export class FujimiScene {
   async load() {
     this.buildAtlases();
     this.ads = ADS.map((src) => this.texture(src));
-    const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(SCENERY_URL);
+    const gltf = await createGLTFLoader().loadAsync(SCENERY_URL);
     if (this.disposed) return;
     const placements = this.world.mapData?.placements || {};
     for (const node of [...gltf.scene.children]) {   // copy: adding a backdrop node re-parents it
@@ -413,7 +411,7 @@ export class FujimiScene {
   addTower() {
     const tower = this.world.tower;
     if (!tower) return Promise.resolve();
-    return new GLTFLoader().loadAsync(TOWER_URL).then(({ scene }) => {
+    return createGLTFLoader().loadAsync(TOWER_URL).then(({ scene }) => {
       if (this.disposed) {
         scene.traverse((n) => { n.geometry?.dispose(); n.material?.dispose(); });
         return;

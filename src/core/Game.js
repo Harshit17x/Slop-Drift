@@ -5,6 +5,7 @@ import {
 } from '../config.js';
 import { clamp } from './math.js';
 import { nextFrame } from './yield.js';
+import { prefetchMap } from './prefetch.js';
 import { World } from '../world/World.js';
 import { getMap, loadMapData, MAPS } from '../world/maps.js';
 import { RENDER_SCALE, TOUCH_PIXEL_CAP, createRenderScale, pixelRatioBounds, stepRenderScale } from './renderScale.js';
@@ -223,6 +224,8 @@ export class Game {
       mark(label);
       this.hud.showLoading(fraction, label);
     };
+    // Start the map's downloads (scenery GLBs, code chunks, the car) now so they overlap the world build.
+    prefetchMap(getMap(this.settings.map), this.startCarId());
     await this.loadWorld(this.settings.map, progress);
     // The SDK has had the whole world build to start; give it a little longer, and also attach whenever init settles later.
     await Promise.race([platformReady, new Promise((resolve) => setTimeout(resolve, 2500))]);
@@ -247,6 +250,7 @@ export class Game {
       saveSettings(this.settings);
       this.records = loadRecords(invited.map);
       this.hud.setRecords(this.records);
+      prefetchMap(getMap(invited.map), this.startCarId());
       await this.loadWorld(invited.map, progress);
     }
     this.linkedChallenge = invited || this.linkedChallenge;
@@ -404,7 +408,7 @@ export class Game {
       ['Lighting the sky', () => { this.atmosphere = new Atmosphere({ scene: this.scene, renderer: this.renderer, world: this.world, quality: activeQuality,cityPanorama:this.scenery.panorama, ...(this.map.looks ? { timeOfDay: this.settings.timeOfDay } : {}) }); if (this.map.id === 'paper') this.prewarmPaperLooks(); }],
       // Only the equipped car's model (they are megabytes each); other cars load on demand when selected or seen online.
       ['Warming the engine', async () => {
-        const startCarId = this.career.activeCarId?.() || this.career.profile.cosmetics.car;
+        const startCarId = this.startCarId();
         await loadCarModels([startCarId]);
         this.createVehicle(startCarId);
       }],
@@ -414,6 +418,11 @@ export class Game {
       await nextFrame();
       await stages[i][1]();
     }
+  }
+
+  /** The car the player starts a map in. */
+  startCarId() {
+    return this.career.activeCarId?.() || this.career.profile.cosmetics.car;
   }
 
   /** Map-specific game systems; the network, career layer and party race are made once and re-pointed. */
@@ -523,6 +532,7 @@ export class Game {
         this.records = loadRecords(map.id);
         this.hud.setRecords(this.records);
         const progress = (fraction, label) => this.hud.showLoading(fraction, label);
+        prefetchMap(map, this.startCarId());
         await this.loadWorld(map.id, progress);
         if (map.id === 'hollow') this.settings = { ...this.settings, timeOfDay: readHollowTodOverride() || 'night' };
         this.challenge = this.playableChallenge();
