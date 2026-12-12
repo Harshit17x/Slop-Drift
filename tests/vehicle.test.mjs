@@ -929,7 +929,7 @@ function testCars() {
       topRun.teleport(spawn());
       const vmax = run(topRun, 35, () => controls({ throttle: 1 }));
       check('Strada V8 7-speed DCT reaches >= 7550 rpm in 7th gear near Vmax',
-        v.drivetrain.gearCount === 7 && vmax.gear === 7 && vmax.rpm >= 7550 && vmax.rpm <= 8000
+        topRun.drivetrain.gearCount === 7 && vmax.gear === 7 && vmax.rpm >= 7550 && vmax.rpm <= 8000
         && vmax.speed * 3.6 >= 332 && vmax.speed * 3.6 <= 350,
         `gear ${vmax.gear}, ${Math.round(vmax.rpm)} rpm, ${(vmax.speed * 3.6).toFixed(1)} km/h`);
     }
