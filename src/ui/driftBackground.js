@@ -21,8 +21,8 @@ export class DriftBackground {
 
   size() {
     const rect = this.canvas.getBoundingClientRect();
-    const coarse = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
-    const maxDpr = coarse ? 1 : MAX_DPR;
+    // Phones too: at 1x this loading-screen art was visibly soft on 2-3x screens, and it is a 2D canvas.
+    const maxDpr = MAX_DPR;
     return {
       width: Math.round(rect.width) || globalThis.innerWidth || 1280,
       height: Math.round(rect.height) || globalThis.innerHeight || 720,

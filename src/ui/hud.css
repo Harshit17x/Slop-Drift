@@ -7439,3 +7439,249 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   /* Phones sideways: the menu buttons are short, so the lock tag stays compact and the button name fits. */
   .sdh.sdh.is-rookie .sdh-home-btn.is-veteran::after { font-size: 11px !important; letter-spacing: 0.06em; }
 }
+
+/* ==========================================================================
+   CRAZYGAMES QA (2026-12-11)
+   ========================================================================== */
+/* Banner slots: collapsed, unframed and untinted until a banner is actually requested (CrazyGames.showBanner adds
+   is-live, and takes it away again on no fill or an error). "Don't show the banner outline if no banner is
+   rendered": the slot draws nothing of its own, ever; only the ad creative itself is visible. */
+.sdh.sdh .sdh-banner-slot {
+  height: 0;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  visibility: hidden;
+}
+.sdh.sdh .sdh-banner-slot.is-live { height: 250px; margin: 0.8em auto 18px; visibility: visible; }
+.sdh.sdh .sdh-banner-slot-wide.is-live { height: 90px; }
+@media (max-width: 760px), (max-height: 560px) {
+  .sdh.sdh .sdh-banner-slot.is-live { height: 50px; margin: 0.5em auto 16px; }
+}
+
+/* Drift School off the road ("the instructions box is covering almost the streets"). On landscape screens the card
+   docks to the top-right corner, under the icon bar and race chips and above the speedo, so the road ahead and the
+   start countdown stay clear. Portrait keeps it under the top bar, where the sky is. */
+@media (min-aspect-ratio: 1/1) {
+  .sdh .sdh-race .sdh-howto.sdh-coach {
+    position: absolute;
+    top: calc(max(var(--edge), env(safe-area-inset-top)) + var(--u) * 7.1);
+    right: max(var(--edge), env(safe-area-inset-right));
+    width: min(16.5em, 29vw);
+    margin: 0;
+    transform: translateX(0.8em);
+  }
+  .sdh .sdh-race .sdh-howto.sdh-coach.is-on { transform: none; }
+}
+/* Phones sideways: one narrow column under the icon bar, above the pedals (the two-column card was half the screen). */
+@media (max-height: 540px) and (min-aspect-ratio: 1/1) {
+  .sdh .sdh-race .sdh-howto.sdh-coach {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35em;
+    top: calc(max(var(--edge), env(safe-area-inset-top)) + var(--u) * 4.2);
+    width: min(16em, 30vw);
+    padding: 0.5em 0.6em 0.55em;
+    transform: translateX(0.8em);
+  }
+  .sdh .sdh-race .sdh-howto.sdh-coach.is-on { transform: none; }
+  .sdh .sdh-race .sdh-coach .sdh-coach-stage { min-height: 0; }
+}
+
+/* Type scale, second pass ("most of the text in the game is too small, especially if a player doesn't play it on
+   full screen"). CrazyGames tests in 907x510, 1077x606, 1216x684 and 821x462 frames at devicePixelRatio 1; body
+   text was 12.7-14px in the two smallest. The unit is about 15-20% larger in every frame now (821x462: 14.4px,
+   907x510: 15.9px, 1077x606: 17px, 1216x684: 19px) and the floors for the smallest labels go up with it. */
+.sdh { --u: clamp(13px, min(1.6vw, 2.8vh), 21px); }
+@media (max-height: 540px) and (min-aspect-ratio: 1/1) {
+  .sdh { --u: clamp(13px, min(1.75vw, 3.6vh), 17px); }
+}
+@media (max-aspect-ratio: 1/1), (max-width: 620px) {
+  .sdh { --u: clamp(11.5px, 3.4vw, 16px); }
+}
+/* The driving HUD keeps the previous unit: its numbers are already large, and a bigger minimap and speedo would
+   only cover more of the road. Its small labels still get the floors below. */
+.sdh .sdh-race { --u: clamp(11px, min(1.3vw, 2.3vh), 18px); font-size: var(--u); }
+@media (max-height: 540px) and (min-aspect-ratio: 1/1) {
+  .sdh .sdh-race { --u: clamp(11.5px, min(1.55vw, 3.4vh), 15px); }
+}
+@media (max-aspect-ratio: 1/1), (max-width: 620px) {
+  .sdh .sdh-race { --u: clamp(10px, 3.1vw, 15px); }
+}
+.sdh.sdh :is(
+  .sdh-home-k, .sdh-home-hello, .sdh-hub-statcol small, .sdh-hub-xprow, .sdh-hn-goal, .sdh-stage-hint,
+  .sdh-guest-save, .sdh-checkin-chip, [data-checkin="chipText"], .sdh-soon-badge,
+  .sdh-forza-region-badge, .sdh-fe-cat, .sdh-stage-rows dt, .sdh-forza-roam small, .sdh-forza-car-pill > span,
+  .sdh-forza-car-pill small, .sdh-map-stage-status, .sdh-sm-medal small, .sdh-stars, .sdh-sm-coin,
+  .sdh-cd-day, .sdh-cd small, .sdh-rival-tier, .sdh-upg-stage, .sdh-award-tab em, .sdh-upg-cost .sdh-num,
+  .sdh-streak-week small, .sdh-streak-week span, .sdh-players-list em, .sdh-cos-tag, .sdh-stage-rows dd small,
+  .sdh-group-hint, .sdh-tune-pin-box small, .sdh-tune-pin-sub, .sdh-checkin-grand, .sdh-stat-row span,
+  .sdh-fin-tile small, .sdh-fin-continue small, .sdh-credit, .sdh-home-region small, .sdh-home-next small,
+  .sdh-award-tip, .sdh-ach-xp-earned small, .sdh-mini-name, .sdh-maps-hint, .sdh-map-chip
+) { font-size: max(14px, 0.78em) !important; }
+/* Floors for labels drawn a little larger: each keeps its own em size where that is bigger. */
+.sdh.sdh :is(.sdh-k, .sdh-section-label, .sdh-group-label) { font-size: max(14px, 0.85em) !important; }
+.sdh.sdh .sdh-eyebrow { font-size: max(14px, 0.9em) !important; }
+.sdh.sdh :is(.sdh-copy, .sdh-lb-status) { font-size: max(15px, 0.95em) !important; }
+.sdh.sdh :is(
+  .sdh-hub-tab, .sdh-hub-xplv, .sdh-stage-rows dd, .sdh-stage-medals b, .sdh-stage-plate, .sdh-sp-num,
+  .sdh-forza-roam, .sdh-subpill, .sdh-forza-car-pill b, .sdh-pb-name, .sdh-hub-settings span,
+  .sdh-cos-label, .sdh-upg-effect, .sdh-car-sub, .sdh-light-btn, .sdh-to-copy, .sdh-fin-tool span,
+  .sdh-award-count, .sdh-pb-sub
+) { font-size: max(15px, 0.9em) !important; }
+.sdh.sdh .sdh-hub-tab > span { font-size: inherit !important; }
+.sdh.sdh :is(.sdh-unit, .sdh-elev-unit, .sdh-lap, .sdh-mode-label, .sdh-drift-tag, .sdh-cam-chip) { font-size: max(14px, 0.85em) !important; }
+.sdh.sdh kbd { font-size: max(12.5px, 0.8em); }
+/* Drift School: the lesson is read while driving, so it is the largest small text in the game. */
+.sdh.sdh .sdh-howto.sdh-coach { font-size: max(15px, 1em); }
+.sdh.sdh .sdh-coach :is(.sdh-coach-head, .sdh-coach-count, .sdh-coach-foot, kbd) { font-size: max(14px, 0.9em) !important; }
+/* The step's own instruction line ("Hold W to build speed") reads at body size, not label size. */
+.sdh.sdh .sdh-coach .sdh-coach-steps li > span { font-size: max(15px, 0.95em); }
+.sdh.sdh .sdh-coach .sdh-coach-keys { font-size: inherit !important; }
+/* Home: Driver Club is "SOON" for everyone, so it doesn't also need "AFTER 1ST RACE"; the two together cut its name. */
+.sdh.sdh.is-rookie .sdh-home-btn.is-veteran.is-soon::after { content: none; }
+/* Garage paint/rim/neon tiles: at the larger type the names were cut to five letters ("Himala…"). Wider tiles and
+   names on up to two lines, so "Oil-Slick Chameleon" reads as words. */
+.sdh.sdh .sdh-garage-view .sdh-cos { width: 6.8em; }
+.sdh.sdh .sdh-garage-view .sdh-cos-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-height: 2.2em;
+  line-height: 1.1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  font-size: max(13.5px, 0.72em) !important;
+}
+@media (max-height: 540px), (max-aspect-ratio: 1/1), (max-width: 720px) {
+  .sdh.sdh .sdh-garage-view .sdh-cos { width: 6.2em; }
+}
+/* Drift School on a sideways phone: the right edge holds the touch buttons (Reset, Drift, Nitro, pedals), so the
+   lesson is a slim strip at the top centre instead (small scene beside one line), over the sky, not the road. */
+@media (max-height: 540px) and (min-aspect-ratio: 1/1) {
+  .sdh.sdh--touch .sdh-race .sdh-howto.sdh-coach {
+    position: static;
+    display: grid;
+    grid-template-columns: 4.4em minmax(0, 1fr);
+    align-items: center;
+    gap: 0 0.5em;
+    width: min(15.5em, 33vw);
+    padding: 0.35em 0.55em;
+    transform: translateY(-0.6em);
+  }
+  .sdh.sdh--touch .sdh-race .sdh-howto.sdh-coach.is-on { transform: none; }
+  .sdh.sdh--touch .sdh-race .sdh-coach .sdh-coach-head { display: none; }
+  .sdh.sdh--touch .sdh-race .sdh-coach .sdh-coach-stage { grid-column: 1; grid-row: 1; min-height: 0; }
+  .sdh.sdh--touch .sdh-race .sdh-coach :is(.sdh-coach-steps, .sdh-coach-done) { grid-column: 2; grid-row: 1; }
+  .sdh.sdh--touch .sdh-race .sdh-coach.is-complete { grid-template-columns: minmax(0, 1fr); }
+  .sdh.sdh--touch .sdh-race .sdh-coach.is-complete :is(.sdh-coach-steps, .sdh-coach-done) { grid-column: 1; }
+  .sdh.sdh--touch .sdh-race .sdh-coach .sdh-coach-title { font-size: 1em; }
+  .sdh.sdh--touch .sdh-race .sdh-coach .sdh-coach-steps li > span { line-height: 1.2; }
+}
+/* Home: the menu column's sizes are in em, so at the larger unit Settings ran into the footer (1366x768). The column
+   takes its unit from the window height as well, so logo, menu, Settings and footer always fit one above the other. */
+.sdh.sdh .sdh-home-left { font-size: min(1em, 2.25vh); }
+@media (min-height: 541px) {
+  .sdh.sdh .sdh-home-logo { font-size: clamp(2.2em, min(6.6vw, 7vh), 6em); }
+}
+/* Small labels the larger unit still left under 14px. */
+.sdh.sdh .sdh-region-group { font-size: max(13.5px, 0.7em); }
+.sdh.sdh .sdh-home-tag { font-size: max(14px, 0.95em); }
+.sdh.sdh .sdh-garage-go,
+.sdh.sdh .sdh-garage-view .sdh-garage-cta-stack .sdh-garage-go { font-size: max(14px, 1em); }
+.sdh.sdh .sdh-weekend-pill { font-size: max(13px, 0.72em); }
+.sdh.sdh .sdh-garage-view .sdh-cos-req { font-size: max(13px, 0.6em); }
+.sdh.sdh .sdh-lv-sm { font-size: max(13px, 0.95em); }
+/* Drive Now, three columns (wider than 1080px): the region list and stage facts were sized in em, so at the larger
+   unit they left the route column 228px and cut the car name ("RALLY …"). The facts column now gives way and the
+   route column keeps room for the car row and DRIVE STAGE. */
+@media (min-width: 1081px) {
+  .sdh.sdh .sdh-forza-view { grid-template-columns: minmax(14em, 19em) minmax(0, 1fr); }
+  .sdh.sdh .sdh-forza-view .sdh-forza-grid { grid-template-columns: minmax(0, 26em) minmax(15.5em, 1fr); gap: 1.2em; }
+}
+/* Results ticket and side panels. Both were sized for the old unit: at 821x462 the result ticket was 400px wide
+   (280px of content, so "NEW MEDAL" and "CHAI CREDITS" were cut) and Challenges/Leaderboard were 350px. In
+   landscape they get more room; portrait and narrow screens keep their full-width sheets. */
+@media (min-aspect-ratio: 1/1) and (min-width: 721px) {
+  .sdh.sdh { --panel-w: min(100vw, clamp(380px, 36vw, 500px)); }
+  .sdh.sdh .sdh-panel-finish { --panel-w: min(100vw, clamp(450px, 46vw, 700px)); --cut: clamp(2.4em, 5.5vw, 6.5em); }
+}
+/* Tile captions wrap to two lines instead of cutting off. */
+.sdh.sdh .sdh-fin-tile small { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.1; letter-spacing: 0.1em; }
+.sdh.sdh :is(.sdh-finish-kind, .sdh-xp-label, .sdh-fin-details > summary, .sdh-fin-gap) { font-size: max(13.5px, 0.8em) !important; }
+.sdh.sdh .sdh-fin-pb span { font-size: max(13.5px, 0.9em) !important; }
+.sdh.sdh .sdh-award-tab { font-size: max(13.5px, 0.8em) !important; }
+.sdh.sdh :is(.sdh-award-side em, .sdh-lb-name small) { font-size: max(13px, 0.8em) !important; }
+.sdh.sdh .sdh-ach-count small { font-size: max(13px, 0.55em) !important; }
+/* Portrait phones (smaller unit): leaderboard names, garage tabs and unlock chips sat at 11-12px, the "you" tag under 10px. */
+.sdh.sdh .sdh-lb-name { font-size: max(13px, 1em) !important; }
+.sdh.sdh .sdh-lb-name em { font-size: max(11px, 0.8em) !important; }
+@media (max-aspect-ratio: 1/1) { .sdh.sdh .sdh-gtab { font-size: max(13px, 0.95em) !important; } }
+.sdh.sdh .sdh-fin-details .sdh-chip { font-size: max(12.5px, 0.85em) !important; }
+.sdh.sdh .sdh-tour-sub { font-size: max(13px, 0.8em) !important; }
+.sdh.sdh .sdh-td-note { font-size: max(13px, 0.9em) !important; }
+/* Drive Now region list. In the tall layout it was flex: 0 0 auto, so it grew past the bottom of the screen
+   (at 1366x768 the last three regions sat below the fold) and never scrolled. It now fills the side column and
+   scrolls inside it. */
+@media (min-height: 541px) and (min-aspect-ratio: 1/1) and (min-width: 721px) {
+  .sdh.sdh .sdh-forza-side { min-height: 0; overflow: hidden; }
+  .sdh.sdh .sdh-forza-regions { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}
+/* The sideways strip (short windows, portrait): keep momentum scrolling, drop mandatory-feeling snap on mouse,
+   and show a thin scrollbar on mouse devices so it reads as scrollable. */
+.sdh.sdh .sdh-forza-regions { overscroll-behavior-x: contain; }
+@media (hover: hover) and (pointer: fine) {
+  .sdh.sdh .sdh-forza-regions { scroll-snap-type: none; scrollbar-width: thin; scrollbar-color: rgba(244, 241, 232, 0.45) transparent; }
+  .sdh.sdh .sdh-forza-regions::-webkit-scrollbar { display: block; height: 6px; width: 6px; }
+  .sdh.sdh .sdh-forza-regions::-webkit-scrollbar-thumb { background: rgba(244, 241, 232, 0.45); border-radius: 3px; }
+}
+/* Garage lock badge ("🔒 1,200 CR") was centred at the top of the car stage, where the Day/Dusk/Night/Lamps bar
+   (pinned top-right) ran into it once the larger text widened the bar. It now sits top-left of the stage. */
+.sdh.sdh .sdh-garage-view .sdh-garage-lockmark { left: 0.6em; right: auto; transform: skewX(var(--slant)); }
+/* Portrait: the light bar is centred along the top of the stage, so the badge goes centred just under it. */
+@media (max-aspect-ratio: 1/1) {
+  .sdh.sdh .sdh-garage-view .sdh-garage-lockmark { left: 50%; top: 3.9em; transform: translateX(-50%) skewX(var(--slant)); }
+}
+/* Locked car: the Paint/Rims/Neon tabs were faded to 40% to read as disabled, which let the car show through
+   ("NEON" vanished over the dark Hill 4x4). They are now solid dark tiles with muted text: still clearly off,
+   always readable. The tray stays greyed but less faded. */
+.sdh.sdh .sdh-garage-view.is-locked-car .sdh-gtabs { opacity: 1; filter: none; }
+.sdh.sdh .sdh-garage-view.is-locked-car .sdh-gtab,
+.sdh.sdh .sdh-garage-view.is-locked-car .sdh-gtab.is-on {
+  background: #2a2a2d;
+  color: rgba(244, 241, 232, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(244, 241, 232, 0.16), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.sdh.sdh .sdh-garage-view.is-locked-car .sdh-gtab.is-on { box-shadow: inset 0 -3px 0 var(--mist), inset 0 0 0 1px rgba(244, 241, 232, 0.16), 0 6px 18px rgba(0, 0, 0, 0.35); }
+.sdh.sdh .sdh-garage-view.is-locked-car .sdh-gtray { opacity: 0.7; }
+/* Drive Now region strip (phones, short windows, portrait): the map name took the tile's full width
+   (flex: 1 1 100%), pushing the stars or the lock price past the tile onto the next map's thumbnail.
+   In the strip the badge sits on its own line under the name, and the tile sizes to fit both. */
+@media (max-height: 540px) and (min-aspect-ratio: 1/1), (max-aspect-ratio: 1/1), (max-width: 720px) {
+  .sdh.sdh .sdh-forza-regions .sdh-forza-region-top { flex-direction: column; align-items: flex-start; gap: 0.15em; }
+  .sdh.sdh .sdh-forza-regions .sdh-forza-region-top b { flex: none; }
+  .sdh.sdh .sdh-forza-regions .sdh-forza-region-badge { margin: 0; }
+}
+/* Model credit, moved from under the garage to the Controls page of Settings (CC BY 4.0 needs it shown). */
+.sdh.sdh .sdh-settings-credits { margin: 1em 0 0; font-size: max(13px, 0.8em); line-height: 1.35; opacity: 0.7; }
+/* In-race drift score. The number was 4em of the race unit (70px at 1366x768) and grew another 24% with the
+   multiplier, so the readout sat over the road ahead. Smaller and calmer now; still the brightest thing on screen. */
+.sdh.sdh .sdh-race .sdh-drift-bank { font-size: 2.4em; line-height: 1; }
+.sdh.sdh .sdh-race .sdh-drift-tag { font-size: max(12px, 0.72em) !important; letter-spacing: 0.16em; }
+.sdh.sdh .sdh-race .sdh-drift-angle { font-size: 1.1em; }
+.sdh.sdh .sdh-race .sdh-drift-mult { font-size: 1.15em; padding: 0.1em 0.4em 0.02em; }
+.sdh.sdh .sdh-race .sdh-drift-head { gap: 0.45em; }
+.sdh.sdh .sdh-race .sdh-drift-timer { width: 7em; }
+.sdh.sdh .sdh-race .sdh-drift.is-on { transform: scale(min(var(--grow), 1.08)); }
+.sdh.sdh.sdh--touch .sdh-race .sdh-drift-bank { font-size: 2em; }
+.sdh.sdh.sdh--touch .sdh-race .sdh-drift-mult, .sdh.sdh.sdh--touch .sdh-race .sdh-drift-angle { font-size: 1em; }
+/* Drift score position (landscape). It hung at 19% down the screen, right where the road meets the horizon.
+   It now sits at the top edge between the corner HUD blocks, and race toasts drop just below it. */
+@media (min-aspect-ratio: 1/1) {
+  .sdh.sdh .sdh-race .sdh-bc,
+  .sdh.sdh.sdh--touch .sdh-race .sdh-bc { top: calc(max(var(--edge), env(safe-area-inset-top)) + 0.1em); }
+  .sdh.sdh[data-screen="race"] .sdh-toasts { top: calc(max(var(--edge), env(safe-area-inset-top)) + 8.4em); }
+}

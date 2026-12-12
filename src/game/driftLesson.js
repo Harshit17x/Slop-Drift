@@ -6,7 +6,7 @@
 export const LESSON_STEPS = Object.freeze([
   Object.freeze({ id: 'speed', keys: 'Hold <kbd>W</kbd> to build speed', touch: 'Hold the gas pedal on the right to build speed' }),
   Object.freeze({ id: 'slide', keys: 'Turning into a corner, tap <kbd>Space</kbd> to kick the back out', touch: 'Turning into a corner, tap DRIFT to kick the back out' }),
-  Object.freeze({ id: 'hold', keys: 'Steer into the slide and hold it, then straighten up to bank the points', touch: 'Steer into the slide and hold it, then straighten up to bank the points' }),
+  Object.freeze({ id: 'hold', keys: 'Hold <kbd>W</kbd> and steer through the bend, then straighten up to bank the points', touch: 'Hold gas and steer through the bend, then straighten up to bank the points' }),
   // Cars without the N2O kit learn where nitro comes from and pass on their next banked drift (noKit copy).
   Object.freeze({
     id: 'nitro',

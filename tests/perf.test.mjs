@@ -2,7 +2,8 @@
 // Dynamic resolution steps down on slow frames, recovers when calm and backs off when it flip-flops;
 // the renderer never asks three.js for the removed PCFSoft shadows (that recompiled every shader on frame one).
 import { readFileSync } from 'node:fs';
-import { RENDER_SCALE, createRenderScale, stepRenderScale } from '../src/core/renderScale.js';
+import { PIXEL_FLOOR, RENDER_SCALE, TOUCH_PIXEL_CAP, createRenderScale, pixelRatioBounds, stepRenderScale } from '../src/core/renderScale.js';
+import { QUALITY_PRESETS, isSoftwareRenderer } from '../src/config.js';
 
 let failures = 0;
 let passes = 0;
@@ -27,6 +28,32 @@ run(s, 16.7, 1.1);
 check('steps back up once calm', s.scale > RENDER_SCALE.min, `${s.scale}`);
 run(s, 30, 1.05);
 check('a drop right after a step up doubles the wait', s.calmNeeded === RENDER_SCALE.calmStart * 2, `${s.calmNeeded}`);
+
+// Sharpness floor (CrazyGames QA: "blurry and pixelated on Chromebook or mobile").
+{
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  // A 1366x768 Chromebook (1x) on Medium: full 1x, never under 0.85 of a CSS pixel.
+  let b = pixelRatioBounds(1, QUALITY_PRESETS.Medium.pixelRatio);
+  check('1x screen renders at 1x and stops at 0.85', near(b.full, 1) && near(b.floor, PIXEL_FLOOR.standard) && near(b.minScale, 0.85), JSON.stringify(b));
+  // A 1080p Chromebook (1.25x) on Low: native 1.25x, floor one full CSS pixel.
+  b = pixelRatioBounds(1.25, QUALITY_PRESETS.Low.pixelRatio);
+  check('1.25x Chromebook on Low renders native and never under 1 CSS px', near(b.full, 1.25) && near(b.floor, 1) && near(b.minScale, 0.8), JSON.stringify(b));
+  // A 3x phone on Auto: capped at 1.5, floor 1.
+  b = pixelRatioBounds(3, Math.min(TOUCH_PIXEL_CAP, QUALITY_PRESETS.High.pixelRatio));
+  check('3x phone renders at 1.5 and stops at 1 CSS px', near(b.full, 1.5) && near(b.floor, 1), JSON.stringify(b));
+  // Zoomed-out browser (0.8x): nothing to drop.
+  b = pixelRatioBounds(0.8, 2);
+  check('a sub-1x screen keeps its own density', near(b.full, 0.8) && near(b.floor, 0.8) && near(b.minScale, 1), JSON.stringify(b));
+  const f = createRenderScale();
+  for (let t = 0; t < 20000; t += 40) stepRenderScale(f, 40, 0.85);
+  check('slow frames stop at the given floor, not the old 0.6', near(f.scale, 0.85), `${f.scale}`);
+  check('every preset keeps MSAA on', Object.values(QUALITY_PRESETS).every((q) => q.antialias !== false));
+  check('every preset renders at least one pixel per CSS pixel', Object.values(QUALITY_PRESETS).every((q) => q.pixelRatio >= 1));
+  const gl = (name, maxTex = 8192) => ({ getContext: () => ({ MAX_TEXTURE_SIZE: 1, getParameter: (k) => (k === 1 ? maxTex : name), getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 2 }) }) });
+  check('a software renderer gets no MSAA', isSoftwareRenderer(gl('Google SwiftShader')) && isSoftwareRenderer(gl('llvmpipe (LLVM 15)')));
+  check('Chromebook and phone GPUs keep MSAA', !isSoftwareRenderer(gl('Mesa Intel(R) UHD Graphics 600')) && !isSoftwareRenderer(gl('Mali-G72')) && !isSoftwareRenderer(gl('Adreno (TM) 610')));
+  check('a tiny texture limit gets no MSAA', isSoftwareRenderer(gl('Some GPU', 2048)));
+}
 
 for (const file of ['src/core/Game.js', 'src/ui/TitleFx.js']) {
   check(`${file} avoids the removed PCFSoftShadowMap`, !/shadowMap\.type\s*=\s*THREE\.PCFSoftShadowMap/.test(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')));

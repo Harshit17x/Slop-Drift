@@ -115,6 +115,9 @@ check('four steps, each with keyboard and touch copy', LESSON_STEPS.length === 4
 }
 const { COACH_SCENES, COACH_TITLES } = await import('../src/ui/coachScenes.js');
 check('every Drift School step has an animated scene and a title', COACH_SCENES.length === LESSON_STEPS.length && COACH_TITLES.length === LESSON_STEPS.length && COACH_SCENES.every((svg) => svg.startsWith('<svg') && svg.includes('<animate')));
+check('Drift School step 3 holds throttle and corner steering (never opposite lock D/▶ on a left corner)',
+  COACH_SCENES[2].includes('>W<') && COACH_SCENES[2].includes('>A<') && COACH_SCENES[2].includes('>◀<')
+  && !COACH_SCENES[2].includes('>D<') && !COACH_SCENES[2].includes('>▶<'));
 check('storage blocked: the lesson still works for the session', (() => {
   const broken = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
   const lesson = new DriftLesson(broken);
@@ -297,6 +300,43 @@ check('storage blocked: the lesson still works for the session', (() => {
   check('a banner shows, clears, and a quick re-show waits out the 20 s refresh limit', asked.length === 1 && cleared.length === 1 && Boolean(p.bannerTimer));
   p.hideBanner('slot');
   check('hiding cancels the pending re-show', p.bannerWanted === null);
+}
+{
+  // CrazyGames QA: "don't show the banner outline if there's no banner rendered". The slot is only opened
+  // (is-live) for a request and is collapsed again when no banner comes.
+  const { CrazyGamesPlatform } = await import('../src/platform/CrazyGames.js');
+  const slot = (id) => ({ id, classes: new Set(), classList: { toggle(c, on) { on ? slot.map[id].classes.add(c) : slot.map[id].classes.delete(c); } } });
+  slot.map = { a: slot('a'), b: slot('b') };
+  const hadDocument = 'document' in globalThis;
+  const oldDocument = globalThis.document;
+  globalThis.document = { getElementById: (id) => slot.map[id] || null, querySelectorAll: () => Object.values(slot.map) };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    const p = new CrazyGamesPlatform();
+    p.initialized = true;
+    p.sdk = { banner: { requestResponsiveBanner: async () => { throw Object.assign(new Error('unfilled'), { code: 'unfilled' }); }, clearBanner() {}, clearAllBanners() {} } };
+    p.showBanner('a');
+    check('a requested slot opens before the SDK fills it', slot.map.a.classes.has('is-live'));
+    await tick(); await tick();
+    check('an unfilled banner collapses its slot (no empty outline)', !slot.map.a.classes.has('is-live'));
+    const q = new CrazyGamesPlatform();
+    q.initialized = true;
+    q.sdk = { banner: { requestResponsiveBanner: async () => {}, clearBanner() {}, clearAllBanners() {} } };
+    q.showBanner('b');
+    await tick(); await tick();
+    check('a rendered banner keeps its slot open', slot.map.b.classes.has('is-live'));
+    q.hideBanner('b');
+    check('hiding a banner collapses its slot', !slot.map.b.classes.has('is-live'));
+    q.showBanner('a');
+    slot.map.a.classes.add('is-live');
+    q.clearAllBanners();
+    check('clearing all banners collapses every slot', Object.values(slot.map).every((s) => !s.classes.has('is-live')));
+    const off = new CrazyGamesPlatform();
+    off.showBanner('a');
+    check('no SDK (standalone build): the slot never opens', !slot.map.a.classes.has('is-live'));
+  } finally {
+    if (hadDocument) globalThis.document = oldDocument; else delete globalThis.document;
+  }
 }
 
 // --- replay camera direction (src/game/replayDirector.js)

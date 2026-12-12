@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import {
-  CONFIG, MODES, MULTIPLAYER_COMING_SOON, SURFACE_PROPS, detectInitialQuality, getMode, getQualityPreset, modesForWorld, neonLevel, nextAutoQuality,
+  CONFIG, MODES, MULTIPLAYER_COMING_SOON, SURFACE_PROPS, detectInitialQuality, getMode, isSoftwareRenderer, getQualityPreset, modesForWorld, neonLevel, nextAutoQuality,
   hasSavedSettings, loadRecords, loadSettings, normalizeSettings, saveRecords, saveSettings,
 } from '../config.js';
 import { clamp } from './math.js';
 import { nextFrame } from './yield.js';
 import { World } from '../world/World.js';
 import { getMap, loadMapData, MAPS } from '../world/maps.js';
-import { RENDER_SCALE, createRenderScale, stepRenderScale } from './renderScale.js';
+import { RENDER_SCALE, TOUCH_PIXEL_CAP, createRenderScale, pixelRatioBounds, stepRenderScale } from './renderScale.js';
 import { mergeProfiles } from '../platform/progressStorage.js';
 import { attachCloudSave, cloudSaveAttached, saveStore, savesAreCloudOnly, setRacing, suspendForAccountChange } from '../platform/saveStore.js';
 import { endRun, startRun, track } from '../net/telemetry.js';
@@ -560,17 +560,19 @@ export class Game {
     this.root.prepend(this.canvas);
     // MSAA is fixed when the context is made, so probe the GPU on a throwaway context first: a software
     // renderer or a small texture limit must not get an antialiased drawing buffer.
+    let softwareGpu = false;
     try {
       const probe = document.createElement('canvas').getContext('webgl2');
       if (probe) {
         this.autoQuality = detectInitialQuality({ getContext: () => probe });
+        softwareGpu = isSoftwareRenderer({ getContext: () => probe });
         probe.getExtension('WEBGL_lose_context')?.loseContext();
       }
     } catch { /* keep the hardware-hint guess */ }
     const earlyPreset = getQualityPreset(this.settings.quality, this.autoQuality);
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: earlyPreset.antialias !== false,
+      antialias: earlyPreset.antialias !== false && !softwareGpu,
       powerPreference: this.autoQuality === 'Low' ? 'default' : 'high-performance',
     });
     this.autoQuality = detectInitialQuality(this.renderer);
@@ -2249,7 +2251,7 @@ export class Game {
     const rawMs = now - this.lastTime;
     const dt = clamp(rawMs / 1000, 0, 0.1);
     this.lastTime = now;
-    if (this.usesDynamicResolution() && stepRenderScale(this.renderScale, rawMs)) this.applyPixelRatio();
+    if (this.usesDynamicResolution() && stepRenderScale(this.renderScale, rawMs, this.renderScaleMin)) this.applyPixelRatio();
     if (dt > 0) this.fps += (1 / dt - this.fps) * 0.05;
 
     const input = this.input.update();
@@ -2495,12 +2497,17 @@ export class Game {
       this.onResize();
       return;
     }
-    const scale = this.usesDynamicResolution() ? (this.renderScale?.scale ?? 1) : 1;
-    // Phones on Auto: one render pixel per CSS pixel at most. Their small dense screens hide the difference and
-    // their GPUs are the bottleneck; a quality the player picked by hand is left alone.
-    const cap = this.touchDevice && this.settings.quality === 'Auto' ? Math.min(1, quality.pixelRatio) : quality.pixelRatio;
+    // Phones on Auto: at most 1.5 render pixels per CSS pixel. Their GPUs are the bottleneck and 2-3x density
+    // would cost 4-9x the pixels; a quality the player picked by hand is left alone.
+    const cap = this.touchDevice && this.settings.quality === 'Auto' ? Math.min(TOUCH_PIXEL_CAP, quality.pixelRatio) : quality.pixelRatio;
     const device = window.devicePixelRatio || 1;
-    const dpr = Math.max(0.5, Math.min(device, cap) * scale);
+    this.seenDevicePixelRatio = device;
+    // Dynamic resolution stops at the sharpness floor (renderScale.js): Auto drops detail before it goes blurry.
+    const { full, floor, minScale } = pixelRatioBounds(device, cap);
+    this.renderScaleMin = minScale;
+    if (this.renderScale && this.renderScale.scale < minScale) this.renderScale.scale = minScale;
+    const scale = this.usesDynamicResolution() ? (this.renderScale?.scale ?? 1) : 1;
+    const dpr = Math.max(floor, full * scale);
     if (Math.abs(this.renderer.getPixelRatio() - dpr) < 1e-3) return;
     this.renderer.setPixelRatio(dpr);
     this.onResize();
@@ -2514,8 +2521,8 @@ export class Game {
   sampleAutoQuality(dt) {
     if (this.settings.quality !== 'Auto' || dt > 0.25 || dt <= 0) return;
     const sample = this.autoSample;
-    // Resolution drops first; the preset only steps down once resolution is already at its floor.
-    if (this.usesDynamicResolution() && this.renderScale.scale > RENDER_SCALE.min) {
+    // Resolution drops first, but only to the sharpness floor; then the preset steps down.
+    if (this.usesDynamicResolution() && this.renderScale.scale > (this.renderScaleMin ?? RENDER_SCALE.min)) {
       sample.time = 0;
       sample.frames = 0;
       return;
@@ -2549,6 +2556,15 @@ export class Game {
       this.pixelPass.resize(width, height, window.devicePixelRatio || 1, tier);
       this.cameraRig?.resize(this.canvas.width, this.canvas.height);
       return;
+    }
+    // The screen's density changed (window dragged to another display, browser zoom, ChromeOS display size):
+    // re-pick the pixel ratio, which resizes again.
+    const device = globalThis.devicePixelRatio || 1;
+    if (this.seenDevicePixelRatio && Math.abs(device - this.seenDevicePixelRatio) > 1e-3) {
+      this.seenDevicePixelRatio = device;
+      const before = this.renderer.getPixelRatio();
+      this.applyPixelRatio();
+      if (Math.abs(this.renderer.getPixelRatio() - before) > 1e-3) return;
     }
     const width = Math.max(1, this.root.clientWidth || window.innerWidth);
     const height = Math.max(1, this.root.clientHeight || window.innerHeight);

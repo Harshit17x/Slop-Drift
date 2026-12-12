@@ -619,7 +619,6 @@ export function garageHubMarkup() {
           </div>
         </div>
       </div>
-      <p class="sdh-credit">Hill 4x4 model: "Mahindra - Thar Roxx" by ansari_studios, CC BY 4.0.</p>
     </section>`;
 }
 

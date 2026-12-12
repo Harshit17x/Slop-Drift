@@ -409,6 +409,40 @@ export const SLOGANS = Object.freeze([
   'Mist is not a race track.',
 ]);
 
+/** PaperRazzi's own lines for the same boards: the hill-road ones above name Mussoorie (khud, Landour, monkeys). */
+export const PAPER_SLOGANS = Object.freeze([
+  'Fold the corner, not the car.',
+  'Paper roads. Real brakes.',
+  'Turn the page gently.',
+  'Mind the crease.',
+  'Petals on the road. Ease off the throttle.',
+  'Cut along the dotted line, not across it.',
+  'Read the road like a storybook.',
+  'Glue dries slow. So should you.',
+  'Every bend is a pop-up. Look before it opens.',
+  'The next page will wait.',
+]);
+
+/**
+ * Scrolls a region tile into view inside its own list only. scrollIntoView() also scrolls every scrollable
+ * ancestor, which jolted the whole Drive Now view (and the strip's scroll snap) each time the list was redrawn.
+ */
+function revealInStrip(tile) {
+  const strip = tile?.closest?.('.sdh-forza-regions');
+  if (!strip) return;
+  const box = strip.getBoundingClientRect();
+  const r = tile.getBoundingClientRect();
+  if (!box.width || !box.height) return;
+  const dx = r.left < box.left ? r.left - box.left : r.right > box.right ? r.right - box.right : 0;
+  const dy = r.top < box.top ? r.top - box.top : r.bottom > box.bottom ? r.bottom - box.bottom : 0;
+  if (dx || dy) strip.scrollBy?.({ left: dx, top: dy });
+}
+
+/** The slogan list for a map. */
+export function slogansFor(mapId) {
+  return mapId === 'paper' ? PAPER_SLOGANS : SLOGANS;
+}
+
 const TACH_BLOCKS = 14;
 const TACH_COLORS = ['blue', 'white', 'red', 'green', 'yellow'];
 
@@ -1154,6 +1188,7 @@ export class Hud {
           <div class="sdh-legend-touch">Left: steering arrows (or slider) · Right: gas, brake, drift, nitro</div>
           <div class="sdh-legend-pad">Gamepad: RT/LT pedals · A handbrake · B nitro · LB/RB shift</div>
         </div>
+              <p class="sdh-settings-credits">Credits: Hill 4x4 model "Mahindra - Thar Roxx" by ansari_studios, CC BY 4.0.</p>
             </section>
           </form>
         </div>
@@ -1370,6 +1405,19 @@ export class Hud {
       }
     };
     this.el.addEventListener('click', this.onClick);
+    // Drive Now's region strip scrolls sideways on shorter windows, but a mouse wheel only scrolls up and down:
+    // turn vertical wheel movement over the strip into sideways scrolling.
+    this.onStripWheel = (event) => {
+      const strip = event.target?.closest?.('.sdh-forza-regions');
+      if (!strip || event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      if (strip.scrollWidth <= strip.clientWidth + 1 || getComputedStyle(strip).flexDirection !== 'row') return;
+      const step = event.deltaMode === 1 ? event.deltaY * 32 : event.deltaMode === 2 ? event.deltaY * strip.clientWidth : event.deltaY;
+      const max = strip.scrollWidth - strip.clientWidth;
+      if ((step < 0 && strip.scrollLeft <= 0) || (step > 0 && strip.scrollLeft >= max - 1)) return;
+      event.preventDefault();
+      strip.scrollLeft = Math.max(0, Math.min(max, strip.scrollLeft + step));
+    };
+    this.el.addEventListener('wheel', this.onStripWheel, { passive: false });
 
     this.form = this.q('.sdh-form');
     this.onFormInput = (event) => {
@@ -2888,12 +2936,11 @@ export class Hud {
     this.syncTitleBadges();
     if (!this.loadingSloganTimer) {
       const span = this.q('.sdh-loading-slogan span');
-      let i = Math.floor(Math.random() * SLOGANS.length);
-      span.textContent = SLOGANS[i];
-      this.loadingSloganTimer = setInterval(() => {
-        i = (i + 1) % SLOGANS.length;
-        span.textContent = SLOGANS[i];
-      }, 2600);
+      let i = Math.floor(Math.random() * 1000);
+      // The list is read on every tick: setMap() can land while the loading screen is up.
+      const show = () => { const list = slogansFor(this.mapId); span.textContent = list[i % list.length]; };
+      show();
+      this.loadingSloganTimer = setInterval(() => { i += 1; show(); }, 2600);
     }
   }
 
@@ -3085,9 +3132,12 @@ export class Hud {
       if (this.recentToasts.size > 20) this.recentToasts.delete(this.recentToasts.keys().next().value);
       this.toastsEl.querySelectorAll('.sdh-toast').forEach((old) => old.remove());
     }
-    // Drift School sits top-centre on first runs: notices drop in under its card instead of over it.
-    const coach = this.howToOn && this.screen === 'race' ? this.q('.sdh-coach') : null;
-    this.toastsEl.style.top = coach ? `${Math.round(coach.getBoundingClientRect().bottom + 8)}px` : '';
+    // Drift School sits top-centre on portrait screens: notices drop in under its card instead of over it. On landscape
+    // screens it is docked to the right edge (hud.css) and the toasts keep their own place.
+    const coach = this.howToOn && this.screen === 'race' ? this.q('.sdh-coach')?.getBoundingClientRect() : null;
+    const vw = globalThis.innerWidth || 0;
+    const coachCentred = coach && Math.abs((coach.left + coach.right) / 2 - vw / 2) < vw * 0.2;
+    this.toastsEl.style.top = coachCentred ? `${Math.round(coach.bottom + 8)}px` : '';
     const item = document.createElement('div');
     item.className = `sdh-toast is-${['good', 'warn'].includes(kind) ? kind : 'info'}`;
     item.textContent = message;
@@ -3743,7 +3793,7 @@ export class Hud {
       tab.setAttribute('aria-pressed', String(on));
       tab.classList.toggle('is-current', on);
       tab.classList.toggle('is-locked', !mapUnlocked && id !== this.mapId);
-      if (on && this.hubTab === 'map') tab.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+      if (on && this.hubTab === 'map') revealInStrip(tab);
       const badge = tab.querySelector('[data-fmap-badge]');
       if (badge) {
         const locked = !mapUnlocked && id !== this.mapId;
@@ -4950,7 +5000,8 @@ export class Hud {
   /** Yellow-and-black hill-road slogan board for ~2.5 s. Random original slogan when text is omitted. */
   showSlogan(text) {
     const board = this.q('.sdh-slogan');
-    const line = text || SLOGANS[Math.floor(Math.random() * SLOGANS.length)];
+    const list = slogansFor(this.mapId);
+    const line = text || list[Math.floor(Math.random() * list.length)];
     board.querySelector('span').textContent = line;
     board.classList.remove('is-on');
     void board.offsetWidth; // restart the drop-in animation (event-time only, never per frame)
@@ -5242,6 +5293,7 @@ export class Hud {
     document.removeEventListener('fullscreenchange', this.onFullscreenChange);
     this.touchRoot.removeEventListener('touchmodechange', this.onTouchMode);
     this.el.removeEventListener('click', this.onClick);
+    this.el.removeEventListener('wheel', this.onStripWheel);
     this.overviewObserver?.disconnect();
     this.driftBg?.destroy();
     this.driftBg = null;

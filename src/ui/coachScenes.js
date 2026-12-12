@@ -64,15 +64,16 @@ const SLIDE = svg(`
   ${key({ x: 180, y: 50, w: 54, k: 'SPACE', t: 'DRIFT', values: '0;0;1;0;0', times: '0;0.38;0.41;0.47;1', dur: '3.2s' })}
   <text x="207" y="90" class="cc-cue">TAP<animate attributeName="opacity" values="0.3;0.3;1;0.3;0.3" keyTimes="0;0.38;0.41;0.5;1" dur="3.2s" repeatCount="indefinite"/></text>`);
 
-// Step 3: hold the slide through the sweeper with opposite lock, straighten, bank the points.
-const HOLD_PATH = 'M-12 88 C52 88 72 18 160 18 L182 18';
+// Step 3: hold gas and steer smoothly around the corner, then straighten onto the exit to bank the points.
+const HOLD_PATH = 'M-12 84 C64 84 142 74 142 10 L142 -14';
 const HOLD = svg(`
   <path d="${HOLD_PATH}" class="cc-road-line"/>
-  ${marks(HOLD_PATH, '3.4s', 0.2, 0.74)}
-  ${car(HOLD_PATH, '3.4s', { angles: '0;-34;-40;-34;0;0', times: '0;0.18;0.45;0.7;0.8;1' })}
-  <text x="120" y="48" class="cc-points">+1,200<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.8;0.84;0.96;1" dur="3.4s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 6;0 6;0 0;0 -4;0 -4" keyTimes="0;0.8;0.86;0.96;1" dur="3.4s" repeatCount="indefinite"/></text>
-  ${key({ x: 192, y: 38, k: 'D', t: '▶', values: '0;1;1;0;0', times: '0;0.18;0.72;0.76;1', dur: '3.4s' })}
-  <text x="205" y="76" class="cc-cue">HOLD<animate attributeName="opacity" values="0.3;1;1;0.3;0.3" keyTimes="0;0.18;0.72;0.76;1" dur="3.4s" repeatCount="indefinite"/></text>`);
+  ${marks(HOLD_PATH, '3.4s', 0.18, 0.72)}
+  ${car(HOLD_PATH, '3.4s', { angles: '0;-32;-38;-28;0;0', times: '0;0.18;0.45;0.68;0.8;1' })}
+  <text x="68" y="42" class="cc-points">+1,200<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.78;0.82;0.96;1" dur="3.4s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 6;0 6;0 0;0 -4;0 -4" keyTimes="0;0.78;0.84;0.96;1" dur="3.4s" repeatCount="indefinite"/></text>
+  ${key({ x: 192, y: 12, w: 30, k: 'W', t: 'GAS', values: '0;1;1;0;0', times: '0;0.14;0.88;0.92;1', dur: '3.4s' })}
+  ${key({ x: 192, y: 42, w: 30, k: 'A', t: '◀', values: '0;1;1;0;0', times: '0;0.18;0.68;0.74;1', dur: '3.4s' })}
+  <text x="207" y="82" class="cc-cue">HOLD<animate attributeName="opacity" values="0.3;1;1;0.3;0.3" keyTimes="0;0.18;0.68;0.74;1" dur="3.4s" repeatCount="indefinite"/></text>`);
 
 // Step 4: the slide through the bend fills the nitro bar; on the straight Shift fires it and the car flames away.
 const NITRO_PATH = 'M-12 84 C42 84 58 30 112 30 L262 30';

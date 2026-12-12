@@ -14,6 +14,17 @@ import { track } from '../net/telemetry.js';
  */
 export const ADS_ENABLED = typeof __CG_ADS__ === 'undefined' ? true : Boolean(__CG_ADS__);
 
+/**
+ * Open (is-live) or collapse a banner container. A collapsed slot has no size, frame or tint (hud.css), so a
+ * banner that never renders (no fill, ad blocker, SDK error, standalone build) leaves nothing on screen.
+ * id null: every slot.
+ */
+function setBannerSlot(id, live) {
+  if (typeof document === 'undefined') return;
+  const slots = id ? [document.getElementById(id)] : document.querySelectorAll('.sdh-banner-slot');
+  for (const slot of slots) slot?.classList.toggle('is-live', Boolean(live));
+}
+
 export class CrazyGamesPlatform {
   constructor() {
     this.sdk = null;
@@ -329,7 +340,13 @@ export class CrazyGamesPlatform {
       return;
     }
     this.bannerAt = Date.now();
-    Promise.resolve(this.sdk.banner.requestResponsiveBanner(id)).catch((error) => {
+    // The slot is collapsed and unstyled until now (hud.css): open it so the SDK sees a visible container of the
+    // right size, and close it again if no banner comes, so an empty slot never shows an outline or a gap.
+    setBannerSlot(id, true);
+    Promise.resolve(this.sdk.banner.requestResponsiveBanner(id)).then(() => {
+      if (this.bannerWanted !== id) setBannerSlot(id, false);
+    }, (error) => {
+      setBannerSlot(id, false);
       track('ad_error', { type: 'banner', code: String(error?.code || error).slice(0, 60) });
     });
     track('ad_request', { type: 'banner' });
@@ -338,6 +355,7 @@ export class CrazyGamesPlatform {
   hideBanner(id) {
     if (this.bannerWanted === id) this.bannerWanted = null;
     clearTimeout(this.bannerTimer);
+    setBannerSlot(id, false);
     if (!this.initialized) return;
     try { this.sdk?.banner?.clearBanner?.(id); } catch { /* already gone */ }
   }
@@ -346,6 +364,7 @@ export class CrazyGamesPlatform {
   clearAllBanners() {
     this.bannerWanted = null;
     clearTimeout(this.bannerTimer);
+    setBannerSlot(null, false);
     if (!this.initialized) return;
     try { this.sdk?.banner?.clearAllBanners?.(); } catch { /* ignore */ }
   }
