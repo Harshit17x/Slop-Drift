@@ -3695,6 +3695,8 @@ export class Hud {
       shot.alt = map.previewAlt || `${map.label} from above`;
     }
     const bg = this.q('.sdh-forza-bgimg');
+    // Picsell's still is pixel art: scaled smoothly to fill the screen it turns to blur.
+    for (const img of [shot, bg]) if (img) img.style.imageRendering = map.id === 'pixel' ? 'pixelated' : '';
     if (bg && (map.preview || '') !== (bg.getAttribute('src') || '')) {
       if (map.preview) bg.src = map.preview;
       else bg.removeAttribute('src');

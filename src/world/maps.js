@@ -129,8 +129,8 @@ export const MAPS = Object.freeze({
     tagline: 'A pixel-art realm of castles, waterfalls and glowing mushrooms',
     highlights: Object.freeze(['Castle hairpin', 'Waterfall bend', 'Mushroom glade']),
     routes: Object.freeze(['loop']),
-    preview: HAS_URL ? new URL('../assets/maps/previews/pixel.jpg', import.meta.url).href : null,
-    previewAlt: 'A pixel-art road climbs through a forest toward a castle on a hill',
+    preview: HAS_URL ? new URL('../assets/maps/previews/pixel.png', import.meta.url).href : null,
+    previewAlt: 'A race car faces a torchlit arch on a cobblestone road through a pixel-art village at dusk',
     assets: null,
     // Authored in code (src/world/Pixel.js); the scenery is src/render/PixelScene.js, the look src/render/pixel/.
     config: Object.freeze({ ...WORLD, map: 'pixel', seed: 40961,

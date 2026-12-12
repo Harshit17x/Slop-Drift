@@ -3,6 +3,8 @@
 // hairpin, never crosses itself, keeps its landmarks and collision obstacles off the road, registers its events,
 // gates, medals, unlock and rivals, builds the same way every time, and its palettes and Oklab snap (PixelPass's JS
 // mirror) behave. A scripted centreline driver (as in tests/paper.test.mjs) laps it and checks the medal times.
+import { readFile } from 'node:fs/promises';
+import { ShaderLib } from 'three';
 import { World } from '../src/world/World.js';
 import { MAPS } from '../src/world/maps.js';
 import { PIXEL_START } from '../src/world/Pixel.js';
@@ -35,6 +37,9 @@ async function buildPixelWorld() {
 const map = MAPS.pixel;
 check('pixel is registered as a playable map named Picsell, with the look switch', Boolean(map) && map.id === 'pixel'
   && map.label === 'Picsell' && map.looks === true && map.routes.includes('loop') && map.assets === null);
+const preview = await readFile(new URL(map.preview));
+check('map select uses a full-HD lossless Picsell still', preview.toString('hex', 0, 8) === '89504e470d0a1a0a'
+  && preview.readUInt32BE(16) >= 1920 && preview.readUInt32BE(20) >= 1080);
 const world = await buildPixelWorld();
 const road = world.roads[0];
 check('the world builds with one road, a loop route and world.pixel', world.built === true && world.roads.length === 1
@@ -79,6 +84,11 @@ check('the castle, falls and pond sit well off the road', asphaltGap(castle.x, c
 
 const scene = new PixelScene({ world, quality: { trees: 1, shadowMapSize: 0 } });
 const thin = new PixelScene({ world, quality: { trees: 0.3, shadowMapSize: 0 } });
+// Exercise the installed Three.js chunk so a renamed spotlight call cannot silently drop the limit.
+const shader = { ...ShaderLib.toon };
+scene.group.getObjectByName('pixel:blocks').material.onBeforeCompile(shader);
+check('toon scenery softens spotlights before applying the surface colour',
+  /getSpotLightInfo\([^;]+;\s*directLight\.color \/=/.test(shader.fragmentShader));
 const obstacles = scene.obstacles;
 let reaching = 0;
 for (let i = 0; i < obstacles.length; i += 3) if (asphaltGap(obstacles[i], obstacles[i + 1]) < obstacles[i + 2] + 0.5) reaching++;

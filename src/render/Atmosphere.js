@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { DEG2RAD } from '../core/math.js';
 import { PaperSky, displayFogColor, paperLookKey } from './PaperSky.js';
+import { PixelSky } from './pixel/PixelSky.js';
 
 // Sky, sun or moon, ambient light, haze and image-based lighting for each time of day.
 // Azimuth is a compass bearing in degrees (0 = north = -Z, 90 = east = +X); elevation is above the horizon.
@@ -176,42 +177,41 @@ const PAPER_OVERRIDES = Object.freeze({
     clouds: 0, cloudDensity: 0.2, stars: 0, moon: true,
   }),
 });
-// Picsell: the shared Preetham sky in three looks (dawn shows as dusk). PixelPass snaps the frame to each look's
-// palette (render/pixel/palettes.js), so the sky comes out banded and the haze reads as distinct depth bands. Fill low,
-// key strong: lit-to-shadow about 2:1 in lightness, with tinted hemispheres so shadows keep a hue instead of going grey.
-// envIntensity stays low because only the terrain is PBR: a bright sky probe would light it apart from the toon pieces.
-// No scene fog: PixelPass lays the haze in flat bands, and a smooth fog ramp under them adds contours that swim
-// (pixelcore: depth planes or fog, never both). fogColor is still the bands' colour.
+// Picsell: three looks (dawn shows as dusk) lit like the reference pieces (docs/picsell.md): one warm or cool key, a
+// fill in the opposite hue so shade keeps a colour (warm sun over cool shade by day and dusk), lit-to-shadow about 2:1
+// in lightness. The visible sky is painted (render/pixel/PixelSky.js, its disc at `discElevation`, which may sit lower
+// than the key so it shows in the chase view); the Preetham values here only feed the probe dome behind the terrain's
+// small image-based light (envIntensity stays low: only the terrain is PBR). No scene fog: PixelPass lays the haze in
+// flat bands of a palette tone PixelSky picks (pixelcore: depth planes or fog, never both).
 const PIXEL_OVERRIDES = Object.freeze({
-  // Crisp fantasy noon: a high warm key, a clear blue sky banding from deep zenith to a pale rim, white clouds.
+  // Crisp fantasy noon: a warm key at 40 degrees for long-ish shadow shapes, a cool sky fill, white cumulus.
   day: Object.freeze({
-    skyElevation: 40, lightElevation: 48, azimuth: 215,
+    skyElevation: 40, lightElevation: 40, azimuth: 215,
     turbidity: 2.6, rayleigh: 1.4, mie: 0.004, mieG: 0.8,
-    exposure: 0.52, sun: 0xfff0d0, sunIntensity: 5,
-    hemiSky: 0xb8d8ff, hemiGround: 0x4f6a3a, hemiIntensity: 2, envIntensity: 0.12,
+    exposure: 0.52, sun: 0xffecc8, sunIntensity: 5.2,
+    hemiSky: 0xb4c0e0, hemiGround: 0x4f6a3a, hemiIntensity: 2, envIntensity: 0.12,
     fogDensity: 0, fogTint: 0xcfe2f4, fogGain: 1,
     clouds: 0.4, cloudDensity: 0.45, stars: 0, moon: false,
   }),
-  // Golden hour: the sky's sun sits on the western rim, so thick air bands it red, gold and pale over an indigo dome,
-  // while the key itself stays a little higher to rake long amber light and shadows across the road. Lilac fill, a rose
-  // haze. Preetham cannot make a lilac dome; the dusk ramp pulls its slate blues that way.
+  // Golden hour: the painted sun sits just over the western hills in peach and rose bands, while the key stays higher to
+  // rake long amber light across the road; violet fill, so lit faces go gold and peach and shade goes plum.
   sunset: Object.freeze({
-    skyElevation: 2.5, lightElevation: 15, azimuth: 255,
+    skyElevation: 2.5, discElevation: 6, lightElevation: 18, azimuth: 255,
     turbidity: 6, rayleigh: 3.2, mie: 0.006, mieG: 0.84,
-    exposure: 1.1, sun: 0xffa050, sunIntensity: 7.5,
-    hemiSky: 0xb09ae0, hemiGround: 0x6a4058, hemiIntensity: 2.4, envIntensity: 0.1,
-    fogDensity: 0, fogColor: 0x9a5a68,
+    exposure: 1.1, sun: 0xffa050, sunIntensity: 8,
+    hemiSky: 0xa08ee0, hemiGround: 0x6a4058, hemiIntensity: 2.1, envIntensity: 0.1,
+    fogDensity: 0,
     clouds: 0.5, cloudDensity: 0.45, stars: 0.1, moon: false,
   }),
-  // Moonlit: a cool key high in the south-south-west casts real shadows, a strong blue-teal sky fill keeps the shadows
-  // a readable dark teal and indigo (not black), and the sky's sun low over the far rim (opposite the moon) in thin air
-  // leaves a navy-to-indigo dome for the night ramps to band. Exposure stays up so lamps and windows pop.
+  // Moonlit: a cool key high in the south-south-west casts real shadows, a strong blue sky fill keeps the shadows a
+  // readable dark teal and indigo (not black); the painted moon hangs lower, in a clearing of lit cloud, over a
+  // blue-violet dome lighter than the land so trees and roofs stand as silhouettes. Exposure stays up so lamps pop.
   night: Object.freeze({
-    skyElevation: 1, lightElevation: 42, azimuth: 208,
+    skyElevation: 1, discElevation: 24, lightElevation: 42, azimuth: 208,
     turbidity: 1, rayleigh: 0.6, mie: 0.0005, mieG: 0.6,
-    exposure: 0.7, sun: 0x9fb2ff, sunIntensity: 5.5,
-    hemiSky: 0x5a7ad0, hemiGround: 0x2a3060, hemiIntensity: 4, envIntensity: 0.15,
-    fogDensity: 0, fogColor: 0x343c78,
+    exposure: 0.7, sun: 0xb0b8f0, sunIntensity: 5.5,
+    hemiSky: 0x6a78b8, hemiGround: 0x2a3060, hemiIntensity: 4, envIntensity: 0.15,
+    fogDensity: 0,
     clouds: 0.1, cloudDensity: 0.25, stars: 0.95, moon: true,
   }),
 });
@@ -325,8 +325,8 @@ export class Atmosphere {
       // three's PCF spins its taps by per-pixel screen noise: at art size every penumbra pixel snaps differently and
       // the edge fizzes and crawls. Radius 0 collapses the taps to one hardware-filtered lookup: a clean edge.
       this.sun.shadow.radius = 0;
-      // Below ~7 degrees the clouds' top two octaves change faster than an art pixel, so the horizon fizzes.
-      this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace('i < 4;', 'i < 2;');
+      // The low dusk key grazes walls and roofs: a deeper normal offset keeps acne stripes off them.
+      this.sun.shadow.normalBias = 0.22;
     }
 
     this.hemisphere = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
@@ -362,6 +362,8 @@ export class Atmosphere {
 
     this.stars = this.createStars();
     scene.add(this.stars);
+    // Picsell paints its dome, disc and stars (render/pixel/PixelSky.js); the probe dome stays Preetham for the IBL.
+    this.pixelSky = world?.config?.map === 'pixel' ? new PixelSky(this.sky, this.stars) : null;
     this.moon = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({
@@ -516,7 +518,10 @@ export class Atmosphere {
     this.stars.visible = preset.stars > 0.01;
     this.moon.visible = preset.moon;
 
-    if (!this.paperSky) this.measureHorizon(); // Paper's haze is art-directed: no read-back, no GPU stall
+    if (this.pixelSky) {
+      this.moon.visible = false; // the painted dome draws its own
+      this.fogColor.copy(this.pixelSky.setLook(key, preset)); // the haze is a palette tone too: no read-back
+    } else if (!this.paperSky) this.measureHorizon(); // Paper's haze is art-directed: no read-back, no GPU stall
     if (preset.fogColor !== undefined) this.fogColor.setHex(preset.fogColor); // an art-directed haze, not the sky's
     this.fog.color.copy(this.fogColor);
     this.fog.density = preset.fogDensity;
