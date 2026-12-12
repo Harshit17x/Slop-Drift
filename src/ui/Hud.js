@@ -3695,7 +3695,7 @@ export class Hud {
       shot.alt = map.previewAlt || `${map.label} from above`;
     }
     const bg = this.q('.sdh-forza-bgimg');
-    // Picsell's still is pixel art: scaled smoothly to fill the screen it turns to blur.
+    // Bloodmoon Crimson's still is pixel art: scaled smoothly to fill the screen it turns to blur.
     for (const img of [shot, bg]) if (img) img.style.imageRendering = map.id === 'pixel' ? 'pixelated' : '';
     if (bg && (map.preview || '') !== (bg.getAttribute('src') || '')) {
       if (map.preview) bg.src = map.preview;
@@ -3840,7 +3840,7 @@ export class Hud {
         const best = pickKind === 'time' && Number.isFinite(rec?.time) ? formatTime(rec.time)
           : pickKind === 'score' && Number.isFinite(rec?.score) ? `${formatInt(rec.score)} pts` : '—';
         rows.push(`<div class="sdh-sr-type"><dt>${ICON.flag}</dt><dd><span class="sdh-fe-cat ${cat.cls}">${esc(cat.tag)}</span>${esc(pickKind === 'score' ? 'DRIFT EVENT' : 'RACE EVENT')}</dd></div>`);
-        const tod = stageTimeOfDay(map.id, pick.id, this.settings?.timeOfDay);
+        const tod = stageTimeOfDay(map.id, pick.id, (!here && map.defaultTimeOfDay) || this.settings?.timeOfDay);
         if (tod) rows.push(`<div class="sdh-sr-tod"><dt>TIME OF DAY</dt><dd>${todIcon(tod)}${TOD_LABEL[tod]}</dd></div>`);
         if (km) rows.push(`<div><dt>LENGTH</dt><dd class="sdh-num">${km.toFixed(1)} km${pick.laps > 1 ? ` <small>× ${pick.laps} LAPS</small>` : ''}</dd></div>`);
         if (targets?.gold != null) rows.push(`<div><dt>TARGET</dt><dd class="sdh-num">${esc(formatTarget(targets.kind, targets.gold))}</dd></div>`);
@@ -4229,7 +4229,7 @@ export class Hud {
 
   syncLightingPills() {
     // Paper Vale has three looks: its dawn is the dusk look, so the DAWN pill steps aside and DUSK lights up.
-    const paper = Boolean(MAPS[this.mapId]?.looks); // PaperRazzi and Picsell: three looks, L switches them
+    const paper = Boolean(MAPS[this.mapId]?.looks); // PaperRazzi and Bloodmoon Crimson: three looks, L switches them
     const own = this.settings?.timeOfDay || 'day';
     const tod = this.mapId === 'apex' ? 'day' : paper && own === 'dawn' ? 'sunset' : own;
     for (const btn of this.el.querySelectorAll('[data-act="garage-time"]')) {

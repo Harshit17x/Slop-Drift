@@ -177,7 +177,7 @@ const PAPER_OVERRIDES = Object.freeze({
     clouds: 0, cloudDensity: 0.2, stars: 0, moon: true,
   }),
 });
-// Picsell: three looks (dawn shows as dusk) lit like the reference pieces (docs/picsell.md): one warm or cool key, a
+// Bloodmoon Crimson: three looks (dawn shows as dusk) lit like the reference pieces (docs/picsell.md): one warm or cool key, a
 // fill in the opposite hue so shade keeps a colour (warm sun over cool shade by day and dusk), lit-to-shadow about 2:1
 // in lightness. The visible sky is painted (render/pixel/PixelSky.js, its disc at `discElevation`, which may sit lower
 // than the key so it shows in the chase view); the Preetham values here only feed the probe dome behind the terrain's
@@ -362,7 +362,7 @@ export class Atmosphere {
 
     this.stars = this.createStars();
     scene.add(this.stars);
-    // Picsell paints its dome, disc and stars (render/pixel/PixelSky.js); the probe dome stays Preetham for the IBL.
+    // Bloodmoon Crimson paints its dome, disc and stars (render/pixel/PixelSky.js); the probe dome stays Preetham for the IBL.
     this.pixelSky = world?.config?.map === 'pixel' ? new PixelSky(this.sky, this.stars) : null;
     this.moon = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),

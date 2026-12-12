@@ -329,6 +329,15 @@ export class Game {
   /** Survey data and terrain/roads for `mapId` (falls back to Alpine if the map data will not load). */
   async loadWorld(mapId, progress) {
     this.map = getMap(mapId);
+    // Bloodmoon Crimson starts each visit at dusk. Keep its in-game look separate from the other maps' saved hour.
+    if (this.map.defaultTimeOfDay) {
+      this.sharedTimeOfDay = this.settings.timeOfDay;
+      this.settings = { ...this.settings, map: mapId, timeOfDay: this.map.defaultTimeOfDay };
+    } else if (this.sharedTimeOfDay) {
+      // Party travel can call switchMap directly without the map picker's applySettings step.
+      this.settings = { ...this.settings, map: mapId, timeOfDay: this.sharedTimeOfDay };
+      this.sharedTimeOfDay = null;
+    }
     let mapData = null;
     if (this.map.assets) {
       progress(0.01, 'Reading the survey');
@@ -511,11 +520,11 @@ export class Game {
       await nextFrame();
       try {
         this.teardownMap();
-        if (map.id === 'hollow') this.settings = { ...this.settings, timeOfDay: readHollowTodOverride() || 'night' };
         this.records = loadRecords(map.id);
         this.hud.setRecords(this.records);
         const progress = (fraction, label) => this.hud.showLoading(fraction, label);
         await this.loadWorld(map.id, progress);
+        if (map.id === 'hollow') this.settings = { ...this.settings, timeOfDay: readHollowTodOverride() || 'night' };
         this.challenge = this.playableChallenge();
         // A test-drive visit ends when you drive somewhere else.
         if (this.career.trialMap && this.career.trialMap !== map.id) this.career.trialMap = null;
@@ -789,7 +798,11 @@ export class Game {
     const prevTimeOfDay = this.settings?.timeOfDay;
     this.settings = normalizeSettings(settings);
     if (save) {
-      saveSettings(this.settings);
+      if (this.sharedTimeOfDay && this.settings.map !== this.map.id) {
+        if (!['sakura', 'hollow'].includes(this.settings.map)) this.settings.timeOfDay = this.sharedTimeOfDay;
+        this.sharedTimeOfDay = null;
+      }
+      saveSettings(this.sharedTimeOfDay ? { ...this.settings, timeOfDay: this.sharedTimeOfDay } : this.settings);
       if (this.map?.id === 'hollow' && this.settings.timeOfDay !== prevTimeOfDay) {
         writeHollowTodOverride(this.settings.timeOfDay);
       }
@@ -1338,6 +1351,10 @@ export class Game {
     }
     const syncedSettings = loadSettings();
     if (syncedSettings) {
+      if (this.sharedTimeOfDay) {
+        this.sharedTimeOfDay = syncedSettings.timeOfDay;
+        syncedSettings.timeOfDay = this.settings.timeOfDay;
+      }
       this.applySettings({ ...syncedSettings, map: this.map?.id || syncedSettings.map }, { save: false });
       this.hud?.setSettings?.(this.settings);
     }
@@ -2325,8 +2342,7 @@ export class Game {
       this.water.update(dt, camera);
     }
     this.effects.setLight(this.atmosphere.ambientColor);
-    // Picsell draws into a k-times smaller target: particle sizes are in its pixels.
-    this.effects.setViewport(this.renderer.domElement.height / (this.pixelPass?.scale ?? 1), camera.fov);
+    this.effects.setViewport(this.renderer.domElement.height, camera.fov);
     this.atmosphere.update(paused ? 0 : dt, camera, state.position, dt); // the paper sky fades and twinkles while paused too
     this.terrain?.update(camera);
     this.scenery.update(camera.position, paused ? 0 : dt, this.atmosphere.isNight, state.position, camera);
@@ -2337,7 +2353,7 @@ export class Game {
     this.roads.jungle?.update(camera.position);
     if (this.state !== 'replay') this.updateHud(state);
     // The weekend's depth-of-field photo renders itself; everything else draws normally.
-    // Picsell draws the frame as pixel art (render/pixel/PixelPass.js).
+    // Bloodmoon Crimson draws the frame as pixel art (render/pixel/PixelPass.js).
     if (this.pixelPass) {
       // Cars stay as they are on every map: drawn at full resolution over the pixel world, not into it.
       const cars = (this.pixelCars ||= []);
@@ -2349,7 +2365,7 @@ export class Game {
     // Bloom and the speed blur each cost a full-frame copy + passes: drop them while dynamic resolution
     // is already cutting pixels.
     const blurAffordable = !this.usesDynamicResolution() || this.renderScale.scale >= 1;
-    if (blurAffordable && !this.pixelPass) this.liveBloom?.apply(); // Picsell draws its glow in pixels (PixelPass)
+    if (blurAffordable && !this.pixelPass) this.liveBloom?.apply(); // Bloodmoon Crimson draws its glow in pixels (PixelPass)
     if (this.state === 'running' && this.settings.motionBlur && blurAffordable && !photoCamera && !this.pixelPass) { // blur would smear the pixels
       this.speedBlur.render(this.renderer, camera, state, this.cameraRig.mode === 'cockpit', dt);
     } else this.speedBlur.boostEnvelope = 0;
@@ -2424,12 +2440,12 @@ export class Game {
       this.renderer.shadowMap.enabled = shadows;
     }
     underglowFrame.setMaxCars(quality.underglowCars ?? 6);
-    this.setLiveBloom(quality.bloom === true);
+    this.setLiveBloom(quality.bloom === true && !this.pixelPass); // Bloodmoon Crimson has its own glow targets
     this.terrain?.setQuality?.(quality);
     this.scenery?.setQuality?.(quality);
     this.roads?.setQuality?.(quality);
     this.landmarks?.setQuality?.(quality);
-    // Picsell: ~480 art rows can't resolve a 4096 shadow map; 2048 every frame costs less than Ultra's 4096 at 30 Hz.
+    // Keep Bloodmoon Crimson's shadow map at 2048 so the native art buffer has room even on Ultra.
     this.atmosphere?.setQuality?.(this.map?.id === 'pixel' && quality.shadowMapSize > 2048 ? { ...quality, shadowMapSize: 2048 } : quality);
     this.effects?.setQuality?.(quality);
     this.car?.setQuality?.(quality);
@@ -2465,7 +2481,7 @@ export class Game {
   }
 
   usesDynamicResolution() {
-    // Picsell renders ~480 rows at any buffer size: a smaller buffer only changes k (and can raise the row count).
+    // Fractional steps would stretch the pixel grid. Bloodmoon Crimson uses whole-number steps in PixelPass.resize.
     if (this.map?.id === 'pixel') return false;
     return this.settings.quality === 'Auto' ||
       (['apex', 'paper'].includes(this.map?.id) && ['Low','Medium'].includes(this.settings.quality));
@@ -2474,18 +2490,17 @@ export class Game {
   /** Preserve the native interface while reducing the 3D buffer under sustained load. */
   applyPixelRatio(quality = getQualityPreset(this.settings.quality, this.autoQuality)) {
     if (!this.renderer) return;
+    if (this.pixelPass) {
+      if (this.settings.quality !== 'Auto') this.pixelPass.constrained = false;
+      this.onResize();
+      return;
+    }
     const scale = this.usesDynamicResolution() ? (this.renderScale?.scale ?? 1) : 1;
     // Phones on Auto: one render pixel per CSS pixel at most. Their small dense screens hide the difference and
     // their GPUs are the bottleneck; a quality the player picked by hand is left alone.
     const cap = this.touchDevice && this.settings.quality === 'Auto' ? Math.min(1, quality.pixelRatio) : quality.pixelRatio;
-    // Picsell: the browser must scale the buffer to the screen by a whole number, or art blocks come out uneven and
-    // blurred (a 1.25 or 1.5 Windows display scaled a capped buffer up by a fraction). So the buffer is the device
-    // size divided by floor(ratio): 1:1 on fractional screens, CSS size scaled up exactly on 2x and 3x ones. The art
-    // is ~480 rows either way; only the block copy and the cars run at buffer size.
-    const pixel = this.map?.id === 'pixel';
-    this.canvas.style.imageRendering = pixel ? 'pixelated' : '';
     const device = window.devicePixelRatio || 1;
-    const dpr = pixel ? device / Math.max(1, Math.floor(device)) : Math.max(0.5, Math.min(device, cap) * scale);
+    const dpr = Math.max(0.5, Math.min(device, cap) * scale);
     if (Math.abs(this.renderer.getPixelRatio() - dpr) < 1e-3) return;
     this.renderer.setPixelRatio(dpr);
     this.onResize();
@@ -2513,6 +2528,11 @@ export class Game {
     if (avgFps < 22) next = nextAutoQuality(next, avgFps);
     sample.time = 0;
     sample.frames = 0;
+    // Try native resolution even on weaker GPUs. Only reduce the budget after Low itself struggles.
+    if (this.pixelPass && this.autoQuality === 'Low' && avgFps < 30 && !this.pixelPass.constrained) {
+      this.pixelPass.constrained = true;
+      this.onResize();
+    }
     if (next === this.autoQuality) return;
     this.autoQuality = next;
     this.renderScale = createRenderScale();
@@ -2523,7 +2543,13 @@ export class Game {
 
   onResize() {
     if (!this.renderer || !this.root) return;
-    if (this.map?.id === 'pixel') this.applyPixelRatio(); // browser zoom changes the ratio Picsell's buffer follows
+    if (this.pixelPass) {
+      const { width, height } = this.root.getBoundingClientRect(); // CSS pixels may be fractional at browser zoom
+      const tier = this.settings.quality === 'Auto' ? this.autoQuality : this.settings.quality;
+      this.pixelPass.resize(width, height, window.devicePixelRatio || 1, tier);
+      this.cameraRig?.resize(this.canvas.width, this.canvas.height);
+      return;
+    }
     const width = Math.max(1, this.root.clientWidth || window.innerWidth);
     const height = Math.max(1, this.root.clientHeight || window.innerHeight);
     this.renderer.setSize(width, height, false);

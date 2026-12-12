@@ -52,7 +52,7 @@ function meadow(x, z) {
   return 18 + rise + hill + pond;
 }
 
-/** Blend the road's heights into the ground (`wild`, the meadow by default) with a smooth falloff. Picsell reuses it. */
+/** Blend the road's heights into the ground (`wild`, the meadow by default) with a smooth falloff. Bloodmoon Crimson reuses it. */
 export function shapeTerrain(world, wild = meadow) {
   const grid = world.grid;
   const road = world.roads[0];

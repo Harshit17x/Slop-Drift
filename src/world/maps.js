@@ -125,7 +125,7 @@ export const MAPS = Object.freeze({
   }),
   pixel: Object.freeze({
     // `looks`: the in-race Day / Dusk / Night switch (L key, HUD sun button), shared with PaperRazzi.
-    id: 'pixel', label: 'Picsell', looks: true,
+    id: 'pixel', label: 'Bloodmoon Crimson', looks: true, defaultTimeOfDay: 'sunset',
     tagline: 'A pixel-art realm of castles, waterfalls and glowing mushrooms',
     highlights: Object.freeze(['Castle hairpin', 'Waterfall bend', 'Mushroom glade']),
     routes: Object.freeze(['loop']),

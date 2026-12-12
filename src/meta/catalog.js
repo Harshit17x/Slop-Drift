@@ -76,7 +76,7 @@ export const TRACK_MEDAL_TARGETS = Object.freeze({
     circuit: { kind: 'time', bronze: 232, silver: 198, gold: 172, author: 164 },
     drift: MEDAL_TARGETS.drift,
   }),
-  // Picsell: calibrated against tests/pixel.test.mjs's scripted driver (clean sprint ~100 s, at the limit ~98 s).
+  // Bloodmoon Crimson: calibrated against tests/pixel.test.mjs's scripted driver (clean sprint ~100 s, at the limit ~98 s).
   ...keyedByTrack('pixel', {
     sprint: { kind: 'time', bronze: 139, silver: 117, gold: 101, author: 92 },
     circuit: { kind: 'time', bronze: 269, silver: 228, gold: 197, author: 180 },

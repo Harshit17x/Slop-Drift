@@ -525,7 +525,7 @@ const FRAGMENT_COLOR = /* glsl */ `
   #endif
   #ifdef PIXEL_GROUND
   {
-    // Picsell (pixelcore: vary by patches, never per pixel; every mark at least two art pixels): grass in three tones laid
+    // Bloodmoon Crimson (pixelcore: vary by patches, never per pixel; every mark at least two art pixels): grass in three tones laid
     // in patches tens of metres across, dark moss and leaf litter where the broad noise says wood, paler meadows with
     // flowers, worn earth near the road and stone on the steep. No fine relief or texture: under PixelPass's palette
     // snap it would turn into speckle. Colours are unlit mid-tones on the foliage, dirt and stone ramps, linear.
@@ -654,7 +654,7 @@ export function createTerrainMaterial(shared, { heightMap, lodStep, skirtDepth }
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${FRAGMENT_LIGHTS_END}`);
     if (shared.uPaperFibre) shader.fragmentShader = paperLeakLights(shader.fragmentShader);
-    // Picsell: the sun in thirds, as the toon pieces step it (same mean brightness, so the ground keeps its tones).
+    // Bloodmoon Crimson: the sun in thirds, as the toon pieces step it (same mean brightness, so the ground keeps its tones).
     if (shared.uPixelGround) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',
       THREE.ShaderChunk.lights_physical_pars_fragment.replace('vec3 irradiance = dotNL * directLight.color;',
         'vec3 irradiance = floor( dotNL * 3.0 + 0.5 ) / 3.0 * directLight.color;'));

@@ -88,7 +88,7 @@ const particleFragment = /* glsl */ `
     // Smoke scatters sky light, so it stays paler than the lit ground around it.
     float cover = alpha * puff;
     #ifdef PIXEL_ART
-      // Picsell: a solid puff in two flat tones that shrinks as it fades; see-through blends snap to speckle.
+      // Bloodmoon Crimson: a solid puff in two flat tones that shrinks as it fades; see-through blends snap to speckle.
       if (cover < 0.4) discard;
       gl_FragColor = vec4(vColor.rgb * uLight * (shade > 0.9 ? 1.0 : 0.8), 1.0);
       return;
@@ -174,7 +174,7 @@ const skidFragment = /* glsl */ `
   void main() {
     if (vAlpha <= 0.003) discard;
     #ifdef PIXEL_ART
-      // Picsell: one flat tone until the mark is mostly gone, not every road-to-black blend on the way.
+      // Bloodmoon Crimson: one flat tone until the mark is mostly gone, not every road-to-black blend on the way.
       if (vAlpha < 0.15) discard;
       gl_FragColor = vec4(uColor, 0.6);
     #else
@@ -195,7 +195,7 @@ const drawSize = new THREE.Vector2();
 export class Effects {
   constructor(scene, { pixel = false } = {}) {
     this.scene = scene;
-    const defines = pixel ? { PIXEL_ART: '' } : {}; // Picsell's flat-tone smoke and skid marks
+    const defines = pixel ? { PIXEL_ART: '' } : {}; // Bloodmoon Crimson's flat-tone smoke and skid marks
     this.group = new THREE.Group();
     this.group.name = 'Effects';
     scene.add(this.group);
@@ -283,7 +283,7 @@ export class Effects {
     this.sparks.frustumCulled = false;
     this.sparks.renderOrder = 4;
     this.sparks.onBeforeRender = (renderer) => {
-      // The size actually drawn into (Picsell's small art target), or streaks come out under a pixel wide.
+      // The size actually drawn into (Bloodmoon Crimson's small art target), or streaks come out under a pixel wide.
       const target = renderer.getRenderTarget();
       if (target) drawSize.set(target.width, target.height);
       else renderer.getDrawingBufferSize(drawSize);

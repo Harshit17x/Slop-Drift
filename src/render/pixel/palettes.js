@@ -1,4 +1,4 @@
-// Picsell's palettes, one per look, after pixelcore's palette rules (github.com/xikhar/pixelcore, MIT; ideas only):
+// Bloodmoon Crimson's palettes, one per look, after pixelcore's palette rules (github.com/xikhar/pixelcore, MIT; ideas only):
 // every material is a ramp of 3-7 steps from dark to light, darks drift cool (toward one shared violet near-black) and
 // lights drift warm, and the whole frame is snapped to the look's palette by Oklab nearest (PixelPass). The common
 // ramps keep each material's own hue in every look and cover the primary hues so the player's car keeps its paint.

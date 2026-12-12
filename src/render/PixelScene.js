@@ -1,4 +1,4 @@
-// Picsell's scenery: a pixel-art fantasy realm around the lap (docs/picsell.md). Chunky low-poly pieces with flat
+// Bloodmoon Crimson's scenery: a pixel-art fantasy realm around the lap (docs/picsell.md). Chunky low-poly pieces with flat
 // facets and three-step toon light, so once PixelPass snaps the frame to the palette each face reads as one tone, as
 // pixelcore asks. Set pieces: a gate arch over the start, a timber village with a market, a fenced pasture with sheep
 // and a windmill, a wheat field, a castle with a gatehouse and a stepped path up its knoll, a waterfall into a pond
@@ -10,13 +10,16 @@
 // and leaves, spray, motes, petals and fire smoke drift. Statics share one instanced mesh per shape, coloured per
 // instance, so the whole realm draws in under thirty calls. Looks change instantly.
 import * as THREE from 'three';
+import { gateSign, gateStone, leadedGlass, plaster as plasterTile, shingles } from './pixel/Paints.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRandom } from '../world/noise.js';
 import { WIND_LOOKS, WakeTrail, windUniforms, windify, windDir } from './paper/wind.js';
 import { Birds, Fireflies, GlowDecals } from './paper/nightFx.js';
-import { emissive, pixelScale } from './pixel/PixelPass.js';
-import { EMISSIVE_ALPHA, sceneColor } from './pixel/palettes.js';
+import { emissive } from './pixel/PixelPass.js';
+import { EMISSIVE_ALPHA } from './pixel/palettes.js';
+import { makeHills, paintHills } from './pixel/PixelHills.js';
 import { resolveAtmospherePreset } from './Atmosphere.js';
+import { crownGeometry, foliageMap, shadeCrown, trunkGeometry } from './pixel/PixelTrees.js';
 
 // Albedo is the unlit mid-tone of each material (pixelcore: never paint light into it), taken from the ramps in
 // pixel/palettes.js; the palette snap does the rest.
@@ -37,17 +40,14 @@ const MOTE_COLORS = [0x8cbc4a, 0x5e9a3e, 0xe0b440, 0xd8644a, 0xbce8f4, 0xeceae0,
 const LEAF = 0, SPRAY = 1, MOTE = 2, PETAL = 3, SMOKE = 4;
 
 // Per look: window and lantern glass, the night's light pools, mushroom glow, fireflies, birds, water light, shafts,
-// rain and lamp cones, and per
-// drifting kind (leaf, spray, mote, petal, smoke) the share shown and its light; the far hill rings, nearest first, as
-// the palette tones they should show (unlit: run back through the tone map, then the haze lifts them a band): darker
-// than the sky's horizon so they stand as silhouettes, paler ring by ring like painted depth planes.
+// rain and lamp cones, and per drifting kind (leaf, spray, mote, petal, smoke) the share shown and its light.
 const LOOKS = Object.freeze({
-  day: { window: 0x2b2238, glow: 0, mushroom: 0.15, fireflies: 0, birds: true, water: 1, beams: 0.18, beam: 0xfff0c8, rain: 0, cones: 0,
-    motes: [1, 1, 0.35, 1, 1], light: [1, 1, 1, 1, 1], hills: [0x5c7a98, 0x88a2bc, 0xb4c8dc] },
+  day: { window: 0x526387, glow: 0, mushroom: 0.15, fireflies: 0, birds: true, water: 1, beams: 0.18, beam: 0xfff0c8, rain: 0, cones: 0,
+    motes: [1, 1, 0.35, 1, 1], light: [1, 1, 1, 1, 1] },
   sunset: { window: 0xe0901e, glow: 0.6, mushroom: 0.7, fireflies: 0.5, birds: true, water: 0.8, beams: 0.42, beam: 0xffa860, rain: 0, cones: 0.18,
-    motes: [0.8, 1, 0.7, 0.7, 1], light: [0.8, 0.85, 1, 0.8, 0.75], hills: [0x463a5e, 0x6c5474, 0x9a7080] },
+    motes: [0.8, 1, 0.7, 0.7, 1], light: [0.8, 0.85, 1, 0.8, 0.75] },
   night: { window: 0xffd04a, glow: 1, mushroom: 1.8, fireflies: 1, birds: false, water: 0.45, beams: 0.1, beam: 0x9eaadc, rain: 1, cones: 0.5,
-    motes: [0.4, 0.8, 1, 0, 0.6], light: [0.35, 0.45, 1.3, 0.35, 0.4], hills: [0x161a34, 0x242e4e, 0x36446a] },
+    motes: [0.4, 0.8, 1, 0, 0.6], light: [0.35, 0.45, 1.3, 0.35, 0.4] },
 });
 
 const WIND = Object.freeze({
@@ -83,6 +83,12 @@ function gable(w, d, h) {
   const geometry = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
   geometry.rotateY(Math.PI / 2);
   geometry.translate(-w / 2, 0, 0);
+  // Shingle rows follow each slope from eaves to ridge.
+  const { position, normal, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const u = Math.abs(normal.getX(i)) > 0.9 ? position.getZ(i) / d : position.getX(i) / w;
+    uv.setXY(i, u + 0.5, position.getY(i) / h);
+  }
   return geometry;
 }
 
@@ -146,10 +152,30 @@ function sailsGeometry() {
   return mergeGeometries(parts);
 }
 
-/** A grass tuft: three fat blades leaning out, about 1 m tall at scale 1. */
+/** A tuft of bent blades, with darker feet and light tips. Shared by the verge, wheat and reeds. */
 function tuftGeometry() {
-  return faceted(mergeGeometries([0, 2.1, 4.2].map((a, i) => new THREE.ConeGeometry(0.12, 0.78 + i * 0.12, 3)
-    .translate(0, (0.78 + i * 0.12) / 2, 0).rotateZ(-0.3).translate(0.1, 0, 0).rotateY(a))));
+  const position = [], color = [], index = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i * 2.4, dx = Math.cos(a), dz = Math.sin(a);
+    const h = 1 - i * 0.093, spread = 0.1 + i * 0.1;
+    const point = (r, y, w, light) => {
+      position.push(dx * r - dz * w, y * h, dz * r + dx * w);
+      color.push(light, light, light * 0.8);
+    };
+    point(spread * 0.28, -0.08, -0.06, 0.45);
+    point(spread * 0.28, -0.08, 0.06, 0.45);
+    point(spread * 0.55, 0.58, -0.05, 0.82);
+    point(spread * 0.55, 0.58, 0.05, 0.82);
+    point(spread, 1, 0, 1.45);
+    const k = i * 5;
+    index.push(k, k + 1, k + 2, k + 2, k + 1, k + 3, k + 2, k + 3, k + 4);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 /** A clump of five flower heads on invisible stems (the tufts round them hide the gap). */
@@ -206,7 +232,7 @@ export class PixelScene {
     this.world = world;
     this.renderer = renderer;
     this.group = new THREE.Group();
-    this.group.name = 'Picsell';
+    this.group.name = 'Bloodmoon Crimson';
     this.disposables = [];
     this.road = world.roads[0];
     this.pixel = world.pixel;
@@ -219,7 +245,7 @@ export class PixelScene {
     this.obstacles = [];
     this.clearings = [];
     this.lastCar = null;
-    this.artScale = 468; // art pixels per metre at 1 m (PixelPass's small target); update() keeps it current
+    this.artScale = 468; // art pixels per metre at 1 m; update() keeps it current
 
     const low = (quality?.shadowMapSize ?? 2048) <= 1024;
     this.trail = new WakeTrail(low ? 3 : 8);
@@ -232,13 +258,12 @@ export class PixelScene {
     this.gradient = this.track(new THREE.DataTexture(new Uint8Array([70, 70, 170, 255]), 4, 1, THREE.RedFormat));
     this.gradient.minFilter = this.gradient.magFilter = THREE.NearestFilter;
     this.gradient.needsUpdate = true;
-    this.windowMaterial = this.track(emissive(new THREE.MeshBasicMaterial({ color: LOOKS.day.window })));
-    this.hillMaterial = this.track(new THREE.MeshBasicMaterial({ fog: false }));
+    this.windowMaterial = this.track(emissive(new THREE.MeshBasicMaterial({ color: LOOKS.day.window, map: this.track(leadedGlass()) })));
     this.waterUniforms = { uTime: { value: 0 }, uShade: { value: 1 } };
     this.mushrooms = [];
 
     // Collected while building, then drawn as one instanced mesh per shape (buildStatics).
-    this.parts = { box: [], cyl: [], cone: [], gable: [], rock: [], pane: [], flame: [] };
+    this.parts = { box: [], cyl: [], cone: [], gable: [], rock: [], pane: [], flame: [], house: [], pillar: [], sign: [] };
     this.decor = { tufts: [], flowers: [], caps: [], sheep: [], deer: [], ripples: [], pennants: [], banners: [] };
     this.glows = [];
     this.motes = [];
@@ -481,12 +506,21 @@ export class PixelScene {
     const y = this.heightAt(x, z) - 0.3;
     const plaster = random() < 0.6;
     const roofH = 2.6 + random();
-    this.put('box', { x, y, z, yaw, sx: w, sy: h, sz: d, color: plaster ? COLOR.plaster : COLOR.stone });
+    this.put('house', { x, y, z, yaw, sx: w, sy: h, sz: d, color: plaster ? 0xffdca4 : 0xccc5bf });
     this.put('gable', { x, y: y + h, z, yaw, sx: w + 1.2, sy: roofH, sz: d + 1.4, color: COLOR.roofs[Math.floor(random() * COLOR.roofs.length)] });
     // A timber eave beam all round, and a stone plinth under plaster walls.
     this.put('box', { x, y: y + h - 0.4, z, yaw, sx: w + 0.16, sy: 0.4, sz: d + 0.16, color: COLOR.timber });
     if (plaster) this.put('box', { x, y, z, yaw, sx: w + 0.2, sy: 0.9, sz: d + 0.2, color: COLOR.darkStone });
     const front = (u, v) => this.local(x, z, yaw, u, -side * v);
+    // Drivers see the gable ends first. Inset paired panes above a projecting sill on each end.
+    for (const end of [-1, 1]) {
+      const sill = front(end * (w / 2 + 0.1), 0);
+      this.put('box', { ...sill, y: y + h * 0.48 - 0.95, yaw, sx: 0.5, sy: 0.18, sz: d * 0.73, color: COLOR.bark });
+      for (const v of [-0.24, 0.24]) {
+        const q = front(end * (w / 2 + 0.05), v * d);
+        this.put('pane', { ...q, y: y + h * 0.48 - 0.8, yaw, sx: 0.2, sy: 1.6, sz: 1.32 });
+      }
+    }
     for (const k of [-0.28, 0.28]) {
       const q = front(k * w, d / 2 + 0.05);
       this.put('pane', { x: q.x, y: y + h * 0.55 - 0.7, z: q.z, yaw, sx: 1.4, sy: 1.4, sz: 0.2 });
@@ -495,6 +529,7 @@ export class PixelScene {
     }
     const door = front(0, d / 2 + 0.06);
     this.put('box', { x: door.x, y, z: door.z, yaw, sx: 1.3, sy: 2.5, sz: 0.24, color: COLOR.darkBark });
+    this.put('box', { ...door, y: y + 2.5, yaw, sx: 1.9, sy: 0.22, sz: 0.66, color: COLOR.bark });
     // A chimney at one gable end, on the ridge (no smoke: a puff over every roof read as noise).
     const chimney = this.local(x, z, yaw, (random() < 0.5 ? -1 : 1) * (w / 2 - 1.3), 0);
     const top = y + h + roofH + 0.7;
@@ -707,20 +742,27 @@ export class PixelScene {
       const y = this.heightAt(p.x, p.z);
       top = Math.max(top, y + 7.2);
       this.put('box', { x: p.x, y: y - 0.4, z: p.z, yaw, sx: 2.2, sy: 1.4, sz: 2.2, color: COLOR.darkStone });
-      this.put('box', { x: p.x, y: y + 1, z: p.z, yaw, sx: 1.6, sy: 6.2, sz: 1.6, color: COLOR.stone });
+      this.put('pillar', { x: p.x, y: y + 1, z: p.z, yaw, sx: 1.6, sy: 6.2, sz: 1.6, color: COLOR.paleStone });
+      for (const [rise, width, tone] of [[0.9, 2.05, COLOR.stone], [1.12, 1.83, COLOR.paleStone], [6.76, 1.87, COLOR.darkStone], [6.98, 2.1, COLOR.stone]]) {
+        this.put('box', { x: p.x, y: y + rise, z: p.z, yaw, sx: width, sy: 0.22, sz: width, color: tone });
+      }
       const t = this.local(p.x, p.z, yaw, 0, -side * 0.95); // on the road side of the pillar
       this.torch(t.x, y + 3.2, t.z);
       this.pool(t.x, t.z, 4.5);
       this.solid(p.x, p.z, 1.3);
     }
     this.put('box', { x: f.x, y: top, z: f.z, yaw, sx: 1.2, sy: 1.1, sz: reach * 2 + 1.8, color: COLOR.timber });
+    this.put('gable', { x: f.x, y: top + 1.1, z: f.z, yaw: yaw + Math.PI / 2, sx: reach * 2 + 2.4, sy: 0.65, sz: 1.9, color: COLOR.roofs[0] });
     for (const side of [-1, 1]) {
       const p = this.site(s, side * reach);
-      this.put('cone', { x: p.x, y: top + 1.1, z: p.z, sx: 1.3, sy: 1.6, sz: 1.3, color: COLOR.roofs[0] });
+      const brace = this.local(p.x, p.z, yaw, 0, -side * 0.68);
+      this.put('box', { ...brace, y: top - 1.55, yaw, rx: -side * Math.PI / 4, sx: 0.52, sy: 2.4, sz: 0.38, color: COLOR.bark });
+      this.put('cone', { x: p.x, y: top + 1.1, z: p.z, sx: 1.9, sy: 1.9, sz: 1.9, color: COLOR.roofs[0] });
+      this.put('box', { x: p.x, y: top + 2.92, z: p.z, yaw, sx: 0.18, sy: 0.55, sz: 0.18, color: COLOR.hay });
       const b = this.site(s, side * 3.6);
       this.decor.banners.push({ x: b.x, y: top, z: b.z, yaw: yaw + Math.PI / 2, sx: 1.2, sy: 2.2, sz: 1, color: COLOR.banners[side < 0 ? 0 : 1] });
     }
-    this.put('box', { x: f.x, y: top - 1, z: f.z, yaw, sx: 0.3, sy: 1, sz: 4, color: COLOR.plank });
+    this.put('sign', { x: f.x, y: top - 1.1, z: f.z, yaw, sx: 0.33, sy: 1.12, sz: 4.48 });
   }
 
   // ------------------------------------------------------------------ castle
@@ -1215,6 +1257,7 @@ export class PixelScene {
   buildForest() {
     const random = this.random;
     const grid = this.world.grid;
+    const trunks = [];
     const canopies = [];
     const pines = [];
     const bushes = [];
@@ -1223,7 +1266,7 @@ export class PixelScene {
     const plant = (x, z, scale) => {
       const y = this.heightAt(x, z) - 0.2;
       const gap = this.gap(x, z);
-      this.put('cyl', { x, y, z, sx: 0.8 * scale, sy: 3.8 * scale, sz: 0.8 * scale, color: COLOR.bark });
+      trunks.push({ x, y, z, scale, yaw: patchHash(x, z, 2) * 6.28 });
       if (random() < 0.45) {
         pines.push({ x, y: y + 2 * scale, z, yaw: random() * 6.28, scale: scale * (0.9 + random() * 0.4), color: COLOR.pine[Math.floor(random() * 2)] });
       } else {
@@ -1286,14 +1329,40 @@ export class PixelScene {
       plant(x, z, 0.8 + random() * 0.9);
       placed++;
     }
-    this.instance(faceted(new THREE.IcosahedronGeometry(2.6, 0)), this.toon(0xffffff), canopies, { name: 'canopies', wind: { kind: WIND.canopy, h: 3 } });
-    const pine = faceted(mergeGeometries([
-      new THREE.ConeGeometry(2.4, 3.6, 7).translate(0, 1.8, 0),
-      new THREE.ConeGeometry(1.8, 3.2, 7).translate(0, 3.8, 0),
-      new THREE.ConeGeometry(1.1, 2.6, 7).translate(0, 5.6, 0),
-    ].map((g) => g.toNonIndexed())));
-    this.instance(pine, this.toon(0xffffff), pines, { name: 'pines', wind: { kind: WIND.pine, h: 7 } });
-    this.instance(faceted(new THREE.IcosahedronGeometry(1.1, 0)).translate(0, 0.6, 0), this.toon(0xffffff), bushes, { name: 'bushes', wind: { kind: WIND.bush, h: 1.6 } });
+    // The first cottages sit under orchard trees. Keep a view through the arch and leave space for the pasture.
+    const grove = createRandom(this.pixel.seed + 112);
+    for (const [s, offset, scale, color] of [
+      [19, -20, 1.72, COLOR.leaves[1]], [37, -28, 1.93, COLOR.leaves[0]], [43, -29, 1.33, COLOR.lime],
+      [18, 19.5, 1.48, COLOR.leaves[0]], [42, 29, 2.05, COLOR.leaves[1]], [61, 15, 1.25, COLOR.autumn[1]],
+    ]) {
+      const { x, z } = this.site(s, offset);
+      const y = this.heightAt(x, z) - 0.2;
+      const yaw = grove() * 6.28;
+      trunks.push({ x, y, z, yaw, scale });
+      canopies.push({ x, y: y + 3.6 * scale, z, yaw, sx: scale * 1.17, sy: scale, sz: scale * 1.17, color });
+      this.solid(x, z, 0.35 * scale + 0.15);
+    }
+    // Low hedges beside the cottages and ferns at the forest edge, in small broken groups.
+    for (const [from, to] of [[14, this.pixel.village.to], [forest.from, forest.to]]) {
+      for (let s = from; s < to; s += 7 + grove() * 7) {
+        for (const side of [-1, 1]) {
+          if (s > 35 && grove() > 0.56) continue;
+          const at = this.site(s, side * (8.8 + grove() * 3.9));
+          const color = COLOR.leaves[Math.floor(grove() * 3)];
+          for (let k = 0; k < 3; k++) {
+            const { x, z } = this.local(at.x, at.z, at.yaw, 1.2 * k, grove() * 0.8);
+            if (this.free(x, z, 3)) bushes.push({ x, y: this.heightAt(x, z), z, yaw: grove() * 6.28, scale: 0.45 + grove() * 0.56, color });
+          }
+        }
+      }
+    }
+    this.instance(trunkGeometry(), this.toon(COLOR.bark, { vertexColors: true }), trunks, { name: 'trunks' });
+    const oak = this.track(foliageMap(false)), fir = this.track(foliageMap(true));
+    const foliage = (map) => this.toon(new THREE.Color(1.95, 1.78, 1.72),
+      { map, alphaTest: 0.43, side: THREE.DoubleSide }, shadeCrown);
+    this.instance(crownGeometry('oak', this.windLow), foliage(oak), canopies, { name: 'canopies', wind: { kind: WIND.canopy, h: 4 } });
+    this.instance(crownGeometry('pine', this.windLow), foliage(fir), pines, { name: 'pines', wind: { kind: WIND.pine, h: 7 } });
+    this.instance(crownGeometry('bush', this.windLow), foliage(oak), bushes, { name: 'bushes', wind: { kind: WIND.bush, h: 1.6 } });
   }
 
   // ------------------------------------------------------------------ meadows: tufts and flowers along the lap
@@ -1308,6 +1377,17 @@ export class PixelScene {
 
   buildMeadows() {
     const random = this.random;
+    // Short raised margins pick out the road edge at speed. Their own seed keeps the existing meadows intact.
+    const verge = createRandom(this.pixel.seed + 113);
+    for (let s = 4; s < this.road.length; s += 6 + verge() * 18) {
+      const side = verge() > 0.5 ? 1 : -1;
+      const edge = this.road.frameAt(s, {});
+      const color = this.grassColor(edge.x, edge.z, verge());
+      for (let k = 0; k < 3; k++) {
+        const { x, z } = this.site(s + k * 0.7, side * (edge.halfWidth + 1.4 + verge() * 1.6));
+        if (this.free(x, z, 1.3)) this.tuft(x, z, 0.45 + verge() * 0.44, color, verge(), 0.72);
+      }
+    }
     // Patches of tufts along both verges (calm gaps between), now and then a patch of flowers among them. The car's
     // wake bends them as it passes.
     for (let s = 4; s < this.road.length - 8; s += 12) {
@@ -1350,9 +1430,12 @@ export class PixelScene {
     const D = this.decor;
     const unitBox = () => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     this.instance(unitBox(), this.toon(0xffffff), P.box, { name: 'blocks' });
+    this.instance(unitBox(), this.toon(0xffffff, { map: this.track(plasterTile()) }), P.house, { name: 'cottages' });
+    this.instance(unitBox(), this.toon(0xffffff, { map: this.track(gateStone()) }), P.pillar, { name: 'stonework' });
+    this.instance(unitBox(), this.track(new THREE.MeshBasicMaterial({ map: this.track(gateSign()) })), P.sign, { name: 'crown' });
     this.instance(faceted(new THREE.CylinderGeometry(0.43, 0.5, 1, 8).translate(0, 0.5, 0)), this.toon(0xffffff), P.cyl, { name: 'drums' });
     this.instance(faceted(new THREE.ConeGeometry(0.5, 1, 8).translate(0, 0.5, 0)), this.toon(0xffffff), P.cone, { name: 'cones' });
-    this.instance(faceted(gable(1, 1, 1)), this.toon(0xffffff), P.gable, { name: 'gables' });
+    this.instance(faceted(gable(1, 1, 1)), this.toon(0xffffff, { map: this.track(shingles()) }), P.gable, { name: 'gables' });
     this.instance(faceted(new THREE.DodecahedronGeometry(1, 0)), this.toon(0xffffff), P.rock, { name: 'rocks' });
     this.instance(unitBox(), this.windowMaterial, P.pane, { cast: false, name: 'panes' });
 
@@ -1379,7 +1462,8 @@ export class PixelScene {
     this.instance(new THREE.OctahedronGeometry(0.5, 0).scale(0.8, 1.6, 0.8).translate(0, 0.8, 0), flames, P.flame, { cast: false, receive: false, name: 'flames' });
 
     // What sways: one material per wind kind.
-    this.instance(tuftGeometry(), this.toon(0xffffff), this.thin(D.tufts), { cast: false, name: 'tufts', wind: { kind: WIND.tuft, h: 1 } });
+    this.instance(tuftGeometry(), this.toon(0xffffff, { side: THREE.DoubleSide, vertexColors: true }),
+      this.thin(D.tufts), { cast: false, name: 'tufts', wind: { kind: WIND.tuft, h: 1 } });
     this.instance(flowersGeometry(), this.toon(0xffffff), this.thin(D.flowers), { cast: false, name: 'flowers', wind: { kind: WIND.flowers, h: 0.6 } });
     this.instance(new THREE.PlaneGeometry(3, 1.6, 6, 1).translate(1.5, 0, 0), this.toon(0xffffff, { side: THREE.DoubleSide }), D.pennants,
       { cast: false, name: 'pennants', wind: { kind: WIND.flag, h: 1.6 } });
@@ -1461,25 +1545,12 @@ export class PixelScene {
 
   // ------------------------------------------------------------------ far hills (pixelcore depth planes)
 
-  /** Three rings of hill silhouettes past the map edge, each one flat tone, nearer rings darker; no fog, no light.
-   *  One mesh: setTimeOfDay recolours each instance by its ring. */
+  /** One draw for the forest skyline and the two mountain ranges beyond it. */
   buildHills() {
-    const random = this.random;
-    const half = this.world.grid.half;
-    const placements = [];
-    this.hillRings = [];
-    [0, 1, 2].forEach((ring) => {
-      const radius = half + 140 + ring * 260;
-      const count = 26 + ring * 8;
-      for (let i = 0; i < count; i++) {
-        const a = (i / count) * Math.PI * 2 + random() * 0.15;
-        const w = 120 + random() * 160 + ring * 60;
-        placements.push({ x: Math.cos(a) * radius, y: -10, z: Math.sin(a) * radius, yaw: random() * 6.28, sx: w, sy: 70 + random() * 90 + ring * 60, sz: w, color: 0xffffff });
-        this.hillRings.push(ring);
-      }
-    });
-    this.hills = this.instance(new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), this.hillMaterial, placements, { cast: false, receive: false, name: 'hills' });
-    this.hills.renderOrder = -1;
+    this.hills = makeHills(this.world.grid.half, this.pixel.seed);
+    this.track(this.hills.geometry);
+    this.track(this.hills.material);
+    this.group.add(this.hills);
   }
 
   // ------------------------------------------------------------------ life: fireflies, drifting bits, light, birds
@@ -1751,9 +1822,7 @@ export class PixelScene {
     const preset = resolveAtmospherePreset(key, 'pixel');
     this.windowMaterial.color.setHex(look.window);
     for (const material of this.mushrooms) material.emissiveIntensity = look.mushroom;
-    const hills = look.hills.map((hex) => sceneColor(hex, preset.exposure));
-    for (let i = 0; i < this.hillRings.length; i++) this.hills.setColorAt(i, scratchColor.setRGB(...hills[this.hillRings[i]]));
-    this.hills.instanceColor.needsUpdate = true;
+    paintHills(this.hills, key, preset);
     this.fireflies.setLevel(look.fireflies);
     this.decals.setLevel(look.glow);
     this.birds.setVisible(look.birds);
@@ -1804,10 +1873,10 @@ export class PixelScene {
         sails.mesh.instanceMatrix.needsUpdate = true;
       }
     }
-    // Point sizes in art pixels: the focal length of PixelPass's small target, not the screen's.
+    // The art target follows the drawing buffer exactly.
     if (camera && this.renderer) {
       const h = this.renderer.domElement.height;
-      this.artScale = (h / pixelScale(h)) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      this.artScale = h / (2 * Math.tan((camera.fov * Math.PI) / 360));
       this.fireflies.uniforms.uScale.value = this.artScale;
       this.moteUniforms.uScale.value = this.artScale;
     }

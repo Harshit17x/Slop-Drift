@@ -1,4 +1,4 @@
-// Picsell: a pixel-art fantasy realm (docs/picsell.md). A 2.8 km lap authored in code like PaperRazzi, driven
+// Bloodmoon Crimson: a pixel-art fantasy realm (docs/picsell.md). A 2.8 km lap authored in code like PaperRazzi, driven
 // anticlockwise: the village straight south into the tightening home bend, a meadow climb past the mushroom glade,
 // the falls straight and waterfall bend, the gatehouse chicane into the castle hairpin, a downhill run into the
 // castle drop, then the castle road, the forest esses and a long easy S home. Two demanding sections (home bend;
@@ -53,7 +53,7 @@ function beside(road, s, lateral) {
 
 const bump = (x, z, c, rx, rz = rx) => Math.exp(-(((x - c.x) / rx) ** 2 + ((z - c.z) / rz) ** 2));
 
-/** Build the Picsell world: the lap, its ground and the named places the scene dresses. */
+/** Build the Bloodmoon Crimson world: the lap, its ground and the named places the scene dresses. */
 export async function buildPixel(world, stage) {
   await stage(0.05, 'Loading the realm');
   const loop = pixelLoop();

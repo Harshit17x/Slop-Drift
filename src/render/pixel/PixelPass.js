@@ -2,26 +2,26 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { EMISSIVE_ALPHA, PALETTE_MAX, hexToOklab, lookKey, paletteFor } from './palettes.js';
 
-// Picsell's pixel-art frame (pixelcore's rules for the final image): the scene renders at about 480 rows into a small
-// target, which is tone-mapped like the screen would be and snapped to the look's palette by Oklab nearest, still at
-// that size; a last pass shows each art pixel as an exact k x k block (whole-number scale, never a fraction). No
+// Bloodmoon Crimson's pixel-art frame (pixelcore's rules for the final image): draw one art pixel per physical screen pixel.
+// The world, palette snap and cars all share the drawing buffer's grid. Above a preset's pixel budget we size
+// that grid once and let the browser display exact whole pixels. No
 // dither: a screen-anchored pattern crawls under a moving camera (pixelcore keeps it at 0-0.06, and 0 off the art's
 // own plane), so gradients step in clean flat bands. A join pass then folds lone pixels into their neighbours
-// (pixelcore: lone pixels under 1 %), keeping sparks brighter than their surround. Every per-pixel cost except the
-// final block copy runs on the small target.
+// (pixelcore: lone pixels under 1 %), keeping sparks brighter than their surround.
 //
 // The light is what makes pixel art read as a place (pixelcore's "lit, layered, living"), so before the snap the
-// small frame also gets: glow halos from a quarter-size bright pass, blurred wide (the snap turns them into stepped
+// frame also gets: glow halos from a quarter-size bright pass, blurred wide (the snap turns them into stepped
 // rings around lamps, windows, mushrooms and the sun, as in the reference pieces), haze laid in flat depth bands like
 // painted parallax planes, and selective outlines where a silhouette within 400 m stands clear of what is behind it:
 // on the side away from the key light an ink edge two steps down its own ramp (never a foreign dark), on the side
 // facing it a rim one step up (the lit edge the references give every form). A grade then leans the darks toward the
 // look's shade hue and the lights toward its light hue (cool shade under a warm sun), at equal value, before the snap.
 // The glow pass samples light sources marked in the frame's alpha.
-// Cars are not art: they are hidden from the small frame (their shadows stay) and drawn afterwards at full
-// resolution, depth-tested against the world.
+// Cars keep their own materials and shadows and are drawn afterwards, depth-tested against the world.
 
-const TARGET_ROWS = 480; // small cells: 2x2 screen pixels at 1080p, 3x3 at 1440p
+// Allow 1080p on every preset, QHD on High and 4K on Ultra, in either orientation. Bound ultrawide
+// displays by area too. Auto can use the smaller budget if Low still can't sustain 30 fps.
+const PIXEL_BUDGET = Object.freeze({ Low: 2250000, Medium: 3000000, High: 4250000, Ultra: 8500000 });
 // Palette LUT: per cell of display sRGB, the 8 entries nearest its centre (two RGBA texels). The shader measures the
 // exact Oklab distance to just those 8, which matched a full 64-entry search on 400k random colours per look.
 const LUT_SIZE = 32;
@@ -44,12 +44,13 @@ export function emissive(material) {
   // Opaque built-ins force alpha to 1; a blend that copies the source (ONE, ZERO) lets their opacity through instead.
   return Object.assign(material, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, opacity: EMISSIVE_ALPHA });
 }
-// Hides a car from the small frame but keeps it in the shadow pass (which uses its own depth material).
+// Hides a car from the art frame but keeps it in the shadow pass (which uses its own depth material).
 const HIDDEN = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false });
 
-/** Screen pixels per art pixel for a drawing buffer this many pixels high. */
-export function pixelScale(bufferHeight) {
-  return Math.max(2, Math.round(bufferHeight / TARGET_ROWS));
+/** Integer screen pixels per art pixel, using physical display dimensions, including the device pixel ratio. */
+export function pixelScale(height, width = Math.round(height * 16 / 9), quality = 'High', constrained = false) {
+  const budget = constrained ? 1250000 : PIXEL_BUDGET[quality] ?? PIXEL_BUDGET.High;
+  return Math.max(1, Math.ceil(Math.sqrt(width * height / budget)));
 }
 
 /** Per LUT cell (r fastest, then g, then b), the indices of the 8 palette entries nearest the cell's centre. */
@@ -107,18 +108,17 @@ void main() {
   gl_FragColor = vec4(sum / ${GLOW_DOWN * GLOW_DOWN}.0 * near, 1.0);
 }`;
 
-// The bright pass spread wide, one axis at a time (9 taps), so a lamp's halo reaches well past the lamp and the snap
-// can step it into several rings.
+// Fold the final 3x3 halo smoothing into the separable blur here at quarter resolution. Each linear-filtered
+// pair covers two adjacent texels, so the 13 weights take seven reads per axis and one lookup in the snap.
 const blurShader = /* glsl */ `
 uniform sampler2D tSrc;
 uniform vec2 uStep;
 void main() {
   vec2 uv = gl_FragCoord.xy / vec2(textureSize(tSrc, 0));
-  vec3 c = texture2D(tSrc, uv).rgb * 0.18;
-  c += (texture2D(tSrc, uv + uStep).rgb + texture2D(tSrc, uv - uStep).rgb) * 0.15;
-  c += (texture2D(tSrc, uv + 2.0 * uStep).rgb + texture2D(tSrc, uv - 2.0 * uStep).rgb) * 0.12;
-  c += (texture2D(tSrc, uv + 3.0 * uStep).rgb + texture2D(tSrc, uv - 3.0 * uStep).rgb) * 0.09;
-  c += (texture2D(tSrc, uv + 4.0 * uStep).rgb + texture2D(tSrc, uv - 4.0 * uStep).rgb) * 0.05;
+  vec3 c = texture2D(tSrc, uv).rgb * 0.1575;
+  c += (texture2D(tSrc, uv + 1.454545 * uStep).rgb + texture2D(tSrc, uv - 1.454545 * uStep).rgb) * 0.26125;
+  c += (texture2D(tSrc, uv + 3.376147 * uStep).rgb + texture2D(tSrc, uv - 3.376147 * uStep).rgb) * 0.13625;
+  c += (texture2D(tSrc, uv + 5.263158 * uStep).rgb + texture2D(tSrc, uv - 5.263158 * uStep).rgb) * 0.02375;
   gl_FragColor = vec4(c, 1.0);
 }`;
 
@@ -141,7 +141,6 @@ uniform highp sampler3D tLut;
 uniform vec4 uLab[${PALETTE_MAX}]; // Oklab, ramp in w
 uniform vec3 uRgb[${PALETTE_MAX}];
 
-vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 vec3 oklab(vec3 c) {
   vec3 lms = vec3(
     0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b,
@@ -175,6 +174,9 @@ void main() {
     // Haze in four flat bands (painted planes, not a smooth ramp); the sky already is the haze.
     float band = floor(clamp((d - 70.0) / 650.0, 0.0, 1.0) * 4.0) / 4.0;
     colour = mix(colour, uHaze, band * uHazeAmount);
+  }
+  // No outlines past 400 m. The far hill rings are painted layers.
+  if (d < 400.0) {
     // Edge: on an axis, one neighbour on the same surface and the other well behind (background about 1.7x as
     // far). 1/distance is affine across a plane in screen space, so ground and walls at a grazing angle never
     // outline themselves, tufts against their own ground stay clean, and 1-pixel motes and tips (both neighbours
@@ -184,8 +186,7 @@ void main() {
     float iD = 1.0 / viewDistance(texel - ivec2(0, 1)), iU = 1.0 / viewDistance(texel + ivec2(0, 1));
     bool x = inv - 0.5 * (iL + iR) > e && min(inv - iL, inv - iR) < e;
     bool y = inv - 0.5 * (iD + iU) > e && min(inv - iD, inv - iU) < e;
-    // Nothing past 400 m: the far hill rings are flat depth planes, and outlined they read as wire lines in the sky.
-    if (d < 400.0 && (x || y)) {
+    if (x || y) {
       // The open side (toward the far neighbours) against the light's way across the screen at this pixel: the
       // image of a step toward the light, which works for a light behind the camera too.
       vec2 open = vec2(x ? (iL < iR ? -1.0 : 1.0) : 0.0, y ? (iD < iU ? -1.0 : 1.0) : 0.0);
@@ -197,13 +198,7 @@ void main() {
   // Glow: the quarter-size bright pass after its blur (a halo some twenty art pixels across); the snap steps it into
   // rings.
   vec2 g = (vec2(texel) + 0.5) / vec2(textureSize(tScene, 0));
-  vec2 gs = 1.5 / vec2(textureSize(tGlow, 0));
-  vec3 glow = texture2D(tGlow, g).rgb * 0.25
-    + (texture2D(tGlow, g + vec2(gs.x, 0.0)).rgb + texture2D(tGlow, g - vec2(gs.x, 0.0)).rgb
-     + texture2D(tGlow, g + vec2(0.0, gs.y)).rgb + texture2D(tGlow, g - vec2(0.0, gs.y)).rgb) * 0.125
-    + (texture2D(tGlow, g + gs).rgb + texture2D(tGlow, g - gs).rgb
-     + texture2D(tGlow, g + vec2(gs.x, -gs.y)).rgb + texture2D(tGlow, g - vec2(gs.x, -gs.y)).rgb) * 0.0625;
-  colour += glow * uGlow;
+  colour += texture2D(tGlow, g).rgb * uGlow;
   // shortcut: ACES like every map (Game.js, Atmosphere.js); follow renderer.toneMapping if another operator is used.
   vec3 shown = ACESFilmicToneMapping(colour);
   if (d < 1e5) {
@@ -219,7 +214,7 @@ void main() {
   ivec4 a = ivec4(texelFetch(tLut, cell, 0) * 255.0 + 0.5);
   ivec4 b = ivec4(texelFetch(tLut, cell + ivec3(1, 0, 0), 0) * 255.0 + 0.5);
   int cand[8] = int[8](a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w);
-  vec3 lab = oklab(toLinear(srgb));
+  vec3 lab = oklab(clamp(shown, 0.0, 1.0));
   int pick = 0;
   float best = 1e9;
   for (int k = 0; k < 8; k++) {
@@ -238,6 +233,7 @@ void main() {
 // colour, unless it is brighter than all of them (stars, fireflies, lamp specks stay).
 const joinShader = /* glsl */ `
 uniform sampler2D tArt;
+uniform sampler2D tDepth;
 const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
 bool same(vec3 a, vec3 b) { return all(lessThan(abs(a - b), vec3(0.002))); }
 void main() {
@@ -250,6 +246,7 @@ void main() {
   vec3 m = same(l, r) || same(l, u) || same(l, d) ? l : same(r, u) || same(r, d) ? r : same(u, d) ? u
     : ((p.x ^ p.y) & 1) == 1 ? l : r;
   gl_FragColor = vec4(lone && !spark ? m : c, 1.0);
+  gl_FragDepth = texelFetch(tDepth, p, 0).r;
 }`;
 
 export class PixelPass {
@@ -257,7 +254,8 @@ export class PixelPass {
   constructor(renderer) {
     this.renderer = renderer;
     this.size = new THREE.Vector2();
-    this.scale = pixelScale(renderer.getDrawingBufferSize(this.size).y);
+    this.scale = 1;
+    this.constrained = false;
     // Half float keeps the sky and the lamps above 1.0 for the tone mapping done here; nearest, no MSAA: it is the art.
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true,
@@ -310,25 +308,11 @@ export class PixelPass {
       fragmentShader: snapShader,
       depthTest: false, depthWrite: false, toneMapped: false,
     });
-    this.joined = new THREE.WebGLRenderTarget(1, 1, {
-      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false,
-    });
+    // Join straight into the drawing buffer, writing depth for the cars in the same pass.
     this.join = new THREE.ShaderMaterial({
-      uniforms: { tArt: { value: this.art.texture } },
+      uniforms: { tArt: { value: this.art.texture }, tDepth: { value: this.target.depthTexture } },
       vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: joinShader,
-      depthTest: false, depthWrite: false, toneMapped: false,
-    });
-    this.blit = new THREE.ShaderMaterial({
-      uniforms: { tArt: { value: this.joined.texture }, tDepth: { value: this.target.depthTexture }, uScale: { value: this.scale } },
-      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      // The world's depth goes to the screen with its colour, so the full-resolution cars are hidden behind it.
-      fragmentShader: `uniform sampler2D tArt; uniform sampler2D tDepth; uniform int uScale;
-        void main() {
-          ivec2 p = ivec2(gl_FragCoord.xy) / uScale;
-          gl_FragColor = texelFetch(tArt, p, 0);
-          gl_FragDepth = texelFetch(tDepth, p, 0).r;
-        }`,
       depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth, toneMapped: false,
     });
     this.quad = new FullScreenQuad(this.snap);
@@ -336,6 +320,23 @@ export class PixelPass {
     for (const look of ['day', 'sunset', 'night']) lutFor(paletteFor(look));
     this.look = null;
     this.setLook('day');
+  }
+
+  /** Match the physical viewport, including fractional Windows scaling. A partial block at the right or
+   * bottom is cropped by the game container instead of stretching every block to fit an odd extent. */
+  resize(width, height, device, quality) {
+    const screenW = Math.max(1, Math.round(width * device));
+    const screenH = Math.max(1, Math.round(height * device));
+    const k = pixelScale(screenH, screenW, quality, quality === 'Low' && this.constrained);
+    const w = Math.ceil(screenW / k), h = Math.ceil(screenH / k);
+    this.scale = k;
+    const canvas = this.renderer.domElement;
+    canvas.style.imageRendering = 'pixelated';
+    canvas.style.width = `${w * k / device}px`;
+    canvas.style.height = `${h * k / device}px`;
+    if (canvas.width !== w || canvas.height !== h || this.renderer.getPixelRatio() !== 1) {
+      this.renderer.setDrawingBufferSize(w, h, 1);
+    }
   }
 
   /** Load a look's palette ('day' | 'sunset' | 'night'; dawn shows as dusk). */
@@ -366,16 +367,10 @@ export class PixelPass {
   render(scene, camera, cars = [], haze = null) {
     const renderer = this.renderer;
     const size = renderer.getDrawingBufferSize(this.size);
-    const k = (this.scale = pixelScale(size.y));
-    // The screen shows size/k art pixels; the target rounds up and the frustum grows to match, so art pixels stay square.
-    const fullW = size.x / k;
-    const fullH = size.y / k;
-    const w = Math.max(1, Math.ceil(fullW));
-    const h = Math.max(1, Math.ceil(fullH));
+    const w = Math.max(1, size.x), h = Math.max(1, size.y);
     if (this.target.width !== w || this.target.height !== h) {
       this.target.setSize(w, h);
       this.art.setSize(w, h);
-      this.joined.setSize(w, h);
       this.glow.setSize(Math.ceil(w / GLOW_DOWN), Math.ceil(h / GLOW_DOWN));
       this.glowPass.setSize(Math.ceil(w / GLOW_DOWN), Math.ceil(h / GLOW_DOWN));
     }
@@ -398,17 +393,12 @@ export class PixelPass {
         node.layers.enable(CAR_LAYER);
       });
     }
-    this.blit.uniforms.uScale.value = k;
     const prior = renderer.getRenderTarget();
     const autoReset = renderer.info.autoReset;
-    let offset = camera.isPerspectiveCamera && !camera.view?.enabled;
-    const aspect = camera.aspect;
     // Several draws: keep renderer.info counting the scene too (the debug panel reads it), like LiveBloom.
     if (autoReset) renderer.info.reset();
     renderer.info.autoReset = false;
     try {
-      // Screen rows run bottom-up from texel 0, so the padding is the target's right column and top row.
-      if (offset) camera.setViewOffset(fullW, fullH, 0, fullH - h, w, h);
       renderer.setRenderTarget(this.target);
       renderer.render(scene, camera);
       for (let i = 0; i < hidden.length; i += 2) hidden[i].material = hidden[i + 1];
@@ -430,17 +420,9 @@ export class PixelPass {
       renderer.setRenderTarget(this.art);
       this.quad.material = this.snap;
       this.quad.render(renderer);
-      renderer.setRenderTarget(this.joined);
+      renderer.setRenderTarget(prior);
       this.quad.material = this.join;
       this.quad.render(renderer);
-      renderer.setRenderTarget(prior);
-      this.quad.material = this.blit;
-      this.quad.render(renderer);
-      if (offset) {
-        camera.aspect = aspect; // setViewOffset set it from the buffer size
-        camera.clearViewOffset();
-        offset = false;
-      }
       if (hidden.length) this.renderCars(scene, camera);
     } finally {
       for (let i = 0; i < hidden.length; i += 2) {
@@ -449,10 +431,6 @@ export class PixelPass {
       }
       hidden.length = 0;
       renderer.info.autoReset = autoReset;
-      if (offset) {
-        camera.aspect = aspect; // setViewOffset set it from the buffer size
-        camera.clearViewOffset();
-      }
     }
   }
 
@@ -479,10 +457,11 @@ export class PixelPass {
   }
 
   dispose() {
+    const style = this.renderer.domElement.style;
+    style.width = style.height = style.imageRendering = '';
     this.target.depthTexture?.dispose();
     this.target.dispose();
     this.art.dispose();
-    this.joined.dispose();
     this.join.dispose();
     this.glow.dispose();
     this.glowPass.dispose();
@@ -490,7 +469,6 @@ export class PixelPass {
     this.blur.dispose();
     this.lut.dispose();
     this.snap.dispose();
-    this.blit.dispose();
     this.quad.dispose();
   }
 }

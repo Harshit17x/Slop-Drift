@@ -1,10 +1,10 @@
-// Picsell: `node tests/pixel.test.mjs` (exit code 1 on failure).
+// Bloodmoon Crimson: `node tests/pixel.test.mjs` (exit code 1 on failure).
 // The code-authored 2.8 km pixel-realm lap closes on itself at PIXEL_START, keeps gentle grades and a drivable castle
 // hairpin, never crosses itself, keeps its landmarks and collision obstacles off the road, registers its events,
 // gates, medals, unlock and rivals, builds the same way every time, and its palettes and Oklab snap (PixelPass's JS
 // mirror) behave. A scripted centreline driver (as in tests/paper.test.mjs) laps it and checks the medal times.
 import { readFile } from 'node:fs/promises';
-import { ShaderLib } from 'three';
+import { PerspectiveCamera, ShaderLib } from 'three';
 import { World } from '../src/world/World.js';
 import { MAPS } from '../src/world/maps.js';
 import { PIXEL_START } from '../src/world/Pixel.js';
@@ -16,7 +16,7 @@ import { trackKey } from '../src/meta/trackKey.js';
 import { ROUTE_GATES } from '../server/src/routeGates.js';
 import { resolveAtmospherePreset } from '../src/render/Atmosphere.js';
 import { PIXEL_PALETTES, PIXEL_RAMPS, PALETTE_MAX, hexToOklab, nearestEntry, paletteFor } from '../src/render/pixel/palettes.js';
-import { buildPaletteLut, pixelScale } from '../src/render/pixel/PixelPass.js';
+import { buildPaletteLut, pixelScale, PixelPass } from '../src/render/pixel/PixelPass.js';
 import { PixelScene } from '../src/render/PixelScene.js';
 
 let failures = 0;
@@ -35,10 +35,10 @@ async function buildPixelWorld() {
 
 // ------------------------------------------------------------------ registration and build
 const map = MAPS.pixel;
-check('pixel is registered as a playable map named Picsell, with the look switch', Boolean(map) && map.id === 'pixel'
-  && map.label === 'Picsell' && map.looks === true && map.routes.includes('loop') && map.assets === null);
+check('pixel is registered as a playable map named Bloodmoon Crimson, with the look switch', Boolean(map) && map.id === 'pixel'
+  && map.label === 'Bloodmoon Crimson' && map.looks === true && map.routes.includes('loop') && map.assets === null);
 const preview = await readFile(new URL(map.preview));
-check('map select uses a full-HD lossless Picsell still', preview.toString('hex', 0, 8) === '89504e470d0a1a0a'
+check('map select uses a full-HD lossless Bloodmoon Crimson still', preview.toString('hex', 0, 8) === '89504e470d0a1a0a'
   && preview.readUInt32BE(16) >= 1920 && preview.readUInt32BE(20) >= 1080);
 const world = await buildPixelWorld();
 const road = world.roads[0];
@@ -131,7 +131,34 @@ const lampsHold = Object.values(PIXEL_PALETTES).every((palette) => {
     && PIXEL_RAMPS.lantern.includes(nearestEntry(0xcb891c, palette).hex) && [16, 8, 0].every((s) => ((nearestEntry(0xf0f2f4, palette).hex >> s) & 255) >= 0xe0);
 });
 check('lamps keep their colour in every look (red tail, amber windows and lanterns, white headlights)', lampsHold);
-check('whole-number pixel scale of about 480 rows', pixelScale(1080) === 2 && pixelScale(1440) === 3 && pixelScale(300) === 2 && pixelScale(2160) === 5);
+check('one physical pixel per art pixel through 1080p on all presets',
+  ['Low', 'Medium', 'High', 'Ultra'].every((tier) => pixelScale(1080, 1920, tier) === 1)
+  && pixelScale(300) === 1 && pixelScale(1920, 1080) === 1);
+check('native QHD on High and 4K on Ultra, integer fallback for larger or constrained buffers',
+  pixelScale(1440) === 1 && pixelScale(2160) === 2 && pixelScale(2160, 3840, 'Ultra') === 1
+  && pixelScale(1080, 1920, 'Low', true) === 2 && pixelScale(720, 1280, 'Low', true) === 1);
+// Mirror a browser zoom or a dense display. Both the scene and palette targets must equal the drawing buffer.
+const canvas = { width: 1, height: 1, style: {} };
+const renderer = {
+  domElement: canvas, info: { autoReset: true, reset() {} },
+  getPixelRatio: () => 1,
+  setDrawingBufferSize(w, h, ratio) { canvas.width = Math.floor(w * ratio); canvas.height = Math.floor(h * ratio); },
+  getDrawingBufferSize: (size) => size.set(canvas.width, canvas.height),
+  getRenderTarget: () => null, setRenderTarget() {}, render() {},
+};
+const pixelPass = new PixelPass(renderer);
+const native = [1, 1.25, 1.5, 2, 3].every((dpr) => {
+  pixelPass.resize(1920 / dpr, 1080 / dpr, dpr, 'High');
+  pixelPass.render({ children: [] }, new PerspectiveCamera());
+  return pixelPass.scale === 1 && canvas.width === 1920 && canvas.height === 1080
+    && [pixelPass.target, pixelPass.art].every((t) => t.width === 1920 && t.height === 1080);
+});
+check('browser scaling and the art pass never multiply cell sizes', native);
+pixelPass.resize(1919.5, 1079.5, 2, 'High');
+check('an odd oversize viewport crops the partial pixel at the edge', pixelPass.scale === 2
+  && canvas.width === 1920 && canvas.height === 1080 && canvas.style.width === '1920px' && canvas.style.height === '1080px');
+pixelPass.dispose();
+check('a map switch releases Bloodmoon Crimson canvas sizing', !canvas.style.width && !canvas.style.height && !canvas.style.imageRendering);
 // PixelPass's 32^3 LUT lists 8 candidates per cell; the shader picks among them exactly, so the true nearest must be there.
 let lutSeed = 7;
 const lutMisses = Object.values(PIXEL_PALETTES).reduce((sum, palette) => {

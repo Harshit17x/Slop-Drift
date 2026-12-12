@@ -35,7 +35,7 @@ Start in three open regions (new drivers begin in **PaperRazzi**) and earn your 
 | | Region | The Vibe |
 | --- | --- | --- |
 | 📖 | **PaperRazzi** | A pop-up storybook countryside folded from printed card. Cottages, trees and windmills **spring up on their hinges** as you blast past. Flip between **Day, Dusk and Night** mid-race. |
-| 👾 | **Picsell** | A fantasy realm drawn as **real pixel art**: a village, forest esses, a castle hairpin, a waterfall bend and a glade of glowing mushrooms. Day, Dusk and Night with `L`. |
+| 👾 | **Bloodmoon Crimson** | A fantasy realm drawn as **real pixel art**: a village, forest esses, a castle hairpin, a waterfall bend and a glade of glowing mushrooms. Day, Dusk and Night with `L`. |
 | 🏔️ | **Mussoorie** | Hill-town hairpins past Mall Road, Gun Hill and Landour, plus the twisty Nag Tibba switchbacks. |
 | 🌸 | **Sakura Touge** | A cherry-blossom mountain pass at golden hour. Torii gates, banked hairpins under a crimson pagoda and Mount Fuji watching you drift. |
 | ❄️ | **Alpine Peak** | A towering snow-capped mountain with a lakeside loop and a climb all the way to the summit. |
@@ -109,7 +109,7 @@ Spin your ride 360° and check it at **dawn, day, dusk, night** or under the **l
 | Back on track | `R` | X |
 | Shift gears | `Q` / `E` | Bumpers |
 | Headlights | `H` | D-pad up |
-| Day / Dusk / Night (PaperRazzi, Picsell) | `L` | |
+| Day / Dusk / Night (PaperRazzi, Bloodmoon Crimson) | `L` | |
 | Pause | `P` / `Esc` | Start |
 
 📱 On a phone or tablet? Touch controls show up on their own.

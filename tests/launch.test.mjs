@@ -251,6 +251,30 @@ check('mergeLesson preserves completed status from either copy', JSON.parse(merg
     resetSaveStoreForTests();
   }
   check('useCloudSave applies synced settings safely before atmosphere/car are built', !bootErr && bootFake.settings.units === 'mph' && bootFake.settings.timeOfDay === 'sunset', bootErr?.message || '');
+
+  // A saved hour belongs to the other maps. Bloodmoon Crimson opens at dusk on every visit, with the look switch still live.
+  const { loadSettings } = await import('../src/config.js');
+  const visit = Object.assign(Object.create(Game.prototype), {
+    settings: { map: 'pixel', timeOfDay: 'night' },
+    hud: { setModes() {}, toast() {} },
+    atmosphere: { setTimeOfDay(name) { this.timeOfDay = name; } },
+    applyQuality() {}, onResize() {}, switchMap() {},
+  });
+  resetSaveStoreForTests({ cloudOnly: true });
+  try {
+    await visit.loadWorld('pixel', () => {});
+    visit.applySettings(visit.settings, { save: false });
+    check('Bloodmoon Crimson starts at Dusk despite a saved Night setting', visit.atmosphere.timeOfDay === 'sunset');
+    visit.cyclePaperTimeOfDay();
+    visit.cyclePaperTimeOfDay();
+    visit.applySettings({ ...visit.settings, muted: true });
+    check('a manual Day selection stays active in Bloodmoon Crimson', visit.atmosphere.timeOfDay === 'day');
+    check('Bloodmoon Crimson keeps the shared hour out of its look switch', loadSettings().timeOfDay === 'night');
+    visit.applySettings({ ...visit.settings, map: 'paper' });
+    check('leaving Bloodmoon Crimson restores the previous hour', visit.settings.timeOfDay === 'night');
+  } finally {
+    resetSaveStoreForTests();
+  }
 }
 
 
