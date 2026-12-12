@@ -82,10 +82,17 @@ function haloTexture() {
 }
 
 /** Where a ray from behind (+Z) at (x, y) first meets the body, or null. */
-function rearSurface(model, x, y, raycaster) {
+function rearSurface(model, x, y, raycaster, opaqueOnly = false) {
   raycaster.set(new THREE.Vector3(x, y, 20), new THREE.Vector3(0, 0, -1));
   const meshes = [];
-  model.traverse((node) => { if (node.isMesh && node.visible) meshes.push(node); });
+  model.traverse((node) => {
+    if (!node.isMesh || !node.visible) return;
+    if (opaqueOnly) {
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      if (mats.some((m) => m?.transparent || /glass/i.test(m?.name || ''))) return;
+    }
+    meshes.push(node);
+  });
   const hit = raycaster.intersectObjects(meshes, false)[0];
   return hit ? hit.point.z : null;
 }
@@ -174,18 +181,36 @@ export class CarLights {
         const z = rearSurface(model, x, y, raycaster);
         if (z === null) continue;
         const mesh = new THREE.Mesh(geometry, lens);
+        mesh.name = 'ReverseLamp';
         this.attach(mesh, x, y, z + 0.006);
       }
       this.reverses = [lens];
     }
     // Centre high-mounted stop lamp, on the body high on the tail, where a ray from behind meets it.
-    const highY = mid.y + (body.max.y - mid.y) * 0.6;
-    // The Hill 4x4's tail is a spare wheel over a glass hatch and the Strada V8's rear engine glass
-    // slopes across highY: a ray there lands the stop bar in the middle of the tyre/window glass.
-    const highZ = carId === 'thar' || carId === 'strada' ? null : rearSurface(model, 0, highY, raycaster);
+    let highY = mid.y + (body.max.y - mid.y) * 0.6;
+    // The Hill 4x4's tail is a spare wheel over a glass hatch.
+    let highZ = null;
+    if (carId !== 'thar') {
+      highZ = rearSurface(model, 0, highY, raycaster, carId === 'strada');
+      if (carId === 'strada' && (highZ === null || highZ < body.max.z - 0.35)) {
+        // Mid-engine supercars have a sloped transparent engine deck above a low opaque rear spoiler lip:
+        // walk down from highY to find the top edge of the opaque rear decklip/spoiler.
+        highZ = null;
+        for (let y = highY; y >= mid.y + 0.04; y -= 0.005) {
+          const z = rearSurface(model, 0, y, raycaster, true);
+          if (z !== null && z >= body.max.z - 0.35) {
+            highY = y;
+            highZ = z;
+            break;
+          }
+        }
+        if (highZ === null) highZ = rearSurface(model, 0, highY, raycaster);
+      }
+    }
     this.highStop = this.own(new THREE.MeshStandardMaterial({ color: 0x3a0606, emissive: 0xff1410, emissiveIntensity: 0, roughness: 0.2 }));
     if (highZ !== null) {
       const bar = new THREE.Mesh(this.own(new THREE.PlaneGeometry(Math.min(0.5, size.x * 0.28), 0.035)), this.highStop);
+      bar.name = 'HighStopLamp';
       this.attach(bar, 0, highY, highZ + 0.008);
       this.halos.high = [sprite(0xff1a12, 0, highY, highZ + 0.05, 0.6)];
     }

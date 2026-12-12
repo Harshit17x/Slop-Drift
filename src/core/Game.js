@@ -1286,29 +1286,13 @@ export class Game {
     }
   }
 
-  /** Keep clearcoated model paint (CarPaint / Rim) vivid and reflective across maps without brightening the track. */
-  applyCarReflections(carVisual = this.car) {
-    if (!this.scene) return;
-    if (!this.scene.environment) {
-      const fallback = this.ensureCarReflectionEnv();
-      if (fallback) {
-        this.scene.environment = fallback;
-        this.scene.environmentIntensity = 1;
-      }
-    }
-    const materials = carVisual?.model?.materials;
-    if (!materials?.length || carVisual?.carId !== 'strada') return;
-    // Binding scene.environment (the smooth sky/panorama PMREM built by Atmosphere on Paper Vale and
-    // every other track) directly to CarPaint/Rim lets Three.js use mat.envMapIntensity instead of
-    // scene.environmentIntensity, keeping outdoor sky sheen crisp without studio light-box glare.
-    const envTex = this.scene.environment || this.ensureCarReflectionEnv();
-    const nightScale = this.atmosphere?.isNight ? 0.45 : 1;
-    for (const mat of materials) {
-      if (mat.name !== 'CarPaint' && mat.name !== 'Rim') continue;
-      const base = mat.userData?.paintDefaults?.envMapIntensity ?? 1.05;
-      if (envTex) mat.envMap = envTex;
-      mat.envMapIntensity = base * nightScale;
-      mat.needsUpdate = true;
+  /** Ensure a fallback sky-dome environment map exists on the scene so clearcoated car models reflect smoothly. */
+  applyCarReflections() {
+    if (!this.scene || this.scene.environment) return;
+    const fallback = this.ensureCarReflectionEnv();
+    if (fallback) {
+      this.scene.environment = fallback;
+      this.scene.environmentIntensity = 1;
     }
   }
 
