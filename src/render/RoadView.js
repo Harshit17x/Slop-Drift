@@ -4,6 +4,8 @@ import { smoothstep } from '../core/math.js';
 import { cobbles } from './pixel/Paints.js';
 import { JungleRoad } from './JungleRoad.js';
 import { MeshBuffer } from './road/MeshBuffer.js';
+import { clay } from '../vendor/claymation/claykit.js';
+import { softenHeadlights } from './clay/light.js';
 import { createPaperFibreTexture, paperLeakLights } from './terrainMaterial.js';
 import { createAsphaltReliefTexture, createAsphaltTexture, createGrainTexture, createChevronTexture, createLabelTexture, createCheckerTexture } from './road/textures.js';
 
@@ -32,6 +34,7 @@ const TIGHT_CORNER = 1 / 45;
 // Vertex colours, multiplied by the grain texture. Albedos are kept realistic (gravel ~0.3) so the
 // roadside does not glare next to the darker asphalt and grass.
 const GRAVEL = [0.38, 0.36, 0.33];
+const CLAY_EDGE = [[0.45, 0.24, 0.125], [0.68, 0.44, 0.20], [0.28, 0.48, 0.095]];
 const VERGE = [0.17, 0.2, 0.1];
 const SKIRT = [0.16, 0.14, 0.11];
 const YELLOW = [0.93, 0.68, 0.08];
@@ -219,6 +222,7 @@ export class RoadView {
     this.isMussoorie = mapId === 'mussoorie';
     this.paper = mapId === 'paper';
     this.pixelRoad = mapId === 'pixel';
+    this.clayRoad = mapId === 'clay';
     const roadTexUrl = mapId === 'hollow' ? new URL('../assets/maps/hollow-road.webp', import.meta.url).href : this.isMussoorie || mapId === 'fujimi' || mapId === 'sakura' ? MUSSOORIE_ROAD_URL : (this.isAlpine ? ALPINE_ROAD_URL : null);
     const shoulderTexUrl = this.isMussoorie ? MUSSOORIE_SHOULDER_URL : (this.isAlpine || mapId === 'fujimi' || mapId === 'sakura' ? ALPINE_SHOULDER_URL : null);
     this.hasPhotoRoad = Boolean(roadTexUrl);
@@ -275,6 +279,12 @@ export class RoadView {
       this.buildSurfaces();
       this.buildPaperMarkings();
       this.finishPaper();
+    } else if (this.clayRoad) {
+      this.buildSurfaces(); // ClayScene adds the pressed centre dashes and kerbs.
+      this.darkMaterial.color.setHex(0x714136);
+      this.darkMaterial.metalness = 0;
+      this.lightMaterial.color.setHex(0xffc443);
+      this.lightMaterial.emissive.setHex(0xff9a3c);
     } else if (mapId === 'pixel') {
       // Bloodmoon Crimson: an earth road with no rails, reflectors or chevrons; the scenery dresses the roadside (PixelScene).
       this.buildSurfaces();
@@ -413,6 +423,13 @@ export class RoadView {
       this.buildSoftEdges(road, soft);
     }
     this.buildPlazaSurfaces(asphalt, soft);
+    if (this.clayRoad) {
+      const stock = { vertexColors: true, scale: 0.68, detail: 5.5, tint: 2.6, shine: 0.08, wax: 0.35, boil: 0 };
+      const press = color => this.track(softenHeadlights(clay(color, stock)));
+      this.asphaltMesh = this.addMesh(this.track(asphalt.build()), press(0x815244), 'RoadAsphalt');
+      this.softMesh = this.addMesh(this.track(soft.build()), press(0xffffff), 'RoadShouldersAndVerges');
+      return;
+    }
     if (this.paper) {
       this.asphaltMesh = this.addMesh(this.track(asphalt.build()), this.paperCardMaterial(false), 'RoadAsphalt');
       this.softMesh = this.addMesh(this.track(soft.build()), this.paperCardMaterial(true), 'RoadShouldersAndVerges');
@@ -649,7 +666,7 @@ export class RoadView {
         const inner = road.halfWidth[i];
         const offsets = [inner, inner + config.shoulder, inner + config.shoulder + config.verge];
         const drops = [SURFACE_SINK, SURFACE_SINK, vergeDrop];
-        const colors = this.paper ? PAPER_EDGE : [GRAVEL, GRAVEL, VERGE];
+        const colors = this.paper ? PAPER_EDGE : this.clayRoad ? CLAY_EDGE : [GRAVEL, GRAVEL, VERGE];
         for (let k = 0; k < 3; k += 1) {
           const lateral = side * offsets[k];
           const x = road.px[i] + road.rx[i] * lateral;

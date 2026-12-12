@@ -329,9 +329,9 @@ export class Game {
   /** Survey data and terrain/roads for `mapId` (falls back to Alpine if the map data will not load). */
   async loadWorld(mapId, progress) {
     this.map = getMap(mapId);
-    // Bloodmoon Crimson starts each visit at dusk. Keep its in-game look separate from the other maps' saved hour.
+    // A map with its own opening light keeps its look separate from the other maps' saved hour.
     if (this.map.defaultTimeOfDay) {
-      this.sharedTimeOfDay = this.settings.timeOfDay;
+      this.sharedTimeOfDay ??= this.settings.timeOfDay;
       this.settings = { ...this.settings, map: mapId, timeOfDay: this.map.defaultTimeOfDay };
     } else if (this.sharedTimeOfDay) {
       // Party travel can call switchMap directly without the map picker's applySettings step.
@@ -387,6 +387,7 @@ export class Game {
         else if (this.map.id === 'hollow') ({ HollowCreekTown: Forest } = await import('../render/HollowCreekTown.js'));
         else if (this.map.id === 'sakura') ({ SakuraScene: Forest } = await import('../render/SakuraScene.js'));
         else if (this.map.id === 'paper') ({ PaperScene: Forest } = await import('../render/PaperScene.js'));
+        else if (this.map.id === 'clay') ({ ClayScene: Forest } = await import('../render/ClayScene.js'));
         else if (this.map.id === 'pixel') {
           ({ PixelScene: Forest } = await import('../render/PixelScene.js'));
           const { PixelPass } = await import('../render/pixel/PixelPass.js');
@@ -931,6 +932,11 @@ export class Game {
    */
   tuneBloomForMap() {
     const bloom = this.liveBloom?.bloom;
+    if (bloom && this.map?.id === 'clay' && this.atmosphere?.isNight) {
+      bloom.strength = 0.22;
+      bloom.threshold = 0.87;
+      return;
+    }
     if (!bloom || this.map?.id !== 'paper') return;
     const look = this.atmosphere?.isNight ? PAPER_BLOOM.night : this.atmosphere?.timeOfDay === 'sunset' ? PAPER_BLOOM.sunset : PAPER_BLOOM.day;
     bloom.strength = look.strength;
@@ -2486,7 +2492,7 @@ export class Game {
     // Fractional steps would stretch the pixel grid. Bloodmoon Crimson uses whole-number steps in PixelPass.resize.
     if (this.map?.id === 'pixel') return false;
     return this.settings.quality === 'Auto' ||
-      (['apex', 'paper'].includes(this.map?.id) && ['Low','Medium'].includes(this.settings.quality));
+      (['apex', 'paper', 'clay'].includes(this.map?.id) && ['Low','Medium'].includes(this.settings.quality));
   }
 
   /** Preserve the native interface while reducing the 3D buffer under sustained load. */

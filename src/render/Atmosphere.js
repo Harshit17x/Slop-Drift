@@ -216,12 +216,32 @@ const PIXEL_OVERRIDES = Object.freeze({
   }),
 });
 
+// Softbox key and a warm bounce for a miniature set. ClayScene supplies
+// the painted cyclorama, rolled clouds and sun. Keep the probe for reflections.
+const CLAY_OVERRIDES = {
+  day: {
+    lightElevation: 41, azimuth: 118, exposure: 0.46, sun: 0xffe3b4, sunIntensity: 4.65,
+    hemiSky: 0xbadfff, hemiGround: 0xfbaa7b, hemiIntensity: 1.05, envIntensity: 0.18,
+    fill: 0xffeadb, fillIntensity: 0.36, fogColor: 0xb5dce7, fogDensity: 0.0021,
+  },
+  sunset: {
+    lightElevation: 21, azimuth: 284, exposure: 0.56, sun: 0xff9142, sunIntensity: 5.6,
+    hemiSky: 0xe4b1ed, hemiGround: 0xff9966, hemiIntensity: 1.35, envIntensity: 0.24,
+    fill: 0xffd9c3, fillIntensity: 0.49, fogColor: 0xf8ada2, fogDensity: 0.0024,
+  },
+  night: {
+    lightElevation: 40, azimuth: 214, exposure: 0.60, sun: 0xa2bbff, sunIntensity: 2.1,
+    hemiSky: 0x889ee6, hemiGround: 0x8d699d, hemiIntensity: 1.2, envIntensity: 0.22,
+    fill: 0xbec8ff, fillIntensity: 0.25, fogColor: 0x425688, fogDensity: 0.0033,
+  },
+};
+
 // The paper sun sets in the west before night; the moon waits where the night look puts it.
 const PAPER_SET_SUN = Object.freeze({ azimuth: 262, elevation: -12 });
 
 /** Resolve sky and lighting preset for a time of day and map id (Mussoorie gets Himalayan Winterline lighting). */
 export function resolveAtmospherePreset(name, mapId = null) {
-  const key = mapId === 'paper' || mapId === 'pixel' ? paperLookKey(name) : PRESETS[name] ? name : 'day';
+  const key = ['paper', 'pixel', 'clay'].includes(mapId) ? paperLookKey(name) : PRESETS[name] ? name : 'day';
   const base = PRESETS[key];
   const overrides = mapId === 'mussoorie' ? MUSSOORIE_OVERRIDES
     : mapId === 'jungle' ? JUNGLE_OVERRIDES
@@ -229,6 +249,7 @@ export function resolveAtmospherePreset(name, mapId = null) {
     : mapId === 'sakura' ? SAKURA_OVERRIDES
     : mapId === 'paper' ? PAPER_OVERRIDES
     : mapId === 'pixel' ? PIXEL_OVERRIDES
+    : mapId === 'clay' ? CLAY_OVERRIDES
     : null;
   // Tokyo's masked facade emissive leaves the unlit walls darker than the old
   // whole-albedo glow, so night exposure is lifted a touch to keep the street
@@ -329,13 +350,15 @@ export class Atmosphere {
       this.sun.shadow.normalBias = 0.22;
     }
 
+    if (world?.config?.map === 'clay') this.sun.shadow.radius = 2.1;
+
     this.hemisphere = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
     this.hemisphere.name = 'AtmosphereHemisphere';
     scene.add(this.hemisphere);
 
-    // Paper Vale only: a soft frontal fill from the camera side keeps camera-facing cards from going grey.
+    // A soft frontal fill from the camera side keeps faces in the shade readable.
     this.fill = null;
-    if (world?.config?.map === 'paper') {
+    if (world?.config?.map === 'paper' || world?.config?.map === 'clay') {
       this.fill = new THREE.DirectionalLight(0xffffff, 0);
       this.fill.name = 'AtmosphereFill';
       this.fill.castShadow = false;
@@ -481,7 +504,7 @@ export class Atmosphere {
   }
 
   setTimeOfDay(name, force = false) {
-    const key = this.paperSky || this.world?.config?.map === 'pixel' ? paperLookKey(name) : PRESETS[name] ? name : 'day';
+    const key = ['paper', 'pixel', 'clay'].includes(this.world?.config?.map) ? paperLookKey(name) : PRESETS[name] ? name : 'day';
     // Same preset again (boot, every settings apply): skip the rebuild and its horizon read-backs (GPU stalls).
     if (!force && key === this.timeOfDay) return;
     const preset = resolveAtmospherePreset(key, this.world?.config?.map);
@@ -521,6 +544,9 @@ export class Atmosphere {
     if (this.pixelSky) {
       this.moon.visible = false; // the painted dome draws its own
       this.fogColor.copy(this.pixelSky.setLook(key, preset)); // the haze is a palette tone too: no read-back
+    } else if (this.world?.config?.map === 'clay') {
+      this.sky.visible = false;
+      this.moon.visible = false;
     } else if (!this.paperSky) this.measureHorizon(); // Paper's haze is art-directed: no read-back, no GPU stall
     if (preset.fogColor !== undefined) this.fogColor.setHex(preset.fogColor); // an art-directed haze, not the sky's
     this.fog.color.copy(this.fogColor);

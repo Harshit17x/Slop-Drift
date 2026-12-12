@@ -37,6 +37,7 @@ export const TITLE_BACKDROP_URL = HAS_URL ? new URL('../assets/ui/title-backdrop
 
 export const MAP_SUBTITLES = {
   paper: 'PaperRazzi · A Pop-up Storybook Countryside',
+  clay: 'Doughnut Meadows · A Stop-Motion Orchard',
   tokyo: '<span lang="ja">東京・深夜</span> · Tokyo After Hours',
   hollow: 'Hollow Creek · The Forgotten Town',
   mussoorie: '<span lang="hi">मसूरी</span> · Mussoorie · Landour',
