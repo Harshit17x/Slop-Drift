@@ -26,16 +26,16 @@ Every corner is a chance to get sideways. Every lap is a chance to beat your gho
 
 ---
 
-## 🗺️ 9 Regions. One Drift Journey.
+## 🗺️ 10 Regions. One Drift Journey.
 
 ![Select your region](docs/screenshots/select-region.png)
 
-Start in three open regions (new drivers begin in **PaperRazzi**) and earn your way into the rest. Level up, stack credits and unlock new worlds.
+Four regions are free at Level 1. You start in **PaperRazzi** and can head straight to **Bloodmoon Crimson**, **Mussoorie** or **Sakura Touge**. Level up and spend Chai Credits to unlock the other six.
 
 | | Region | The Vibe |
 | --- | --- | --- |
 | 📖 | **PaperRazzi** | A pop-up storybook countryside folded from printed card. Cottages, trees and windmills **spring up on their hinges** as you blast past. Flip between **Day, Dusk and Night** mid-race. |
-| 👾 | **Bloodmoon Crimson** | A fantasy realm drawn as **real pixel art**: a village, forest esses, a castle hairpin, a waterfall bend and a glade of glowing mushrooms. Day, Dusk and Night with `L`. |
+| 🌙 | **Bloodmoon Crimson** | A 2.8 km pixel-art loop through a torchlit village, a glade of glowing mushrooms and a castle gatehouse. Every visit starts at **Dusk**. |
 | 🏔️ | **Mussoorie** | Hill-town hairpins past Mall Road, Gun Hill and Landour, plus the twisty Nag Tibba switchbacks. |
 | 🌸 | **Sakura Touge** | A cherry-blossom mountain pass at golden hour. Torii gates, banked hairpins under a crimson pagoda and Mount Fuji watching you drift. |
 | ❄️ | **Alpine Peak** | A towering snow-capped mountain with a lakeside loop and a climb all the way to the summit. |
@@ -44,6 +44,14 @@ Start in three open regions (new drivers begin in **PaperRazzi**) and earn your 
 | 🌧️ | **Monsoon Run** | A soaking rainforest rally with a rope bridge and the **Flood Cut** jump. Send it. |
 | 🎃 | **Hollow Creek** | A fog-bound night town. Take missions over the garage radio... and keep your eyes on the mirrors. 👀 |
 | 🏆 | **APEX Grand Prix** | The big leagues. An international motorsport park with forest, ridge and stadium layouts, pit lane and flags. |
+
+### 🌙 A lap of Bloodmoon Crimson
+
+![A rally car facing the torchlit starting arch in Bloodmoon Crimson at dusk](src/assets/maps/previews/pixel.png)
+
+Start with **Quest Sprint** and aim for **1:41** to earn Gold. The first bend tightens halfway through, so save some grip for the exit. Past the waterfall, brake before the gatehouse chicane and set up for the castle hairpin. The forest esses lead you back to the village.
+
+Go twice around in **Two-Realm Circuit** or link slides for two minutes in **Spellbound Drift Attack**. For a quieter drive, pick **Free Roam the Realm** and press `L` or tap the time-of-day button to see the glade at night.
 
 ---
 
@@ -93,7 +101,7 @@ Spin your ride 360° and check it at **dawn, day, dusk, night** or under the **l
 - 🎯 **Clipping Zones.** Glowing posts on the tightest corners. Drift through them for bonus points.
 - 🚦 **Traffic.** Thread the gap at full speed for a **near miss**!
 - 🏅 **47 Achievements** to hunt down.
-- 🌍 **Online.** See other drivers live on the same road and fight for a spot on the global leaderboards.
+- 🌍 **Leaderboards.** Check the weekly and all-time standings, then pick a ghost to race.
 
 ---
 
@@ -114,7 +122,7 @@ Spin your ride 360° and check it at **dawn, day, dusk, night** or under the **l
 
 📱 On a phone or tablet? Touch controls show up on their own.
 
-> 💡 **Pro tip:** In PaperRazzi, press `C` for the **Diorama Cam** and watch the whole storybook world fold up around you.
+> 💡 In **PaperRazzi** and **Bloodmoon Crimson**, press `C` to cycle to the **Diorama Cam** for a bird's-eye view of the road.
 
 ---
 
