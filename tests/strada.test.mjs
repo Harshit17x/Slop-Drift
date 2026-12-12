@@ -118,23 +118,30 @@ test('Strada GLB structural contract & ModelCar runtime verification', async () 
   });
   assert.ok(glassMeshFound, 'Strada_Glass mesh found in runtime model');
 
-  // Verify underglow strips exist on modelCar
-  assert.strictEqual(modelCar.glowStrips.length > 0, true, 'ModelCar should have underglow strips');
+  // Verify underglow strips match strada.underglow bounds
+  assert.strictEqual(modelCar.glowStrips.length, 4, 'ModelCar should have 4 underglow strips');
+  const [leftStrip, rightStrip, frontStrip, rearStrip] = modelCar.glowStrips;
+  assert.ok(Math.abs(leftStrip[0].x + 0.94) < 1e-4 && Math.abs(rightStrip[0].x - 0.94) < 1e-4, 'Underglow sideX matches 0.94 m');
+  assert.ok(Math.abs(frontStrip[0].z + 2.14) < 1e-4 && Math.abs(rearStrip[0].z - 1.98) < 1e-4, 'Underglow frontZ=-2.14 and rearZ=1.98');
 
-  // Verify calipers mounted on modelCar wheelPivots, NOT inside wheels, and left/right X symmetry
-  for (const side of ['frontLeft', 'frontRight', 'rearLeft', 'rearRight']) {
+  // Verify calipers mounted on modelCar wheelPivots, NOT inside spinning wheels, and left/right X symmetry
+  const corners = [
+    ['frontLeft', 'FL'], ['frontRight', 'FR'], ['rearLeft', 'RL'], ['rearRight', 'RR'],
+  ];
+  for (const [side, tag] of corners) {
     const pivot = modelCar.wheelPivots.get(side);
     const wheel = modelCar.wheels.get(side);
     assert.ok(pivot, `wheelPivot_${side} exists on modelCar`);
     assert.ok(wheel, `wheel_${side} exists on modelCar`);
-    
+    assert.strictEqual(Boolean(wheel.getObjectByName(`caliper_${tag}`)), false, `caliper_${tag} must NOT be inside spinning wheel_${side}`);
+
     let foundCaliper = false;
     pivot.traverse(child => {
-      if (child.isMesh && (child.geometry instanceof THREE.BoxGeometry || (child.name && child.name.toLowerCase().includes('caliper')))) {
+      if (child.isMesh && child.name && child.name.toLowerCase().includes('caliper')) {
         foundCaliper = true;
       }
     });
-    assert.strictEqual(foundCaliper, true, `Caliper mesh must be a descendant of wheelPivot_${side}`);
+    assert.strictEqual(foundCaliper, true, `caliper_${tag} mesh must be attached directly to wheelPivot_${side}`);
   }
 
   const flPivot = modelCar.wheelPivots.get('frontLeft');
@@ -150,30 +157,58 @@ test('Strada GLB structural contract & ModelCar runtime verification', async () 
   assert.strictEqual(lights.hasMeshWith(lights.reverses), true, 'CarLights must have reverse meshes');
   assert.strictEqual(modelCar.chassis.getObjectByName('ReverseLamp'), undefined, 'Zero fallback ReverseLamp plane created');
 
-  // Test CarLights update
-  lights.update({ braking: true, reversing: true, night: true }, 1/60);
+  lights.setHeadlights(2);
+  for (let i = 0; i < 30; i += 1) lights.update({ braking: true, reversing: true, night: true }, 1 / 60);
+  assert.ok(lights.highStop.emissiveIntensity > 3, `CHMSL lights under braking (${lights.highStop.emissiveIntensity.toFixed(2)})`);
+  assert.ok(modelCar.reverseLampMaterial.emissiveIntensity > 2, `Reverse lamp GLB material lights in reverse (${modelCar.reverseLampMaterial.emissiveIntensity.toFixed(2)})`);
 
-  // Verify CarDamage skips non-paint meshes while denting paint
+  // Verify CarDamage skips non-paint meshes while genuinely denting Strada_Paint
   const damageScene = new THREE.Scene();
   damageScene.add(modelCar);
   const carVisual = { model: modelCar, cockpit: null };
   const damage = new CarDamage({ scene: damageScene, world: { sampleGround: () => {} } });
   damage.attach(carVisual);
-  
+
   assert.ok(damage.meshes.length > 0, 'CarDamage should track meshes');
   const nonPaintKeywords = ['glass', 'alcantara', 'engine', 'headlamp', 'tail', 'reverse', 'caliper'];
+  let paintEntry = null;
   for (const part of damage.meshes) {
     const meshName = part.mesh.name.toLowerCase();
     const matName = (Array.isArray(part.mesh.material) ? part.mesh.material[0]?.name : part.mesh.material?.name || '').toLowerCase();
-    
+    if (matName.includes('strada_paint')) paintEntry = part;
     for (const kw of nonPaintKeywords) {
       assert.strictEqual(meshName.includes(kw), false, `Damage mesh name ${meshName} must not contain ${kw}`);
       assert.strictEqual(matName.includes(kw), false, `Damage material name ${matName} must not contain ${kw}`);
     }
   }
+  assert.ok(paintEntry, 'CarDamage must track Strada_Paint mesh');
 
-  // Test damage update front hit
-  damage.update(0.2, new THREE.Vector3(0, 0, -2), new THREE.Vector3(0, 0, -10));
+  let glassMesh = null;
+  modelCar.chassis.traverse(o => {
+    if (o.isMesh && !Array.isArray(o.material) && o.material?.name === 'Strada_Glass') glassMesh = o;
+  });
+  assert.ok(glassMesh, 'Glass mesh located');
+  const paintBefore = Float32Array.from(paintEntry.mesh.geometry.attributes.position.array);
+  const glassBefore = Float32Array.from(glassMesh.geometry.attributes.position.array);
+
+  modelCar.updateMatrixWorld(true);
+  damage.update(0.2, {
+    impact: 14,
+    impactPoint: { x: 0, y: 0.45, z: -2.35 },
+    impactNormal: { x: 0, y: 0, z: 1 },
+    position: new THREE.Vector3(),
+    quaternion: new THREE.Quaternion(),
+    velocity: new THREE.Vector3(0, 0, -14),
+  });
+
+  const paintAfter = paintEntry.mesh.geometry.attributes.position.array;
+  const glassAfter = glassMesh.geometry.attributes.position.array;
+  let maxPaintMove = 0;
+  for (let i = 0; i < paintBefore.length; i += 1) {
+    maxPaintMove = Math.max(maxPaintMove, Math.abs(paintAfter[i] - paintBefore[i]));
+  }
+  assert.ok(maxPaintMove > 0.05 && damage.level > 0, `Strada_Paint must deform on impact (moved ${maxPaintMove.toFixed(3)} m)`);
+  assert.ok(glassAfter.every((v, i) => v === glassBefore[i]), 'Strada_Glass must stay byte-identical on impact');
 
   // Clean disposal
   damage.dispose();
