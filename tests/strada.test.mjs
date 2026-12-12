@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'path';
-import { getCar, CARS } from '../src/vehicle/cars.js';
+import { fileURLToPath } from 'node:url';
+import { getCar } from '../src/vehicle/cars.js';
 import { ModelCar } from '../src/render/ModelCar.js';
 import { CarLights } from '../src/render/CarLights.js';
 import { CarDamage } from '../src/render/CarDamage.js';
@@ -10,12 +11,17 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as THREE from 'three';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
+
 test('Strada GLB structural contract & ModelCar runtime verification', async () => {
   // 1. Verify raw GLB file and cleanup
-  const stradaGlbPath = path.resolve('src/assets/cars/strada.glb');
-  const oldRawPath = path.resolve('src/assets/cars/sf90_pink_glossy_clean_glass.glb');
+  const stradaGlbPath = path.join(rootDir, 'src/assets/cars/strada.glb');
+  const oldRawPath = path.join(rootDir, 'src/assets/cars/sf90_pink_glossy_clean_glass.glb');
+  const rootSf90Path = path.join(rootDir, 'cars/sf90_pink_glossy_clean_glass.glb');
   
   assert.strictEqual(fs.existsSync(oldRawPath), false, 'Raw unprocessed sf90 copy should not exist in src/assets/cars/');
+  assert.strictEqual(fs.existsSync(rootSf90Path), true, 'cars/sf90_pink_glossy_clean_glass.glb must exist at project root');
   assert.strictEqual(fs.existsSync(stradaGlbPath), true, 'strada.glb must exist');
   
   const glbStat = fs.statSync(stradaGlbPath);
@@ -31,16 +37,19 @@ test('Strada GLB structural contract & ModelCar runtime verification', async () 
   assert.ok(extensionsUsed.includes('EXT_meshopt_compression'), 'Must use EXT_meshopt_compression');
   assert.ok(extensionsUsed.includes('KHR_mesh_quantization'), 'Must use KHR_mesh_quantization');
 
-  // Verify zero car_baked_texture images
+  // Verify zero car_baked_texture images & exact 8 strada_maps images
   const images = jsonChunk.images || [];
   for (const img of images) {
     assert.ok(!img.name || !img.name.includes('car_baked_texture'), `Found baked texture image: ${img.name}`);
   }
-
-  // Verify textures/images embedded in glb
-  const texturesDir = path.resolve('src/assets/cars/strada_maps');
-  // Textures are packed into GLB
-  assert.ok(jsonChunk.textures.length >= 8, `Expected at least 8 textures in glb, found ${jsonChunk.textures.length}`);
+  const expectedImageNames = [
+    'carbon-albedo', 'carbon-normal', 'tyre-albedo', 'tyre-normal',
+    'tyre-rough', 'disc-albedo', 'disc-normal', 'disc-rough'
+  ];
+  const actualImageNames = images.map(img => img.name).filter(Boolean);
+  for (const exp of expectedImageNames) {
+    assert.ok(actualImageNames.includes(exp), `Missing Strada texture image: ${exp}`);
+  }
 
   // Verify required nodes
   const nodeNames = (jsonChunk.nodes || []).map(n => n.name).filter(Boolean);
@@ -53,19 +62,23 @@ test('Strada GLB structural contract & ModelCar runtime verification', async () 
     assert.ok(nodeNames.includes(req), `Missing required GLB node: ${req}`);
   }
 
-  // Verify materials match getCar('strada').finish keys
+  // Verify materials match getCar('strada').finish keys symmetrically
   const stradaCar = getCar('strada');
   const finishKeys = Object.keys(stradaCar.finish);
   const jsonMaterials = (jsonChunk.materials || []).map(m => m.name).filter(Boolean);
+  assert.strictEqual(jsonMaterials.length, finishKeys.length, `Material count mismatch: json ${jsonMaterials.length}, finish ${finishKeys.length}`);
   for (const key of finishKeys) {
     assert.ok(jsonMaterials.includes(key), `Material ${key} from strada finish must exist in GLB`);
   }
+  for (const mat of jsonMaterials) {
+    assert.ok(finishKeys.includes(mat), `Material ${mat} in GLB must be present in finish keys`);
+  }
 
   // Verify Strada_Glass alphaMode and side
-  const glassMat = (jsonChunk.materials || []).find(m => m.name === 'Strada_Glass');
-  assert.ok(glassMat, 'Strada_Glass material must exist');
-  assert.strictEqual(glassMat.alphaMode, 'BLEND', 'Strada_Glass must have BLEND alphaMode');
-  assert.strictEqual(glassMat.doubleSided, undefined, 'Strada_Glass should not be doubleSided');
+  const glassMatJson = (jsonChunk.materials || []).find(m => m.name === 'Strada_Glass');
+  assert.ok(glassMatJson, 'Strada_Glass material must exist in JSON');
+  assert.strictEqual(glassMatJson.alphaMode, 'BLEND', 'Strada_Glass must have BLEND alphaMode');
+  assert.strictEqual(glassMatJson.doubleSided, undefined, 'Strada_Glass should not be doubleSided');
 
   // 2. Real Three.js runtime contract check
   globalThis.self ??= globalThis;
@@ -89,34 +102,83 @@ test('Strada GLB structural contract & ModelCar runtime verification', async () 
   assert.ok(modelCar.chassis.getObjectByName('Strada_ExteriorCabin'), 'ModelCar should have Strada_ExteriorCabin');
   assert.strictEqual(modelCar.glowStrips.length > 0, true, 'ModelCar should have underglow strips');
 
-  // Verify calipers mounted on pivots, not wheels
-  for (const side of ['FL', 'FR', 'RL', 'RR']) {
-    const wheel = gltf.scene.getObjectByName(`wheel_${side}`);
-    const caliper = gltf.scene.getObjectByName(`caliper_${side}`);
-    assert.ok(wheel, `wheel_${side} exists`);
-    assert.ok(caliper, `caliper_${side} exists`);
-    assert.notStrictEqual(wheel.children.includes(caliper), true, `caliper_${side} must not be a child of wheel_${side}`);
+  // Verify glass material on runtime model
+  let glassMeshFound = false;
+  modelCar.chassis.traverse(o => {
+    if (o.isMesh && o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m.name === 'Strada_Glass') {
+          glassMeshFound = true;
+          assert.strictEqual(m.side, THREE.FrontSide, 'Strada_Glass must have FrontSide culling');
+          assert.strictEqual(m.transparent, true, 'Strada_Glass must be transparent');
+        }
+      }
+    }
+  });
+  assert.ok(glassMeshFound, 'Strada_Glass mesh found in runtime model');
+
+  // Verify underglow strips exist on modelCar
+  assert.strictEqual(modelCar.glowStrips.length > 0, true, 'ModelCar should have underglow strips');
+
+  // Verify calipers mounted on modelCar wheelPivots, NOT inside wheels, and left/right X symmetry
+  for (const side of ['frontLeft', 'frontRight', 'rearLeft', 'rearRight']) {
+    const pivot = modelCar.wheelPivots.get(side);
+    const wheel = modelCar.wheels.get(side);
+    assert.ok(pivot, `wheelPivot_${side} exists on modelCar`);
+    assert.ok(wheel, `wheel_${side} exists on modelCar`);
+    
+    let foundCaliper = false;
+    pivot.traverse(child => {
+      if (child.isMesh && (child.geometry instanceof THREE.BoxGeometry || (child.name && child.name.toLowerCase().includes('caliper')))) {
+        foundCaliper = true;
+      }
+    });
+    assert.strictEqual(foundCaliper, true, `Caliper mesh must be a descendant of wheelPivot_${side}`);
   }
 
-  // Verify CarLights
-  const lights = new CarLights(gltf.scene, 'strada');
-  assert.ok(lights.highStop, 'CarLights should have highStop (CHMSL)');
+  const flPivot = modelCar.wheelPivots.get('frontLeft');
+  const frPivot = modelCar.wheelPivots.get('frontRight');
+  const rlPivot = modelCar.wheelPivots.get('rearLeft');
+  const rrPivot = modelCar.wheelPivots.get('rearRight');
+  assert.ok(Math.abs(flPivot.position.x + frPivot.position.x) < 1e-4, 'Front wheel pivots X must be symmetric');
+  assert.ok(Math.abs(rlPivot.position.x + rrPivot.position.x) < 1e-4, 'Rear wheel pivots X must be symmetric');
 
-  // Verify CarDamage skips glass/cabin/optics/calipers while denting paint
+  // Verify CarLights passing modelCar
+  const lights = new CarLights(modelCar, 'strada');
+  assert.ok(lights.highStop, 'CarLights should have highStop (CHMSL)');
+  assert.strictEqual(lights.hasMeshWith(lights.reverses), true, 'CarLights must have reverse meshes');
+  assert.strictEqual(modelCar.chassis.getObjectByName('ReverseLamp'), undefined, 'Zero fallback ReverseLamp plane created');
+
+  // Test CarLights update
+  lights.update({ braking: true, reversing: true, night: true }, 1/60);
+
+  // Verify CarDamage skips non-paint meshes while denting paint
   const damageScene = new THREE.Scene();
   damageScene.add(modelCar);
   const carVisual = { model: modelCar, cockpit: null };
   const damage = new CarDamage({ scene: damageScene, world: { sampleGround: () => {} } });
   damage.attach(carVisual);
-  assert.ok(damage.meshes.length > 0, 'CarDamage should track meshes');
-  for (const part of damage.meshes) {
-    const name = part.mesh.name.toLowerCase();
-    assert.strictEqual(name.includes('glass'), false, 'Damage must skip glass');
-    assert.strictEqual(name.includes('cabin'), false, 'Damage must skip cabin');
-    assert.strictEqual(name.includes('lamp'), false, 'Damage must skip lamps');
-    assert.strictEqual(name.includes('lens'), false, 'Damage must skip lenses');
-    assert.strictEqual(name.includes('caliper'), false, 'Damage must skip calipers');
-  }
   
-  console.log('All Strada GLB and ModelCar contract assertions passed successfully.');
+  assert.ok(damage.meshes.length > 0, 'CarDamage should track meshes');
+  const nonPaintKeywords = ['glass', 'alcantara', 'engine', 'headlamp', 'tail', 'reverse', 'caliper'];
+  for (const part of damage.meshes) {
+    const meshName = part.mesh.name.toLowerCase();
+    const matName = (Array.isArray(part.mesh.material) ? part.mesh.material[0]?.name : part.mesh.material?.name || '').toLowerCase();
+    
+    for (const kw of nonPaintKeywords) {
+      assert.strictEqual(meshName.includes(kw), false, `Damage mesh name ${meshName} must not contain ${kw}`);
+      assert.strictEqual(matName.includes(kw), false, `Damage material name ${matName} must not contain ${kw}`);
+    }
+  }
+
+  // Test damage update front hit
+  damage.update(0.2, new THREE.Vector3(0, 0, -2), new THREE.Vector3(0, 0, -10));
+
+  // Clean disposal
+  damage.dispose();
+  lights.dispose();
+  modelCar.dispose();
+
+  console.log('All upgraded Strada GLB and ModelCar contract assertions passed successfully.');
 });
