@@ -106,6 +106,16 @@ export function modesForWorld(world) {
       drift:['Pop-up Drift Attack','120 s · orchard esses and the windmill hairpin'],roam:['Free Unfold','Drive anywhere in the paper countryside']};
     return overrides[mode.id]?{...mode,label:overrides[mode.id][0],tagline:overrides[mode.id][1]}:mode;
   });
+  if (world?.config?.map === 'clay') {
+    const events = {
+      sprint: ['Doughnut Meadows Sprint', '2.98 km · one lap through the orchard and ridge'],
+      circuit: ['Potter’s Circuit', 'Two laps · master Pinchpoint and Ribbon Bends'],
+      drift: ['Ribbon Drift Attack', '120 s · link the switchbacks'],
+      roam: ['Free Roam', 'Explore the clay village and sunflower fields'],
+    };
+    return modes.map(mode => events[mode.id]
+      ? { ...mode, label: events[mode.id][0], tagline: events[mode.id][1] } : mode);
+  }
   if(world?.config?.map==='pixel')return modes.map(mode=>{
     const overrides={sprint:['Quest Sprint','2.8 km · one lap of the realm'],circuit:['Two-Realm Circuit','Two laps · village, castle and falls'],
       drift:['Spellbound Drift Attack','120 s · forest esses and the castle hairpin'],roam:['Free Roam the Realm','Drive anywhere in the pixel kingdom']};

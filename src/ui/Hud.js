@@ -1181,7 +1181,7 @@ export class Hud {
             <span><kbd>C</kbd> Camera · <kbd>B</kbd> Look back</span>
             <span><kbd>Left Alt</kbd> Toggle mouse look · Right-drag for a quick look</span>
             <span><kbd>H</kbd> Lights · <kbd>G</kbd> Neon</span>
-            <span><kbd>L</kbd> Day · Dusk · Night (PaperRazzi)</span>
+            <span><kbd>L</kbd> Day · Dusk · Night (supported maps)</span>
             <span><kbd>R</kbd> Respawn · <kbd>M</kbd> Mute</span>
             <span><kbd>P</kbd> Pause</span>
           </div>
@@ -2174,7 +2174,7 @@ export class Hud {
     this.timeoutOpen = false;
     const title = this.q('.sdh-pause-title');
     if (title) title.textContent = 'Paused';
-    const calm = this.mapId === 'tokyo' ? 'The city stays lit. Your line is waiting.' : this.mapId === 'paper' ? 'Take a breath. The pages will wait.' : this.mapId === 'pixel' ? 'Take a breath. Your save point will wait.' : 'Take a breath. The mountain will wait.';
+    const calm = this.mapId === 'tokyo' ? 'The city stays lit. Your line is waiting.' : this.mapId === 'paper' ? 'Take a breath. The pages will wait.' : this.mapId === 'pixel' ? 'Take a breath. Your save point will wait.' : this.mapId === 'clay' ? 'Even the windmill takes a breather.' : 'Take a breath. The mountain will wait.';
     this.q('.sdh-pause-copy').textContent = copyText || calm;
     this.q('.sdh-pause-mode').textContent = this.v.modeLabel.raw || '';
     this.applyScreen();

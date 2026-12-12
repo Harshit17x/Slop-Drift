@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { softenHeadlights } from './clay/light.js';
 
 // The terrain is drawn as flat grid patches that are displaced in the vertex shader from a height
 // texture, and shaded in the fragment shader from world position, slope and altitude. Everything is
@@ -557,6 +558,20 @@ const FRAGMENT_COLOR = /* glsl */ `
     terrainSunShade = mix(0.2, 1.0, step(0.6, terrainSunShade));
   }
   #endif
+  #ifdef CLAY_GROUND
+  {
+    // Broad swathes of coloured clay with softly pinched edges and shallow
+    // finger smears. Keep the same grassy lip as the road's rolled verge.
+    float ribbon = nMid.r * 0.38 + nBroad.g * 0.62;
+    vec3 turfClay = mix(vec3(0.12, 0.36, 0.10), vec3(0.34, 0.57, 0.115), smoothstep(0.32, 0.68, ribbon));
+    turfClay = mix(turfClay, vec3(0.54, 0.63, 0.15), 0.65 * smoothstep(0.63, 0.71, nBroad.b));
+    turfClay = mix(turfClay, vec3(0.28, 0.48, 0.095), smoothstep(0.4, 0.95, control.a));
+    albedo = turfClay * (0.92 + 0.16 * nFine.y);
+    terrainWorldNormal = normalize(nW + vec3(nFine.r - 0.5, 0.0, nFine.g - 0.5) * nearFade * 0.115);
+    terrainRoughness = 0.86;
+    terrainOcclusion = mix(1.0, terrainOcclusion, 0.55);
+  }
+  #endif
   diffuseColor.rgb = albedo * mix(0.72, 1.0, min(1.0, terrainOcclusion));
 }
 `;
@@ -636,6 +651,7 @@ export function createTerrainMaterial(shared, { heightMap, lodStep, skirtDepth }
   if(shared.uYardGravel)material.defines={HOLLOW_YARDS:1,...(shared.uCavePortalA?{HOLLOW_PORTALS:1}:{})};
   if (shared.uPaperFibre) material.defines = { PAPER_GROUND: 1 };
   if (shared.uPixelGround) material.defines = { PIXEL_GROUND: 1 };
+  if (shared.uClayGround) material.defines = { CLAY_GROUND: 1 };
   const own = {
     uHeightMap: { value: heightMap },
     uLodStep: { value: lodStep },
@@ -661,6 +677,7 @@ export function createTerrainMaterial(shared, { heightMap, lodStep, skirtDepth }
   };
   material.customProgramCacheKey = () => 'slop-terrain-v8';
   material.userData.terrainUniforms = own;
+  if (shared.uClayGround) softenHeadlights(material);
   return material;
 }
 

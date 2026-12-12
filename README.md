@@ -26,15 +26,16 @@ Every corner is a chance to get sideways. Every lap is a chance to beat your gho
 
 ---
 
-## 🗺️ 10 Regions. One Drift Journey.
+## 🗺️ 11 Regions. One Drift Journey.
 
 ![Select your region](docs/screenshots/select-region.png)
 
-Four regions are free at Level 1. You start in **PaperRazzi** and can head straight to **Bloodmoon Crimson**, **Mussoorie** or **Sakura Touge**. Level up and spend Chai Credits to unlock the other six.
+Five regions are free at Level 1. You start in **PaperRazzi** and can head straight to **Doughnut Meadows**, **Bloodmoon Crimson**, **Mussoorie** or **Sakura Touge**. Level up and spend Chai Credits to unlock the other six.
 
 | | Region | The Vibe |
 | --- | --- | --- |
 | 📖 | **PaperRazzi** | A pop-up storybook countryside folded from printed card. Cottages, trees and windmills **spring up on their hinges** as you blast past. Flip between **Day, Dusk and Night** mid-race. |
+| 🍩 | **Doughnut Meadows** | A 2.98 km claymation circuit past apple trees, spinning windmills and sunflower fields. **70% moderate, 30% tough** by distance. |
 | 🌙 | **Bloodmoon Crimson** | A 2.8 km pixel-art loop through a torchlit village, a glade of glowing mushrooms and a castle gatehouse. Every visit starts at **Dusk**. |
 | 🏔️ | **Mussoorie** | Hill-town hairpins past Mall Road, Gun Hill and Landour, plus the twisty Nag Tibba switchbacks. |
 | 🌸 | **Sakura Touge** | A cherry-blossom mountain pass at golden hour. Torii gates, banked hairpins under a crimson pagoda and Mount Fuji watching you drift. |
@@ -44,6 +45,14 @@ Four regions are free at Level 1. You start in **PaperRazzi** and can head strai
 | 🌧️ | **Monsoon Run** | A soaking rainforest rally with a rope bridge and the **Flood Cut** jump. Send it. |
 | 🎃 | **Hollow Creek** | A fog-bound night town. Take missions over the garage radio... and keep your eyes on the mirrors. 👀 |
 | 🏆 | **APEX Grand Prix** | The big leagues. An international motorsport park with forest, ridge and stadium layouts, pit lane and flags. |
+
+### 🍩 A lap of Doughnut Meadows
+
+![The clay village by moonlight, Windmill Ridge, the Pinchpoint hairpins and Sunflower Vale at dusk](docs/screenshots/doughnut-meadows.jpg)
+
+Leave the bakery behind and carry speed up **Orchard Rise**. Where the kerbs turn red and cream, brake for the two hairpins at **Pinchpoint**. Over **Windmill Ridge**, leave room to change direction through **Ribbon Bends**. The sunflowers mark the last stretch back to the village.
+
+Aim for **1:58** to earn Gold in **Doughnut Meadows Sprint**. Try two laps in **Potter’s Circuit**, chain slides in **Ribbon Drift Attack**, or watch the bluebirds from **Free Roam**. The clay models and stop-motion animation use [fournarin/claymation](https://github.com/fournarin/claymation).
 
 ### 🌙 A lap of Bloodmoon Crimson
 
@@ -117,12 +126,12 @@ Spin your ride 360° and check it at **dawn, day, dusk, night** or under the **l
 | Back on track | `R` | X |
 | Shift gears | `Q` / `E` | Bumpers |
 | Headlights | `H` | D-pad up |
-| Day / Dusk / Night (PaperRazzi, Bloodmoon Crimson) | `L` | |
+| Day / Dusk / Night (PaperRazzi, Doughnut Meadows, Bloodmoon Crimson) | `L` | |
 | Pause | `P` / `Esc` | Start |
 
 📱 On a phone or tablet? Touch controls show up on their own.
 
-> 💡 In **PaperRazzi** and **Bloodmoon Crimson**, press `C` to cycle to the **Diorama Cam** for a bird's-eye view of the road.
+> 💡 In **PaperRazzi**, **Doughnut Meadows** and **Bloodmoon Crimson**, press `C` to cycle to the **Diorama Cam** for a bird's-eye view of the road.
 
 ---
 

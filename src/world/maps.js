@@ -123,6 +123,20 @@ export const MAPS = Object.freeze({
         vergeDrop: 0.12, bedMargin: 5, maxBank: 0.08, bankGain: 3, maxGrade: 0.09 }),
       altitude: Object.freeze({ scale: 1, offset: 180 }) }),
   }),
+  clay: Object.freeze({
+    id: 'clay', label: 'Doughnut Meadows', looks: true, defaultTimeOfDay: 'day',
+    tagline: 'A hand-sculpted clay circuit · 70% moderate, 30% tough',
+    highlights: Object.freeze(['Orchard Rise', 'Windmill Ridge', 'Ribbon Bends']),
+    routes: Object.freeze(['loop']), assets: null,
+    preview: HAS_URL ? new URL('../assets/maps/previews/clay.jpg', import.meta.url).href : null,
+    previewAlt: 'A race car on a clay road through an orchard village under hot-air balloons',
+    config: Object.freeze({ ...WORLD, map: 'clay', seed: 22579,
+      grid: Object.freeze({ size: 513, cell: 3 }),
+      mountain: Object.freeze({ ...WORLD.mountain, valleyFloor: 0, waterLevel: -40, snowLine: 10000, treeLine: 10000, lake: null }),
+      road: Object.freeze({ ...WORLD.road, halfWidth: 5.2, hairpinExtraWidth: 1.6, shoulder: 1.2, verge: 1.6,
+        vergeDrop: 0.12, bedMargin: 5, maxBank: 0.08, bankGain: 3, maxGrade: 0.09 }),
+      altitude: Object.freeze({ scale: 1, offset: 190 }) }),
+  }),
   pixel: Object.freeze({
     // `looks`: the in-race Day / Dusk / Night switch (L key, HUD sun button), shared with PaperRazzi.
     id: 'pixel', label: 'Bloodmoon Crimson', looks: true, defaultTimeOfDay: 'sunset',
