@@ -552,18 +552,22 @@ export class ProceduralCar extends THREE.Group {
    */
   buildUnderglow() {
     const { width, wheelbase } = this.dimensions;
+    const layout = this.options.wheelLayout?.length === 4 ? this.options.wheelLayout : null;
+    const frontAxleZ = layout ? layout[0].z : -wheelbase / 2;
+    const rearAxleZ = layout ? layout[2].z : wheelbase / 2;
     this.underglow = { option: null, level: 0, grounded: 1, hue: 0, phase: 0 };
     this.glowColor = new THREE.Color();
     this.glowTube = new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false });
     // Strip end points in chassis space: between the wheel arches on each side, and across both bumpers.
     const y = this.options.underglowY ?? 0.07;
     const side = width / 2 - 0.17;
-    const run = wheelbase / 2 - 0.47;
-    const front = -wheelbase / 2 - 0.62;
-    const rear = wheelbase / 2 + 0.56;
+    const runStart = frontAxleZ + 0.47;
+    const runEnd = rearAxleZ - 0.47;
+    const front = frontAxleZ - 0.62;
+    const rear = rearAxleZ + 0.56;
     this.glowStrips = [
-      [new THREE.Vector3(-side, y, -run), new THREE.Vector3(-side, y, run)],
-      [new THREE.Vector3(side, y, -run), new THREE.Vector3(side, y, run)],
+      [new THREE.Vector3(-side, y, runStart), new THREE.Vector3(-side, y, runEnd)],
+      [new THREE.Vector3(side, y, runStart), new THREE.Vector3(side, y, runEnd)],
       [new THREE.Vector3(-0.5, y, front), new THREE.Vector3(0.5, y, front)],
       [new THREE.Vector3(-0.5, y, rear), new THREE.Vector3(0.5, y, rear)],
     ];

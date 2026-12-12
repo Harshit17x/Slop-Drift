@@ -163,6 +163,7 @@ export const CAR_UNLOCKS = Object.freeze({
   thar: Object.freeze({ level: 3, earlyCost: 1200 }),
   tokyo: Object.freeze({ level: 7, earlyCost: 4500 }),
   raijin: Object.freeze({ level: 11, earlyCost: 9500 }),
+  strada: Object.freeze({ level: 13, earlyCost: 12500 }),
   gt: Object.freeze({ level: 15, earlyCost: 16000 }),
 });
 
