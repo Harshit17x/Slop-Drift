@@ -851,6 +851,7 @@ export class Game {
       this.car.setHeadlights(this.headlightsWanted || (isNight ? 1 : 0));
       this.car.setNight(isNight);
       this.car.setNeon({ level: neonLevel(this.settings.timeOfDay) });
+      this.applyCarReflections(this.car);
     }
     this.liveBloom?.setNight?.(isNight);
     this.tuneBloomForMap?.();
@@ -1239,8 +1240,70 @@ export class Game {
     }
     this.damage?.attach(next);
     this.cameraRig.cockpitEye = next.cockpitEye;
+    this.applyCarReflections(next);
     if (fresh) this.prewarmShaders(next.group); // only the new car: the world is already compiled
     if (this.state === 'menu') this.warmGarageCars(); // the next ‹ › neighbours, while the player looks
+  }
+
+  /** Build a smooth outdoor sky-dome reflection probe once as a fallback when no scene environment exists yet. */
+  ensureCarReflectionEnv() {
+    if (this.carReflectionTarget) return this.carReflectionTarget.texture;
+    if (!this.renderer) return null;
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const skyScene = new THREE.Scene();
+      const domeGeo = new THREE.SphereGeometry(20, 24, 16);
+      const pos = domeGeo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      const col = new THREE.Color();
+      const zenith = new THREE.Color(0x88b4e6);
+      const horizon = new THREE.Color(0xf6ebd8);
+      const ground = new THREE.Color(0x5c4c3a);
+      for (let i = 0; i < pos.count; i += 1) {
+        const ny = pos.getY(i) / 20;
+        if (ny >= 0) col.copy(horizon).lerp(zenith, Math.pow(ny, 0.65));
+        else col.copy(horizon).lerp(ground, Math.min(1, Math.pow(-ny, 0.55)));
+        colors[i * 3] = col.r;
+        colors[i * 3 + 1] = col.g;
+        colors[i * 3 + 2] = col.b;
+      }
+      domeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const domeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+      skyScene.add(new THREE.Mesh(domeGeo, domeMat));
+      this.carReflectionTarget = pmrem.fromScene(skyScene, 0.04);
+      domeGeo.dispose();
+      domeMat.dispose();
+      pmrem.dispose();
+      return this.carReflectionTarget.texture;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keep clearcoated model paint (CarPaint / Rim) vivid and reflective across maps without brightening the track. */
+  applyCarReflections(carVisual = this.car) {
+    if (!this.scene) return;
+    if (!this.scene.environment) {
+      const fallback = this.ensureCarReflectionEnv();
+      if (fallback) {
+        this.scene.environment = fallback;
+        this.scene.environmentIntensity = 1;
+      }
+    }
+    const materials = carVisual?.model?.materials;
+    if (!materials?.length || carVisual?.carId !== 'strada') return;
+    // Binding scene.environment (the smooth sky/panorama PMREM built by Atmosphere on Paper Vale and
+    // every other track) directly to CarPaint/Rim lets Three.js use mat.envMapIntensity instead of
+    // scene.environmentIntensity, keeping outdoor sky sheen crisp without studio light-box glare.
+    const envTex = this.scene.environment || this.ensureCarReflectionEnv();
+    const nightScale = this.atmosphere?.isNight ? 0.45 : 1;
+    for (const mat of materials) {
+      if (mat.name !== 'CarPaint' && mat.name !== 'Rim') continue;
+      const base = mat.userData?.paintDefaults?.envMapIntensity ?? 1.05;
+      if (envTex) mat.envMap = envTex;
+      mat.envMapIntensity = base * nightScale;
+      mat.needsUpdate = true;
+    }
   }
 
   /** Free every kept car except the one on screen (teardownMap disposes that one with the scene). */
@@ -2618,6 +2681,8 @@ export class Game {
     this.water?.dispose();
     this.terrain?.dispose();
     this.atmosphere?.dispose();
+    this.carReflectionTarget?.dispose?.();
+    this.carReflectionTarget = null;
     this.hud?.destroy();
     this.renderer?.dispose();
     this.canvas?.remove();

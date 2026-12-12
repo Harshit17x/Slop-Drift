@@ -13,7 +13,7 @@ const HEAD = Object.freeze({
   led: 0xf1f5ff,
 });
 // Per car: the lamp technology its era and class would carry.
-const LAMP_TECH = Object.freeze({ hatch: 'halogen', tokyo: 'halogen', gt: 'led', thar: 'led', raijin: 'led' });
+const LAMP_TECH = Object.freeze({ hatch: 'halogen', tokyo: 'halogen', gt: 'led', thar: 'led', raijin: 'led', strada: 'led' });
 
 const LOW = Object.freeze({ intensity: 9000, distance: 110, angle: 34, penumbra: 0.62, drop: 0.75, reach: 34, spread: 0.7, lens: 2.6 });
 const HIGH = Object.freeze({ intensity: 26000, distance: 240, angle: 20, penumbra: 0.4, drop: 0.15, reach: 70, spread: 0.25, lens: 3.6 });
@@ -180,8 +180,9 @@ export class CarLights {
     }
     // Centre high-mounted stop lamp, on the body high on the tail, where a ray from behind meets it.
     const highY = mid.y + (body.max.y - mid.y) * 0.6;
-    // The Hill 4x4's tail is a spare wheel over a glass hatch: a ray there lands the lamp on the tyre/glass.
-    const highZ = carId === 'thar' ? null : rearSurface(model, 0, highY, raycaster);
+    // The Hill 4x4's tail is a spare wheel over a glass hatch and the Strada V8's rear engine glass
+    // slopes across highY: a ray there lands the stop bar in the middle of the tyre/window glass.
+    const highZ = carId === 'thar' || carId === 'strada' ? null : rearSurface(model, 0, highY, raycaster);
     this.highStop = this.own(new THREE.MeshStandardMaterial({ color: 0x3a0606, emissive: 0xff1410, emissiveIntensity: 0, roughness: 0.2 }));
     if (highZ !== null) {
       const bar = new THREE.Mesh(this.own(new THREE.PlaneGeometry(Math.min(0.5, size.x * 0.28), 0.035)), this.highStop);
