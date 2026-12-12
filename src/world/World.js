@@ -100,6 +100,10 @@ export class World {
       const { buildPaper } = await import('./Paper.js');
       return buildPaper(this, stage);
     }
+    if (config.map === 'pixel') {
+      const { buildPixel } = await import('./Pixel.js');
+      return buildPixel(this, stage);
+    }
     if (this.mapData) return this.buildFromMap(stage);
 
     await stage(0.02, 'Surveying the mountain');

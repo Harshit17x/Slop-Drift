@@ -64,12 +64,13 @@ const MODE_IDS = Object.freeze(MODES.map((mode) => mode.id));
 // Maps whose time of day the daily challenge can set (Tokyo is always night, Fujimi and APEX always day,
 // Hollow Creek is built around its night). PaperRazzi has three looks and no dawn of its own (dawn shows its dusk),
 // so its dailies only ask for dusk or night (DAILY_TOD_POOLS).
-const DAILY_TOD_MAPS = new Set(['mussoorie', 'alpine', 'jungle', 'paper']);
-const DAILY_TOD_POOLS = Object.freeze({ paper: Object.freeze(['day', 'day', 'sunset', 'night']) });
+const DAILY_TOD_MAPS = new Set(['mussoorie', 'alpine', 'jungle', 'paper', 'pixel']);
+const LOOK_POOL = Object.freeze(['day', 'day', 'sunset', 'night']);
+const DAILY_TOD_POOLS = Object.freeze({ paper: LOOK_POOL, pixel: LOOK_POOL });
 const DAILY_TOD_WORDS = Object.freeze({ dawn: 'at dawn', sunset: 'at sunset', night: 'at night' });
 // Maps whose roads carry clipping zones (Scenery/ClipZones and Fujimi's authored ones; PaperRazzi gets Game's
 // universal ClipZones on its lap, so a clips contract can be done there too).
-const CLIP_MAPS = new Set(['mussoorie', 'alpine', 'fujimi', 'tokyo', 'hollow', 'jungle', 'apex', 'paper']);
+const CLIP_MAPS = new Set(['mussoorie', 'alpine', 'fujimi', 'tokyo', 'hollow', 'jungle', 'apex', 'paper', 'pixel']);
 
 /** Awards screen groups, from what the achievement is about. */
 export function achievementGroup(def) {
@@ -1060,7 +1061,7 @@ export class Career {
       timeOfDay = pool[Math.floor(createRandom(`daily-mod:${date}`)() * pool.length)];
       if (timeOfDay === 'day') timeOfDay = null;
     }
-    const words = this.mapId === 'paper' && timeOfDay === 'sunset' ? 'at dusk' : DAILY_TOD_WORDS[timeOfDay];
+    const words = DAILY_TOD_POOLS[this.mapId] && timeOfDay === 'sunset' ? 'at dusk' : DAILY_TOD_WORDS[timeOfDay];
     const modifier = timeOfDay && !template.timeOfDay ? ` ${words}` : '';
     const state = this.profile.daily;
     const done = state.lastDoneDate === date;

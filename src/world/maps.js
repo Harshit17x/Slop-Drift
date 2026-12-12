@@ -108,7 +108,7 @@ export const MAPS = Object.freeze({
       altitude: Object.freeze({ scale: 1, offset: 860 }) }),
   }),
   paper: Object.freeze({
-    id: 'paper', label: 'PaperRazzi',
+    id: 'paper', label: 'PaperRazzi', looks: true,
     tagline: 'A pop-up storybook countryside folded from printed card',
     highlights: Object.freeze(['Village green', 'Windmill hairpin', 'Sheep pasture']),
     routes: Object.freeze(['loop']),
@@ -122,6 +122,23 @@ export const MAPS = Object.freeze({
       road: Object.freeze({ ...WORLD.road, halfWidth: 5, hairpinExtraWidth: 2, shoulder: 1.2, verge: 1.6,
         vergeDrop: 0.12, bedMargin: 5, maxBank: 0.08, bankGain: 3, maxGrade: 0.09 }),
       altitude: Object.freeze({ scale: 1, offset: 180 }) }),
+  }),
+  pixel: Object.freeze({
+    // `looks`: the in-race Day / Dusk / Night switch (L key, HUD sun button), shared with PaperRazzi.
+    id: 'pixel', label: 'Bloodmoon Crimson', looks: true, defaultTimeOfDay: 'sunset',
+    tagline: 'A pixel-art realm of castles, waterfalls and glowing mushrooms',
+    highlights: Object.freeze(['Castle hairpin', 'Waterfall bend', 'Mushroom glade']),
+    routes: Object.freeze(['loop']),
+    preview: HAS_URL ? new URL('../assets/maps/previews/pixel.png', import.meta.url).href : null,
+    previewAlt: 'A race car faces a torchlit arch on a cobblestone road through a pixel-art village at dusk',
+    assets: null,
+    // Authored in code (src/world/Pixel.js); the scenery is src/render/PixelScene.js, the look src/render/pixel/.
+    config: Object.freeze({ ...WORLD, map: 'pixel', seed: 40961,
+      grid: Object.freeze({ size: 513, cell: 3 }),
+      mountain: Object.freeze({ ...WORLD.mountain, valleyFloor: 0, waterLevel: -40, snowLine: 10000, treeLine: 10000, lake: null }),
+      road: Object.freeze({ ...WORLD.road, halfWidth: 5, hairpinExtraWidth: 2, shoulder: 1.2, verge: 1.6,
+        vergeDrop: 0.12, bedMargin: 5, maxBank: 0.08, bankGain: 3, maxGrade: 0.09 }),
+      altitude: Object.freeze({ scale: 1, offset: 240 }) }),
   }),
   hollow: Object.freeze({
     roadTraffic: true,

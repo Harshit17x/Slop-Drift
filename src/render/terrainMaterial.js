@@ -64,6 +64,13 @@ uniform sampler2D uCutRock;
 #ifdef HOLLOW_YARDS
 uniform sampler2D uYardGravel;
 #endif
+#ifdef PIXEL_GROUND
+float pixelHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+#endif
 #ifdef PAPER_GROUND
 uniform sampler2D uPaperFibre; // r: fine tooth, g: soft cloud, b: strands, a: mid mottle (createPaperFibreTexture)
 float paperHash(vec2 p) {
@@ -516,6 +523,40 @@ const FRAGMENT_COLOR = /* glsl */ `
     terrainOcclusion = mix(1.0, terrainOcclusion, 0.6);
   }
   #endif
+  #ifdef PIXEL_GROUND
+  {
+    // Bloodmoon Crimson (pixelcore: vary by patches, never per pixel; every mark at least two art pixels): grass in three tones laid
+    // in patches tens of metres across, dark moss and leaf litter where the broad noise says wood, paler meadows with
+    // flowers, worn earth near the road and stone on the steep. No fine relief or texture: under PixelPass's palette
+    // snap it would turn into speckle. Colours are unlit mid-tones on the foliage, dirt and stone ramps, linear.
+    vec4 patches = texture2D(uNoise, wp.xz / 160.0);
+    vec4 nLocal = texture2D(uNoise, wp.xz / 67.0 + 0.41);
+    float roadNear = control.a;
+    float tone = patches.r * 0.75 + nBroad.g * 0.25;
+    vec3 grass = tone < 0.4 ? vec3(0.027, 0.102, 0.034) : tone < 0.62 ? vec3(0.05, 0.195, 0.042) : vec3(0.112, 0.323, 0.048);
+    float forest = step(0.6, nBroad.b * 0.6 + patches.b * 0.4);
+    grass = mix(grass, nLocal.r < 0.6 ? vec3(0.023, 0.068, 0.03) : vec3(0.112, 0.061, 0.032), forest);
+    // Meadows: one flower colour per patch, as square dots on a jittered 0.9 m grid that thin out before a dot would
+    // shrink under two art pixels (the low-res target's derivatives give metres per art pixel).
+    vec2 cell = floor(wp.xz / 0.9);
+    vec2 spot = abs(wp.xz / 0.9 - cell - 0.25 - 0.5 * vec2(pixelHash(cell), pixelHash(cell + 17.3)));
+    float dotPx = 0.36 / max(length(fwidth(wp.xz)), 1e-4);
+    float flowering = step(max(spot.x, spot.y), 0.2) * step(pixelHash(cell + 5.1), 0.7 * smoothstep(2.0, 4.0, dotPx));
+    vec3 flower = nLocal.a < 0.45 ? vec3(0.871, 0.578, 0.051) : nLocal.a < 0.58 ? vec3(0.745, 0.162, 0.527) : vec3(0.839, 0.807, 0.871);
+    float meadow = step(0.7, nLocal.b) * (1.0 - forest) * step(roadNear, 0.3);
+    grass = mix(grass, mix(vec3(0.181, 0.392, 0.061), flower, flowering), meadow);
+    // Along the road: one grass tone that meets the verge's grass without a seam, worn into earth in patches.
+    grass = mix(grass, vec3(0.05, 0.195, 0.042), step(0.55, roadNear));
+    float wear = step(0.72 - 0.2 * roadNear, patches.g * 0.5 + nLocal.g * 0.5) * step(0.25, roadNear) * (1.0 - step(0.12, slopeRaw));
+    albedo = mix(grass, vec3(0.254, 0.144, 0.065), wear);
+    albedo = mix(albedo, vec3(0.156, 0.156, 0.216), step(0.5, steep));
+    terrainWorldNormal = nW;
+    terrainRoughness = 1.0;
+    // Flat light like the toon pieces: no smooth gully ramp, and the hill's own shade lit or not.
+    terrainOcclusion = 1.0;
+    terrainSunShade = mix(0.2, 1.0, step(0.6, terrainSunShade));
+  }
+  #endif
   diffuseColor.rgb = albedo * mix(0.72, 1.0, min(1.0, terrainOcclusion));
 }
 `;
@@ -536,6 +577,11 @@ reflectedLight.indirectDiffuse *= vec3(1.06, 0.97, 0.86);
 #else
 reflectedLight.directDiffuse *= terrainSunShade;
 reflectedLight.directSpecular *= terrainSunShade;
+#endif
+#ifdef PIXEL_GROUND
+// No sheen: it follows the view, so its bands would slide over the ground as the camera moves.
+reflectedLight.directSpecular = vec3(0.0);
+reflectedLight.indirectSpecular = vec3(0.0);
 #endif
 `;
 
@@ -589,6 +635,7 @@ export function createTerrainMaterial(shared, { heightMap, lodStep, skirtDepth }
   if(shared.uCutRock)material.defines={APEX_CUTS:1};
   if(shared.uYardGravel)material.defines={HOLLOW_YARDS:1,...(shared.uCavePortalA?{HOLLOW_PORTALS:1}:{})};
   if (shared.uPaperFibre) material.defines = { PAPER_GROUND: 1 };
+  if (shared.uPixelGround) material.defines = { PIXEL_GROUND: 1 };
   const own = {
     uHeightMap: { value: heightMap },
     uLodStep: { value: lodStep },
@@ -607,6 +654,10 @@ export function createTerrainMaterial(shared, { heightMap, lodStep, skirtDepth }
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${FRAGMENT_LIGHTS_END}`);
     if (shared.uPaperFibre) shader.fragmentShader = paperLeakLights(shader.fragmentShader);
+    // Bloodmoon Crimson: the sun in thirds, as the toon pieces step it (same mean brightness, so the ground keeps its tones).
+    if (shared.uPixelGround) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',
+      THREE.ShaderChunk.lights_physical_pars_fragment.replace('vec3 irradiance = dotNL * directLight.color;',
+        'vec3 irradiance = floor( dotNL * 3.0 + 0.5 ) / 3.0 * directLight.color;'));
   };
   material.customProgramCacheKey = () => 'slop-terrain-v8';
   material.userData.terrainUniforms = own;

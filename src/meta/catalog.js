@@ -76,6 +76,12 @@ export const TRACK_MEDAL_TARGETS = Object.freeze({
     circuit: { kind: 'time', bronze: 232, silver: 198, gold: 172, author: 164 },
     drift: MEDAL_TARGETS.drift,
   }),
+  // Bloodmoon Crimson: calibrated against tests/pixel.test.mjs's scripted driver (clean sprint ~100 s, at the limit ~98 s).
+  ...keyedByTrack('pixel', {
+    sprint: { kind: 'time', bronze: 139, silver: 117, gold: 101, author: 92 },
+    circuit: { kind: 'time', bronze: 269, silver: 228, gold: 197, author: 180 },
+    drift: MEDAL_TARGETS.drift,
+  }),
   ...keyedByTrack('hollow', {
     sprint: { kind: 'time', bronze: 254, silver: 218, gold: 193, author: 176 },
     circuit: { kind: 'time', bronze: 508, silver: 436, gold: 386, author: 352 },
@@ -177,6 +183,7 @@ export const MAP_UNLOCKS = Object.freeze({
   tokyo: Object.freeze({ level: 7, cost: 3500 }),
   sakura: Object.freeze({ level: 1, cost: 0 }),
   paper: Object.freeze({ level: 1, cost: 0 }),
+  pixel: Object.freeze({ level: 1, cost: 0 }),
   jungle: Object.freeze({ level: 10, cost: 6000 }),
   hollow: Object.freeze({ level: 12, cost: 9000 }),
   apex: Object.freeze({ level: 15, cost: 13500 }),
@@ -380,6 +387,9 @@ export const RIVALS = Object.freeze([
   { id: 'pap-wren', mapId: 'paper', modeId: 'sprint', tier: 'rookie', name: 'Wren "Paper Plane" Holloway', paint: 'summit', bio: 'Delivers the parish newsletter by car, flat out, folded in thirds.' },
   { id: 'pap-tobias', mapId: 'paper', modeId: 'circuit', tier: 'challenger', name: 'Tobias "Crease" Marlow', paint: 'bayside', bio: 'Takes the orchard esses so neatly you could fold along his tyre marks.' },
   { id: 'pap-millicent', mapId: 'paper', modeId: 'sprint', tier: 'boss', name: 'Millicent Thatch, "The Miller"', paint: 'gold-rush', bio: 'Has lived under the windmill for sixty years. The hairpin was her idea.' },
+  { id: 'pix-pip', mapId: 'pixel', modeId: 'sprint', tier: 'rookie', name: 'Pip "Two Frames" Lumen', paint: 'racing-green', bio: 'Village courier. Swears the road is only sixteen pixels wide and drives it like it.' },
+  { id: 'pix-rowan', mapId: 'pixel', modeId: 'circuit', tier: 'challenger', name: 'Rowan "Spellbound" Vale', paint: 'violet', bio: 'Takes the whispering esses on one breath and the waterfall bend on the next.' },
+  { id: 'pix-morwen', mapId: 'pixel', modeId: 'sprint', tier: 'boss', name: 'Queen Morwen, "The Last Boss"', paint: 'obsidian', bio: 'Owns the castle, the hill and the hairpin. Has never been seen in daylight.' },
   { id: 'hol-pete', mapId: 'hollow', modeId: 'quarter', tier: 'rookie', name: 'Pete Calloway', paint: 'saltline', bio: 'Last man still pumping gas in Hollow Creek. Drives like he has nowhere to be.' },
   { id: 'hol-june', mapId: 'hollow', modeId: 'sprint', tier: 'challenger', name: 'June "Lantern" Ash', paint: 'sunset-fade', bio: 'Drives the fog with one headlight and perfect memory.' },
   { id: 'hol-drifter', mapId: 'hollow', modeId: 'vanishing', tier: 'boss', name: 'The Drifter', paint: 'stealth-gunmetal', bio: 'Nobody has seen the driver. Everyone has seen the tail lights disappear.' },

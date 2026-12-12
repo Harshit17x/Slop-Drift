@@ -88,7 +88,7 @@ function awardBadge(groupId, done) {
  * and Paper Vale runs every stage in the look the player picked (`own`, the Time of day setting; dawn shows as dusk).
  */
 function stageTimeOfDay(mapId, modeId, own = 'day') {
-  if (mapId === 'paper') return own === 'night' ? 'night' : own === 'sunset' || own === 'dawn' ? 'sunset' : 'day';
+  if (MAPS[mapId]?.looks) return own === 'night' ? 'night' : own === 'sunset' || own === 'dawn' ? 'sunset' : 'day';
   const fixed = { tokyo: 'night', fujimi: 'day', apex: 'day', sakura: 'sunset' }[mapId];
   return fixed || (mapId === 'hollow' ? null : trackTimeOfDay(modeId));
 }
@@ -1656,7 +1656,7 @@ export class Hud {
         }
       }
       // PaperRazzi: L cycles Day → Dusk → Night while driving or paused (Input leaves L unbound).
-      if (this.mapId === 'paper' && (this.screen === 'race' || this.screen === 'pause') && !this.sub && !this.settingsOpen && !this.dialogOpen && !inField && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && event.code === 'KeyL') {
+      if (MAPS[this.mapId]?.looks && (this.screen === 'race' || this.screen === 'pause') && !this.sub && !this.settingsOpen && !this.dialogOpen && !inField && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && event.code === 'KeyL') {
         event.preventDefault();
         this.onCycleTimeOfDay();
         return;
@@ -2174,7 +2174,7 @@ export class Hud {
     this.timeoutOpen = false;
     const title = this.q('.sdh-pause-title');
     if (title) title.textContent = 'Paused';
-    const calm = this.mapId === 'tokyo' ? 'The city stays lit. Your line is waiting.' : this.mapId === 'paper' ? 'Take a breath. The pages will wait.' : 'Take a breath. The mountain will wait.';
+    const calm = this.mapId === 'tokyo' ? 'The city stays lit. Your line is waiting.' : this.mapId === 'paper' ? 'Take a breath. The pages will wait.' : this.mapId === 'pixel' ? 'Take a breath. Your save point will wait.' : 'Take a breath. The mountain will wait.';
     this.q('.sdh-pause-copy').textContent = copyText || calm;
     this.q('.sdh-pause-mode').textContent = this.v.modeLabel.raw || '';
     this.applyScreen();
@@ -2769,7 +2769,7 @@ export class Hud {
     this.syncLightingPills();
     // PaperRazzi's stage card shows the player's own look: redraw it when that changes (mid-race, on the way back to
     // the menu instead, so the in-race Day/Dusk/Night switch does no menu work).
-    if (previousTimeOfDay !== undefined && previousTimeOfDay !== s.timeOfDay && (this.previewMapId || this.mapId) === 'paper') {
+    if (previousTimeOfDay !== undefined && previousTimeOfDay !== s.timeOfDay && MAPS[this.previewMapId || this.mapId]?.looks) {
       if (this.screen === 'menu') this.renderMapStage();
       else this.mapStageStale = true;
     }
@@ -3745,6 +3745,8 @@ export class Hud {
       shot.alt = map.previewAlt || `${map.label} from above`;
     }
     const bg = this.q('.sdh-forza-bgimg');
+    // Bloodmoon Crimson's still is pixel art: scaled smoothly to fill the screen it turns to blur.
+    for (const img of [shot, bg]) if (img) img.style.imageRendering = map.id === 'pixel' ? 'pixelated' : '';
     if (bg && (map.preview || '') !== (bg.getAttribute('src') || '')) {
       if (map.preview) bg.src = map.preview;
       else bg.removeAttribute('src');
@@ -3888,7 +3890,7 @@ export class Hud {
         const best = pickKind === 'time' && Number.isFinite(rec?.time) ? formatTime(rec.time)
           : pickKind === 'score' && Number.isFinite(rec?.score) ? `${formatInt(rec.score)} pts` : '—';
         rows.push(`<div class="sdh-sr-type"><dt>${ICON.flag}</dt><dd><span class="sdh-fe-cat ${cat.cls}">${esc(cat.tag)}</span>${esc(pickKind === 'score' ? 'DRIFT EVENT' : 'RACE EVENT')}</dd></div>`);
-        const tod = stageTimeOfDay(map.id, pick.id, this.settings?.timeOfDay);
+        const tod = stageTimeOfDay(map.id, pick.id, (!here && map.defaultTimeOfDay) || this.settings?.timeOfDay);
         if (tod) rows.push(`<div class="sdh-sr-tod"><dt>TIME OF DAY</dt><dd>${todIcon(tod)}${TOD_LABEL[tod]}</dd></div>`);
         if (km) rows.push(`<div><dt>LENGTH</dt><dd class="sdh-num">${km.toFixed(1)} km${pick.laps > 1 ? ` <small>× ${pick.laps} LAPS</small>` : ''}</dd></div>`);
         if (targets?.gold != null) rows.push(`<div><dt>TARGET</dt><dd class="sdh-num">${esc(formatTarget(targets.kind, targets.gold))}</dd></div>`);
@@ -4277,7 +4279,7 @@ export class Hud {
 
   syncLightingPills() {
     // Paper Vale has three looks: its dawn is the dusk look, so the DAWN pill steps aside and DUSK lights up.
-    const paper = this.mapId === 'paper';
+    const paper = Boolean(MAPS[this.mapId]?.looks); // PaperRazzi and Bloodmoon Crimson: three looks, L switches them
     const own = this.settings?.timeOfDay || 'day';
     const tod = this.mapId === 'apex' ? 'day' : paper && own === 'dawn' ? 'sunset' : own;
     for (const btn of this.el.querySelectorAll('[data-act="garage-time"]')) {
@@ -4291,7 +4293,7 @@ export class Hud {
   }
 
   /** PaperRazzi's in-race and pause-menu look switch: shown on that map only, showing the look it is in now. */
-  syncTimeOfDayButtons(paper = this.mapId === 'paper', tod = 'day') {
+  syncTimeOfDayButtons(paper = Boolean(MAPS[this.mapId]?.looks), tod = 'day') {
     if (!this.el) return;
     const look = tod === 'night' ? 'night' : tod === 'sunset' ? 'sunset' : 'day';
     const name = { day: 'Day', sunset: 'Dusk', night: 'Night' };

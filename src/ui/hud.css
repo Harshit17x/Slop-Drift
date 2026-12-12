@@ -3835,7 +3835,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh .sdh-forza-region.is-current { background: var(--marigold); color: var(--ink); border-left-color: var(--ink); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
 .sdh .sdh-forza-region.is-locked { opacity: 0.62; }
 .sdh .sdh-forza-region-img { height: 2.9em; border: 0; clip-path: polygon(0.5em 0, 100% 0, calc(100% - 0.5em) 100%, 0 100%); }
-.sdh .sdh-forza-region-top b { font: italic 800 1.2em/1 var(--font-display); text-transform: uppercase; }
+.sdh .sdh-forza-region-top b { font: italic 800 1.2em/1 var(--font-display); text-transform: uppercase; white-space: normal; }
 .sdh .sdh-forza-region-body small { display: none; }
 .sdh .sdh-forza-region-badge { border: 0; background: transparent; color: inherit; opacity: 0.85; font-style: italic; }
 .sdh .sdh-forza-region-badge.is-loaded { background: var(--ink); color: var(--marigold); opacity: 1; padding: 0.12em 0.45em 0.04em; }
@@ -4253,7 +4253,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh .sdh-forza-grid { grid-template-columns: minmax(19em, 1fr) minmax(0, 1.05fr); gap: 1.4em; }
 .sdh .sdh-forza-info { display: flex; flex-direction: column; gap: 0.6em; min-height: 0; overflow: hidden; }
 .sdh-forza-title { display: flex; flex-direction: column; gap: 0.3em; flex: none; }
-.sdh .sdh-forza-info .sdh-map-stage-name { font-size: clamp(2.2em, 3.8vw, 3.4em); line-height: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sdh .sdh-forza-info .sdh-map-stage-name { font-size: clamp(2.2em, 3.8vw, 3.4em); line-height: 0.9; white-space: normal; }
 .sdh .sdh-forza-info .sdh-map-stage-tag { margin: 0; font: 600 0.85em/1.3 var(--font-ui); letter-spacing: 0.1em; color: var(--marigold); }
 .sdh-track-head { display: flex; align-items: center; justify-content: space-between; gap: 1em; flex: none; margin-top: 0.3em; }
 .sdh-track-keys { display: flex; gap: 0.25em; opacity: 0.6; }

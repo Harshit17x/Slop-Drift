@@ -87,6 +87,12 @@ const particleFragment = /* glsl */ `
     float shade = mix(0.72, 1.06, 0.5 - 0.5 * p.y) * (0.82 + 0.3 * n);
     // Smoke scatters sky light, so it stays paler than the lit ground around it.
     float cover = alpha * puff;
+    #ifdef PIXEL_ART
+      // Bloodmoon Crimson: a solid puff in two flat tones that shrinks as it fades; see-through blends snap to speckle.
+      if (cover < 0.4) discard;
+      gl_FragColor = vec4(vColor.rgb * uLight * (shade > 0.9 ? 1.0 : 0.8), 1.0);
+      return;
+    #endif
     gl_FragColor = vec4(vColor.rgb * uLight * shade * cover, cover);
   }
 `;
@@ -167,7 +173,13 @@ const skidFragment = /* glsl */ `
   #include <fog_pars_fragment>
   void main() {
     if (vAlpha <= 0.003) discard;
-    gl_FragColor = vec4(uColor, vAlpha);
+    #ifdef PIXEL_ART
+      // Bloodmoon Crimson: one flat tone until the mark is mostly gone, not every road-to-black blend on the way.
+      if (vAlpha < 0.15) discard;
+      gl_FragColor = vec4(uColor, 0.6);
+    #else
+      gl_FragColor = vec4(uColor, vAlpha);
+    #endif
     #include <fog_fragment>
   }
 `;
@@ -181,8 +193,9 @@ const drawSize = new THREE.Vector2();
  * fixed-size ring buffers so nothing is allocated while driving.
  */
 export class Effects {
-  constructor(scene) {
+  constructor(scene, { pixel = false } = {}) {
     this.scene = scene;
+    const defines = pixel ? { PIXEL_ART: '' } : {}; // Bloodmoon Crimson's flat-tone smoke and skid marks
     this.group = new THREE.Group();
     this.group.name = 'Effects';
     scene.add(this.group);
@@ -214,6 +227,7 @@ export class Effects {
     particleGeometry.setAttribute('aSeed', new THREE.BufferAttribute(this.seeds, 1));
     this.particleMaterial = new THREE.ShaderMaterial({
       uniforms: { uScale: { value: 600 }, uLight: { value: 1 } },
+      defines,
       vertexShader: particleVertex,
       fragmentShader: particleFragment,
       transparent: true,
@@ -269,7 +283,10 @@ export class Effects {
     this.sparks.frustumCulled = false;
     this.sparks.renderOrder = 4;
     this.sparks.onBeforeRender = (renderer) => {
-      renderer.getDrawingBufferSize(drawSize);
+      // The size actually drawn into (Bloodmoon Crimson's small art target), or streaks come out under a pixel wide.
+      const target = renderer.getRenderTarget();
+      if (target) drawSize.set(target.width, target.height);
+      else renderer.getDrawingBufferSize(drawSize);
       this.sparkMaterial.uniforms.uResolution.value.copy(drawSize);
       this.sparkMaterial.uniforms.uWidth.value = Math.max(1.2, drawSize.y / 520);
     };
@@ -297,6 +314,7 @@ export class Effects {
         THREE.UniformsLib.fog,
         { uTime: { value: 0 }, uLife: { value: SKID_LIFE }, uColor: { value: new THREE.Color(0x0c0d0f) } },
       ]),
+      defines,
       vertexShader: skidVertex,
       fragmentShader: skidFragment,
       transparent: true,

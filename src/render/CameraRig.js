@@ -5,7 +5,7 @@ import { clamp, damp, dampFactor, smoothstep, wrapAngle } from '../core/math.js'
 
 export const CAMERA_MODES = Object.freeze(['chase', 'far', 'hood', 'cockpit']);
 /** Maps that also offer the Diorama Cam: a high long-lens view that makes the world read as a model on a table. */
-const DIORAMA_MAPS = Object.freeze(['paper']);
+const DIORAMA_MAPS = Object.freeze(['paper', 'pixel']);
 
 /** The camera modes the C key cycles through on this world. */
 export function cameraModesFor(world) {

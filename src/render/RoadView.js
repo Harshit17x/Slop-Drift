@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep } from '../core/math.js';
+import { cobbles } from './pixel/Paints.js';
 import { JungleRoad } from './JungleRoad.js';
 import { MeshBuffer } from './road/MeshBuffer.js';
 import { createPaperFibreTexture, paperLeakLights } from './terrainMaterial.js';
@@ -217,6 +218,7 @@ export class RoadView {
     this.isAlpine = !world.config?.map || world.config.map === 'alpine';
     this.isMussoorie = mapId === 'mussoorie';
     this.paper = mapId === 'paper';
+    this.pixelRoad = mapId === 'pixel';
     const roadTexUrl = mapId === 'hollow' ? new URL('../assets/maps/hollow-road.webp', import.meta.url).href : this.isMussoorie || mapId === 'fujimi' || mapId === 'sakura' ? MUSSOORIE_ROAD_URL : (this.isAlpine ? ALPINE_ROAD_URL : null);
     const shoulderTexUrl = this.isMussoorie ? MUSSOORIE_SHOULDER_URL : (this.isAlpine || mapId === 'fujimi' || mapId === 'sakura' ? ALPINE_SHOULDER_URL : null);
     this.hasPhotoRoad = Boolean(roadTexUrl);
@@ -231,6 +233,11 @@ export class RoadView {
       grain: () => (shoulderTexUrl ? loadTileTexture(shoulderTexUrl, texAniso) : createGrainTexture(texAniso)),
       chevron: () => createChevronTexture(texAniso),
       checker: () => createCheckerTexture(),
+      setts: () => {
+        const tile = cobbles();
+        tile.anisotropy = Math.min(4, texAniso);
+        return tile;
+      },
     };
     const made = {};
     this.madeTextures = made;
@@ -268,6 +275,9 @@ export class RoadView {
       this.buildSurfaces();
       this.buildPaperMarkings();
       this.finishPaper();
+    } else if (mapId === 'pixel') {
+      // Bloodmoon Crimson: an earth road with no rails, reflectors or chevrons; the scenery dresses the roadside (PixelScene).
+      this.buildSurfaces();
     } else if (mapId === 'sakura') {
       // Mountain touge: asphalt, a gravel cut, white edge lines and timber guardrails.
       this.buildSurfaces();
@@ -389,7 +399,9 @@ export class RoadView {
           let y = this.planeY(road, i, lateral);
           if (this.coverClass(x, z, road.id, true,y) === 0) y -= OVERLAP_SINK;
           const tone = laneTone[k] - (k === 1 || k === 3 ? wear : 0);
-          asphalt.vertex(x, y, z, x / ASPHALT_TILE, z / ASPHALT_TILE, tone, tone, tone, -gradX * inverse, inverse, -gradZ * inverse);
+          // Bloodmoon Crimson's cobbles need metres from the centreline (g) and the half width (b) instead of a tone.
+          asphalt.vertex(x, y, z, x / ASPHALT_TILE, z / ASPHALT_TILE, tone, this.pixelRoad ? lateral : tone, this.pixelRoad ? halfWidth : tone,
+            -gradX * inverse, inverse, -gradZ * inverse);
         }
       }
       for (let i = 0; i < road.segments; i += 1) {
@@ -404,6 +416,76 @@ export class RoadView {
     if (this.paper) {
       this.asphaltMesh = this.addMesh(this.track(asphalt.build()), this.paperCardMaterial(false), 'RoadAsphalt');
       this.softMesh = this.addMesh(this.track(soft.build()), this.paperCardMaterial(true), 'RoadShouldersAndVerges');
+      return;
+    }
+    if (this.pixelRoad) {
+      // Bloodmoon Crimson: the mipmapped stone tile supplies the small details. Larger patches of exposed
+      // earth, wheel paths and the kerb remain in world space so the pattern stays put on bends.
+      const setts = this.textures.setts;
+      const PARS = /* glsl */ `
+        uniform sampler2D uSetts;
+        varying vec2 vPaveXz;
+        float paveHash( vec2 p ) {
+          vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
+          p3 += dot( p3, p3.yzx + 33.33 );
+          return fract( ( p3.x + p3.y ) * p3.z );
+        }
+        float paveNoise( vec2 p ) {
+          vec2 i = floor( p );
+          vec2 f = fract( p );
+          f = f * f * ( 3.0 - 2.0 * f );
+          return mix( mix( paveHash( i ), paveHash( i + vec2( 1.0, 0.0 ) ), f.x ),
+            mix( paveHash( i + vec2( 0.0, 1.0 ) ), paveHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+        }
+        const vec3 PAVE_EARTH = vec3( 0.254, 0.144, 0.065 ); // #8a6a48 packed earth
+        const vec3 PAVE_JOINT = vec3( 0.102, 0.051, 0.030 ); // #5a4030
+      `;
+      const COBBLES = /* glsl */ `{
+        vec2 xz = vPaveXz;
+        float artPx = max( length( fwidth( xz ) ), 1e-4 ); // metres per art pixel
+        float lat = vColor.g;
+        float fromEdge = vColor.b - abs( lat );
+        vec3 paving = texture2D( uSetts, xz / 6.4 ).rgb;
+        float detail = smoothstep( 1.0, 4.0, 0.4 / artPx );
+        float worn = step( 0.84, paveNoise( xz / 9.0 + 3.1 ) );
+        // Wheel paths, two per lane: the setts there are worn darker and smoother (earth only where whole setts are gone).
+        float lane = abs( abs( lat ) - vColor.b * 0.5 );
+        float rut = step( abs( lane - 0.8 ), 0.3 ) * step( 0.45, paveNoise( xz / 6.0 ) );
+        paving = mix( mix( paving, paving * 0.78, rut ), PAVE_EARTH, worn );
+        // A pale kerb along each edge, its blocks in two tones, a dark joint on the road side.
+        float kerb = step( fromEdge, 0.5 );
+        vec3 kerbStone = mix( vec3( 0.658, 0.631, 0.631 ), vec3( 0.392, 0.371, 0.413 ), step( 0.5, paveHash( floor( xz / 1.1 ) ) ) * detail );
+        paving = mix( paving, PAVE_JOINT, step( fromEdge, 0.5 + max( 0.08, 1.6 * artPx ) ) * ( 1.0 - kerb ) );
+        diffuseColor.rgb *= mix( paving, kerbStone, kerb );
+      }`;
+      // Soft strip vColor.r: 0.38 across the shoulder, falling to 0.17 at the verge's outer edge (GRAVEL to VERGE).
+      const TUFTS = /* glsl */ `{
+        vec2 xz = vPaveXz;
+        float artPx = max( length( fwidth( xz ) ), 1e-4 );
+        float verge = clamp( ( 0.38 - vColor.r ) / 0.21, 0.0, 1.0 );
+        // Grass tufts in 0.45 m blocks bite into the earth to a random depth, each with a darker foot (at least an art
+        // pixel: the verge is 1.6 m deep); a straight edge far off.
+        float tuft = mix( 0.5, paveHash( floor( xz / 0.45 ) ), smoothstep( 3.0, 6.0, 0.45 / artPx ) );
+        float edge = 0.2 + 0.5 * tuft;
+        vec3 grass = mix( vec3( 0.027, 0.102, 0.034 ), vec3( 0.05, 0.195, 0.042 ), step( edge + max( 0.08, artPx ), verge ) );
+        diffuseColor.rgb *= mix( PAVE_EARTH, grass, step( edge, verge ) );
+      }`;
+      const pave = (soft) => {
+        const material = this.track(new THREE.MeshLambertMaterial({ vertexColors: true }));
+        material.onBeforeCompile = (shader) => {
+          if (!soft) shader.uniforms.uSetts = { value: setts };
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec2 vPaveXz;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaveXz = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\n${PARS}`)
+            .replace('#include <color_fragment>', soft ? TUFTS : COBBLES);
+        };
+        material.customProgramCacheKey = () => (soft ? 'pixel-verge-v1' : 'pixel-cobbles-v3');
+        return material;
+      };
+      this.asphaltMesh = this.addMesh(this.track(asphalt.build()), pave(false), 'RoadAsphalt');
+      this.softMesh = this.addMesh(this.track(soft.build()), pave(true), 'RoadShouldersAndVerges');
       return;
     }
 

@@ -329,6 +329,15 @@ export class Game {
   /** Survey data and terrain/roads for `mapId` (falls back to Alpine if the map data will not load). */
   async loadWorld(mapId, progress) {
     this.map = getMap(mapId);
+    // Bloodmoon Crimson starts each visit at dusk. Keep its in-game look separate from the other maps' saved hour.
+    if (this.map.defaultTimeOfDay) {
+      this.sharedTimeOfDay = this.settings.timeOfDay;
+      this.settings = { ...this.settings, map: mapId, timeOfDay: this.map.defaultTimeOfDay };
+    } else if (this.sharedTimeOfDay) {
+      // Party travel can call switchMap directly without the map picker's applySettings step.
+      this.settings = { ...this.settings, map: mapId, timeOfDay: this.sharedTimeOfDay };
+      this.sharedTimeOfDay = null;
+    }
     let mapData = null;
     if (this.map.assets) {
       progress(0.01, 'Reading the survey');
@@ -378,6 +387,11 @@ export class Game {
         else if (this.map.id === 'hollow') ({ HollowCreekTown: Forest } = await import('../render/HollowCreekTown.js'));
         else if (this.map.id === 'sakura') ({ SakuraScene: Forest } = await import('../render/SakuraScene.js'));
         else if (this.map.id === 'paper') ({ PaperScene: Forest } = await import('../render/PaperScene.js'));
+        else if (this.map.id === 'pixel') {
+          ({ PixelScene: Forest } = await import('../render/PixelScene.js'));
+          const { PixelPass } = await import('../render/pixel/PixelPass.js');
+          this.pixelPass = new PixelPass(this.renderer);
+        }
         else if (this.world.bridge) ({ JungleCanopy: Forest } = await import('../render/JungleCanopy.js'));
         else if (this.world.apex) ({ApexPark:Forest}=await import('../render/ApexPark.js'));
         else Forest = Scenery;
@@ -387,7 +401,7 @@ export class Game {
         if (this.scenery.towerReady) await this.scenery.towerReady;
         if (this.map.id === 'hollow') await this.scenery.loadCoupe(this.world);
       }],
-      ['Lighting the sky', () => { this.atmosphere = new Atmosphere({ scene: this.scene, renderer: this.renderer, world: this.world, quality: activeQuality,cityPanorama:this.scenery.panorama, ...(this.map.id === 'paper' ? { timeOfDay: this.settings.timeOfDay } : {}) }); if (this.map.id === 'paper') this.prewarmPaperLooks(); }],
+      ['Lighting the sky', () => { this.atmosphere = new Atmosphere({ scene: this.scene, renderer: this.renderer, world: this.world, quality: activeQuality,cityPanorama:this.scenery.panorama, ...(this.map.looks ? { timeOfDay: this.settings.timeOfDay } : {}) }); if (this.map.id === 'paper') this.prewarmPaperLooks(); }],
       // Only the equipped car's model (they are megabytes each); other cars load on demand when selected or seen online.
       ['Warming the engine', async () => {
         const startCarId = this.career.activeCarId?.() || this.career.profile.cosmetics.car;
@@ -449,7 +463,7 @@ export class Game {
     this.courseClips = [];
     this.courseTraps = [];
     safely(() => this.dropCarVisuals());
-    for (const key of ['apexMeeting', 'adventure', 'traffic', 'damage', 'effects', 'car', 'scenery', 'landmarks', 'roads', 'water', 'terrain', 'atmosphere']) {
+    for (const key of ['apexMeeting', 'adventure', 'traffic', 'damage', 'effects', 'car', 'scenery', 'pixelPass', 'landmarks', 'roads', 'water', 'terrain', 'atmosphere']) {
       const system = this[key];
       if (!system) continue;
       safely(() => (key === 'traffic' ? system.clear() : system.dispose?.()));
@@ -506,11 +520,11 @@ export class Game {
       await nextFrame();
       try {
         this.teardownMap();
-        if (map.id === 'hollow') this.settings = { ...this.settings, timeOfDay: readHollowTodOverride() || 'night' };
         this.records = loadRecords(map.id);
         this.hud.setRecords(this.records);
         const progress = (fraction, label) => this.hud.showLoading(fraction, label);
         await this.loadWorld(map.id, progress);
+        if (map.id === 'hollow') this.settings = { ...this.settings, timeOfDay: readHollowTodOverride() || 'night' };
         this.challenge = this.playableChallenge();
         // A test-drive visit ends when you drive somewhere else.
         if (this.career.trialMap && this.career.trialMap !== map.id) this.career.trialMap = null;
@@ -600,7 +614,7 @@ export class Game {
     this.scene.add(this.car.group);
     this.cameraRig = new CameraRig({ world: this.world });
     this.cameraRig.cockpitEye = this.car.cockpitEye;
-    this.effects = new Effects(this.scene);
+    this.effects = new Effects(this.scene, { pixel: this.map?.id === 'pixel' });
     this.damage = new CarDamage({ scene: this.scene, world: this.world, effects: this.effects });
     this.damage.attach(this.car);
   }
@@ -786,7 +800,11 @@ export class Game {
     const prevTimeOfDay = this.settings?.timeOfDay;
     this.settings = normalizeSettings(settings);
     if (save) {
-      saveSettings(this.settings);
+      if (this.sharedTimeOfDay && this.settings.map !== this.map.id) {
+        if (!['sakura', 'hollow'].includes(this.settings.map)) this.settings.timeOfDay = this.sharedTimeOfDay;
+        this.sharedTimeOfDay = null;
+      }
+      saveSettings(this.sharedTimeOfDay ? { ...this.settings, timeOfDay: this.sharedTimeOfDay } : this.settings);
       if (this.map?.id === 'hollow' && this.settings.timeOfDay !== prevTimeOfDay) {
         writeHollowTodOverride(this.settings.timeOfDay);
       }
@@ -806,7 +824,7 @@ export class Game {
     }
     const isNight = Boolean(this.atmosphere?.isNight);
     const timeOfDay = this.atmosphere?.timeOfDay;
-    if (this.map?.id === 'paper') this.syncPaperTimeOfDay?.();
+    if (this.map?.looks) this.syncPaperTimeOfDay?.();
     this.roads?.setNight?.(isNight);
     this.landmarks?.setNight?.(isNight, timeOfDay === 'sunset' || timeOfDay === 'dawn');
     if (this.atmosphere) {
@@ -897,6 +915,7 @@ export class Game {
     const sent = this.paperTimeSent || (this.paperTimeSent = { name: '', scenery: null, terrain: null, roads: null });
     if (sent.name === name && sent.scenery === this.scenery && sent.terrain === this.terrain && sent.roads === this.roads) return;
     this.scenery?.setTimeOfDay?.(name);
+    this.pixelPass?.setLook(name);
     this.terrain?.setTimeOfDay?.(name);
     this.roads?.setTimeOfDay?.(name);
     sent.name = name;
@@ -940,7 +959,7 @@ export class Game {
   }
 
   cyclePaperTimeOfDay() {
-    if (this.map?.id !== 'paper' || !this.atmosphere) return;
+    if (!this.map?.looks || !this.atmosphere) return;
     const next = PAPER_LOOK_NEXT[this.atmosphere.timeOfDay] || 'day';
     this.ownTimeRestore = null;
     this.applySettings({ ...this.settings, timeOfDay: next });
@@ -961,7 +980,7 @@ export class Game {
     if (this.world.apex || ['tokyo', 'fujimi', 'hollow', 'sakura'].includes(this.map.id)) return;
     // PaperRazzi keeps the player's own look: stage hours never change it, only an explicit run hour (the daily
     // challenge's dusk or night) does, for that run.
-    if (this.map.id === 'paper' && !explicit) name = null;
+    if (this.map.looks && !explicit) name = null;
     const own = this.ownTimeRestore ?? this.settings.timeOfDay;
     const want = name || own;
     this.ownTimeRestore = want === own ? null : own;
@@ -1334,6 +1353,10 @@ export class Game {
     }
     const syncedSettings = loadSettings();
     if (syncedSettings) {
+      if (this.sharedTimeOfDay) {
+        this.sharedTimeOfDay = syncedSettings.timeOfDay;
+        syncedSettings.timeOfDay = this.settings.timeOfDay;
+      }
       this.applySettings({ ...syncedSettings, map: this.map?.id || syncedSettings.map }, { save: false });
       this.hud?.setSettings?.(this.settings);
     }
@@ -2332,12 +2355,20 @@ export class Game {
     this.roads.jungle?.update(camera.position);
     if (this.state !== 'replay') this.updateHud(state);
     // The weekend's depth-of-field photo renders itself; everything else draws normally.
-    if (!this.apexMeeting?.renderPhoto(camera)) this.renderer.render(this.scene, camera);
+    // Bloodmoon Crimson draws the frame as pixel art (render/pixel/PixelPass.js).
+    if (this.pixelPass) {
+      // Cars stay as they are on every map: drawn at full resolution over the pixel world, not into it.
+      const cars = (this.pixelCars ||= []);
+      cars.length = 0;
+      cars.push(this.car?.group, this.meta?.ghostCar?.group, this.remotePlayers?.group);
+      this.pixelPass.render(this.scene, camera, cars, this.atmosphere.fogColor);
+    }
+    else if (!this.apexMeeting?.renderPhoto(camera)) this.renderer.render(this.scene, camera);
     // Bloom and the speed blur each cost a full-frame copy + passes: drop them while dynamic resolution
     // is already cutting pixels.
     const blurAffordable = !this.usesDynamicResolution() || this.renderScale.scale >= 1;
-    if (blurAffordable) this.liveBloom?.apply();
-    if (this.state === 'running' && this.settings.motionBlur && blurAffordable && !photoCamera) {
+    if (blurAffordable && !this.pixelPass) this.liveBloom?.apply(); // Bloodmoon Crimson draws its glow in pixels (PixelPass)
+    if (this.state === 'running' && this.settings.motionBlur && blurAffordable && !photoCamera && !this.pixelPass) { // blur would smear the pixels
       this.speedBlur.render(this.renderer, camera, state, this.cameraRig.mode === 'cockpit', dt);
     } else this.speedBlur.boostEnvelope = 0;
     if (this.frameCaptures?.length) this.flushFrameCaptures();
@@ -2411,12 +2442,13 @@ export class Game {
       this.renderer.shadowMap.enabled = shadows;
     }
     underglowFrame.setMaxCars(quality.underglowCars ?? 6);
-    this.setLiveBloom(quality.bloom === true);
+    this.setLiveBloom(quality.bloom === true && !this.pixelPass); // Bloodmoon Crimson has its own glow targets
     this.terrain?.setQuality?.(quality);
     this.scenery?.setQuality?.(quality);
     this.roads?.setQuality?.(quality);
     this.landmarks?.setQuality?.(quality);
-    this.atmosphere?.setQuality?.(quality);
+    // Keep Bloodmoon Crimson's shadow map at 2048 so the native art buffer has room even on Ultra.
+    this.atmosphere?.setQuality?.(this.map?.id === 'pixel' && quality.shadowMapSize > 2048 ? { ...quality, shadowMapSize: 2048 } : quality);
     this.effects?.setQuality?.(quality);
     this.car?.setQuality?.(quality);
     this.remotePlayers?.setQuality?.(quality);
@@ -2451,6 +2483,8 @@ export class Game {
   }
 
   usesDynamicResolution() {
+    // Fractional steps would stretch the pixel grid. Bloodmoon Crimson uses whole-number steps in PixelPass.resize.
+    if (this.map?.id === 'pixel') return false;
     return this.settings.quality === 'Auto' ||
       (['apex', 'paper'].includes(this.map?.id) && ['Low','Medium'].includes(this.settings.quality));
   }
@@ -2458,6 +2492,11 @@ export class Game {
   /** Preserve the native interface while reducing the 3D buffer under sustained load. */
   applyPixelRatio(quality = getQualityPreset(this.settings.quality, this.autoQuality)) {
     if (!this.renderer) return;
+    if (this.pixelPass) {
+      if (this.settings.quality !== 'Auto') this.pixelPass.constrained = false;
+      this.onResize();
+      return;
+    }
     // Phones on Auto: at most 1.5 render pixels per CSS pixel. Their GPUs are the bottleneck and 2-3x density
     // would cost 4-9x the pixels; a quality the player picked by hand is left alone.
     const cap = this.touchDevice && this.settings.quality === 'Auto' ? Math.min(TOUCH_PIXEL_CAP, quality.pixelRatio) : quality.pixelRatio;
@@ -2483,7 +2522,7 @@ export class Game {
     if (this.settings.quality !== 'Auto' || dt > 0.25 || dt <= 0) return;
     const sample = this.autoSample;
     // Resolution drops first, but only to the sharpness floor; then the preset steps down.
-    if (this.renderScale.scale > (this.renderScaleMin ?? RENDER_SCALE.min)) {
+    if (this.usesDynamicResolution() && this.renderScale.scale > (this.renderScaleMin ?? RENDER_SCALE.min)) {
       sample.time = 0;
       sample.frames = 0;
       return;
@@ -2496,6 +2535,11 @@ export class Game {
     if (avgFps < 22) next = nextAutoQuality(next, avgFps);
     sample.time = 0;
     sample.frames = 0;
+    // Try native resolution even on weaker GPUs. Only reduce the budget after Low itself struggles.
+    if (this.pixelPass && this.autoQuality === 'Low' && avgFps < 30 && !this.pixelPass.constrained) {
+      this.pixelPass.constrained = true;
+      this.onResize();
+    }
     if (next === this.autoQuality) return;
     this.autoQuality = next;
     this.renderScale = createRenderScale();
@@ -2506,6 +2550,13 @@ export class Game {
 
   onResize() {
     if (!this.renderer || !this.root) return;
+    if (this.pixelPass) {
+      const { width, height } = this.root.getBoundingClientRect(); // CSS pixels may be fractional at browser zoom
+      const tier = this.settings.quality === 'Auto' ? this.autoQuality : this.settings.quality;
+      this.pixelPass.resize(width, height, window.devicePixelRatio || 1, tier);
+      this.cameraRig?.resize(this.canvas.width, this.canvas.height);
+      return;
+    }
     // The screen's density changed (window dragged to another display, browser zoom, ChromeOS display size):
     // re-pick the pixel ratio, which resizes again.
     const device = globalThis.devicePixelRatio || 1;
@@ -2548,6 +2599,7 @@ export class Game {
     this.damage?.dispose();
     this.speedBlur?.dispose();
     this.liveBloom?.dispose();
+    this.pixelPass?.dispose();
     this.effects?.dispose();
     this.dropCarVisuals();
     this.car?.dispose();
