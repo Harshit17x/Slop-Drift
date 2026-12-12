@@ -340,7 +340,7 @@ export class ModelCar extends ProceduralCar {
         const caliperNode = template.getObjectByName(`caliper_${nodeName.slice('wheel_'.length)}`);
         if (caliperNode) {
           const caliper = instance(caliperNode);
-          caliper.position.set(0, 0, 0);
+          caliper.position.copy(caliperNode.position).sub(node.position);
           pivot.add(caliper);
         }
         this.add(pivot);

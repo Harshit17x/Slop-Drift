@@ -81,9 +81,8 @@ function haloTexture() {
   return tex;
 }
 
-/** Where a ray from behind (+Z) at (x, y) first meets the body, or null. */
-function rearSurface(model, x, y, raycaster, opaqueOnly = false) {
-  raycaster.set(new THREE.Vector3(x, y, 20), new THREE.Vector3(0, 0, -1));
+/** Collect visible candidate rear-raycast meshes once per light probe. */
+function collectRearMeshes(model, opaqueOnly = false) {
   const meshes = [];
   model.traverse((node) => {
     if (!node.isMesh || !node.visible) return;
@@ -93,6 +92,13 @@ function rearSurface(model, x, y, raycaster, opaqueOnly = false) {
     }
     meshes.push(node);
   });
+  return meshes;
+}
+
+/** Where a ray from behind (+Z) at (x, y) first meets the body (or a pre-collected mesh array), or null. */
+function rearSurface(source, x, y, raycaster, opaqueOnly = false) {
+  raycaster.set(new THREE.Vector3(x, y, 20), new THREE.Vector3(0, 0, -1));
+  const meshes = Array.isArray(source) ? source : collectRearMeshes(source, opaqueOnly);
   const hit = raycaster.intersectObjects(meshes, false)[0];
   return hit ? hit.point.z : null;
 }
@@ -191,20 +197,21 @@ export class CarLights {
     // The Hill 4x4's tail is a spare wheel over a glass hatch.
     let highZ = null;
     if (carId !== 'thar') {
-      highZ = rearSurface(model, 0, highY, raycaster, carId === 'strada');
+      const opaque = carId === 'strada' ? collectRearMeshes(model, true) : null;
+      highZ = rearSurface(opaque || model, 0, highY, raycaster);
       if (carId === 'strada' && (highZ === null || highZ < body.max.z - 0.35)) {
         // Mid-engine supercars have a sloped transparent engine deck above a low opaque rear spoiler lip:
         // walk down from highY to find the top edge of the opaque rear decklip/spoiler.
         highZ = null;
         for (let y = highY; y >= mid.y + 0.04; y -= 0.005) {
-          const z = rearSurface(model, 0, y, raycaster, true);
+          const z = rearSurface(opaque, 0, y, raycaster);
           if (z !== null && z >= body.max.z - 0.35) {
             highY = y;
             highZ = z;
             break;
           }
         }
-        if (highZ === null) highZ = rearSurface(model, 0, highY, raycaster);
+        if (highZ === null) highZ = rearSurface(opaque, 0, highY, raycaster);
       }
     }
     this.highStop = this.own(new THREE.MeshStandardMaterial({ color: 0x3a0606, emissive: 0xff1410, emissiveIntensity: 0, roughness: 0.2 }));
