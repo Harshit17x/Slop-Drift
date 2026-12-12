@@ -183,28 +183,6 @@ function makeFinish(material, car, hasVertexColors) {
         vertexAoStrength: finish.vertexAoStrength ?? 0,
         grainStrength: finish.grainStrength ?? 0,
       });
-    } else if (finish.chromaCoatMask) {
-      // Keep full lacquer clearcoat on saturated body paint and sleek gloss on dark baked glass,
-      // while blending desaturated trim seams and light plates cleanly with matte Trim.
-      copy.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `
-          float _coatMask = 1.0;
-          {
-            float _chroma = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) - min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
-            float _luma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-            float _isPaint = smoothstep(0.04, 0.14, _chroma);
-            float _isGlass = (1.0 - _isPaint) * smoothstep(0.08, 0.02, _luma) * 0.55;
-            _coatMask = max(_isPaint, _isGlass);
-            metalnessFactor *= _isPaint;
-            roughnessFactor = mix(0.55, roughnessFactor, _coatMask);
-          }
-          #include <lights_physical_fragment>
-          #ifdef USE_CLEARCOAT
-            material.clearcoat *= _coatMask;
-            material.clearcoatRoughness = clamp(mix(0.45, material.clearcoatRoughness, _coatMask), 0.0525, 0.65);
-          #endif`);
-      };
-      copy.customProgramCacheKey = () => 'scan-chroma-coat-v1';
     } else if (finish.saturation && finish.saturation !== 1) {
       // Legacy fallback for un-rebuilt baked scans.
       const amount = finish.saturation.toFixed(3);

@@ -705,7 +705,7 @@ test('engineSynth: an even engine has only firing orders, staggered headers add 
 });
 
 test('engineSynth: every car has its own engine character', () => {
-  const ids = ['hatch', 'gt', 'thar', 'tokyo', 'raijin'];
+  const ids = ['hatch', 'gt', 'thar', 'tokyo', 'raijin', 'strada'];
   const w = {};
   for (const id of ids) {
     const sound = carSound(id);
@@ -720,8 +720,8 @@ test('engineSynth: every car has its own engine character', () => {
       assert(trim > 0 && trim < 0.5, `${id} ${key} trimmed peak stays well under full scale (${trim})`);
     }
   }
-  // Cylinder counts: the GT is a six, the rest are fours.
-  assert(w.gt.spec.firing.length === 6 && w.hatch.spec.firing.length === 4, 'cylinder counts');
+  // Cylinder counts: the GT is a six, the Strada is a V8, the hatches/sedan are fours.
+  assert(w.gt.spec.firing.length === 6 && w.hatch.spec.firing.length === 4 && w.strada.spec.firing.length === 8, 'cylinder counts');
   // Waves differ pairwise.
   for (let i = 0; i < ids.length; i += 1) {
     for (let j = i + 1; j < ids.length; j += 1) {
@@ -743,6 +743,7 @@ test('engineSynth: every car has its own engine character', () => {
   // Pulse frequency at redline per car.
   near(firingHz(9250, w.gt.spec.firing.length), 462.5, 1e-9, 'gt firing rate at redline');
   near(firingHz(4500, w.thar.spec.firing.length), 150, 1e-9, 'thar firing rate at redline');
+  near(firingHz(8000, w.strada.spec.firing.length), 1600 / 3, 1e-9, 'strada V8 firing rate at 8000 rpm redline');
 });
 
 test('cars: per-car extras match the hardware', () => {
@@ -750,15 +751,17 @@ test('cars: per-car extras match the hardware', () => {
   const gt = carSound('gt');
   const thar = carSound('thar');
   const tokyo = carSound('tokyo');
+  const strada = carSound('strada');
   assert(thar.crackle === 0 && !thar.antiLag && thar.clatter > 0 && thar.bov === 'chuff', 'diesel: no pops, clatter, chuff');
   assert(!gt.turbo && !gt.bov && !gt.antiLag, 'gt is naturally aspirated');
   assert(hatch.antiLag > 0 && hatch.bov === 'flutter' && tokyo.bov === 'valve' && !tokyo.antiLag, 'turbo characters differ');
+  assert(strada.fires === 4 && strada.turbo === 1 && strada.bov === 'valve' && !strada.antiLag && strada.whine, 'strada twin-turbo V8 hardware');
   assert(hatch.whine && gt.whine && tokyo.whine && !thar.whine, 'straight-cut whine only on the sequential boxes');
   assert(thar.clunk < 0.5, 'torque-converter auto has no dog clunk');
   for (const car of CARS) {
     if (car.nitro) assert(car.sound.n2o && car.sound.n2o.hiss > 0 && car.sound.n2o.roar > 1, `${car.id} has a nitrous kit sound`);
   }
-  assert(tokyo.n2o.wet && !hatch.n2o.wet, 'wet vs dry kit');
+  assert(tokyo.n2o.wet && !hatch.n2o.wet && !strada.n2o.wet, 'wet vs dry kit');
 });
 
 test('engineSynth: turbo spool and gear whine', () => {
@@ -789,11 +792,11 @@ test('AudioEngine: per-car profiles drive the synth layer without per-frame node
     assert((await audio.unlock()) === true, 'unlocked');
     const g = audio._g;
     assert(audio._synthOn && g.oscLow.wave && g.oscHigh.wave, 'gt waves loaded on unlock');
-    for (const id of ['hatch', 'gt', 'thar', 'tokyo']) {
+    for (const id of ['hatch', 'gt', 'thar', 'tokyo', 'strada']) {
       const sound = carSound(id);
       audio.setProfile(sound);
       assert(audio._synthOn, `${id} synth on`);
-      const rpmMax = id === 'gt' ? 9250 : id === 'thar' ? 4500 : 7000;
+      const rpmMax = id === 'gt' ? 9250 : id === 'thar' ? 4500 : id === 'strada' ? 8000 : 7000;
       const calm = audioState({ shifted: false, impact: 0, landing: 0, boosting: false, rpm: rpmMax * 0.6, rpmMax, throttle: 0.5 });
       audio.update(1 / 60, calm, { boosting: false });
       const built = counts.nodes;

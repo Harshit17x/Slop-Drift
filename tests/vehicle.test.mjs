@@ -843,7 +843,7 @@ function testCars() {
     const contacts = s.wheels.filter((w) => w.contact).length;
     check(`${car.id} settles on four wheels`, contacts === 4 && Math.abs(s.position.y) < 0.05 && s.speed < 0.2, `y ${s.position.y.toFixed(3)}`);
     // Standing starts on flat dry asphalt, with the same assists for all selectable cars.
-    const target = { hatch: [100, 4, 9], gt: [100, 2.6, 4.2], thar: [60, 3.8, 6.5], tokyo: [100, 2.8, 5.4], raijin: [100, 2.6, 3.6], strada: [100, 2.4, 4.0] }[car.id];
+    const target = { hatch: [100, 4, 9], gt: [100, 2.6, 4.2], thar: [60, 3.8, 6.5], tokyo: [100, 2.8, 5.4], raijin: [100, 2.6, 3.6], strada: [100, 2.4, 3.0] }[car.id];
     let reached = null;
     s = run(v, 12, (time, st) => {
       if (reached === null && st.speed * 3.6 >= target[0]) reached = time;
@@ -877,6 +877,61 @@ function testCars() {
       const metres = horizDist(s.position, from);
       check('GT3 R dry ABS stop from 100 km/h', s.speed <= .05 && metres > 20 && metres < 37,
         metres.toFixed(1) + ' m');
+    }
+    if (car.id === 'strada') {
+      const finishKeys = Object.keys(car.finish || {});
+      const requiredFinish = [
+        'Strada_Paint', 'Strada_DarkTrim', 'Strada_Glass', 'Strada_Carbon',
+        'Strada_LampHousing', 'Strada_Headlamp_Lens', 'Strada_Tail_Lamp', 'Strada_Reverse_Lamp',
+        'Strada_Exhaust_Tip', 'Strada_Exhaust_Bore', 'Strada_Caliper',
+        'Strada_Interior', 'Strada_Alcantara', 'Strada_Engine',
+        'Strada_Tyre', 'Strada_Rim', 'Strada_Disc',
+      ];
+      check('Strada V8 normalized GLB, supercar cockpit, underglow, and Strada_* PBR finishes',
+        !car.modelScale && !car.modelYaw && Boolean(car.model?.endsWith('strada.glb'))
+        && car.cockpit === 'supercar'
+        && Boolean(car.underglow)
+        && finishKeys.length === requiredFinish.length
+        && requiredFinish.every((k) => Boolean(car.finish?.[k]))
+        && !finishKeys.some((k) => car.finish[k]?.chromaCoatMask)
+        && car.specs.peakTorqueNm === car.tuning.drivetrain.peakTorque
+        && car.exhaustTips?.length === 2,
+        `cockpit=${car.cockpit}, modelScale=${car.modelScale ?? 'none'}, finishes=${finishKeys.length}`);
+      check('Strada V8 symmetric staggered tracks and 2.5862 m wheelbase',
+        Math.abs(v.wheelbase - 2.5862) < 1e-4
+        && Math.abs(v.wheelLayout[0].x + v.wheelLayout[1].x) < 1e-4
+        && Math.abs(v.wheelLayout[2].x + v.wheelLayout[3].x) < 1e-4
+        && Math.abs(v.wheelLayout[0].x + 0.775) < 1e-4
+        && Math.abs(v.wheelLayout[2].x + 0.764) < 1e-4
+        && Math.abs(v.wheelLayout[0].y - 0.352) < 1e-4
+        && Math.abs(v.wheelLayout[2].y - 0.365) < 1e-4,
+        `wb ${v.wheelbase.toFixed(4)} m, front +/-${v.wheelLayout[1].x.toFixed(3)}, rear +/-${v.wheelLayout[3].x.toFixed(3)}`);
+      const cpHalfW = Math.max(...v.bodyPoints.map((p) => Math.abs(p.x)));
+      const csHalfW = Math.max(...v.collisionSpheres.map((cs) => Math.abs(cs.local.x) + cs.radius));
+      const roofMaxY = Math.max(...v.bodyPoints.map((p) => p.y));
+      check('Strada V8 collision bounds span normalized body width',
+        cpHalfW >= 1.02 && csHalfW >= 1.02 && roofMaxY <= 1.17,
+        `contact halfW ${cpHalfW.toFixed(3)} m, sphere halfW ${csHalfW.toFixed(3)} m, maxY ${roofMaxY.toFixed(3)} m`);
+      let peakKW = 0;
+      for (let rpm = 1500; rpm <= 8200; rpm += 10) {
+        peakKW = Math.max(peakKW, v.drivetrain.torqueAt(rpm) * rpm * Math.PI / 30000);
+      }
+      check('Strada V8 twin-turbo V8 delivers > 520 kW peak power', peakKW > 520 && peakKW < 620, `${peakKW.toFixed(1)} kW`);
+      const from = s.position.clone();
+      s = run(v, 8, (time, st) => st.speed > 0.05 ? controls({ brake: 1 }) : null);
+      const stopMetres = horizDist(s.position, from);
+      check('Strada V8 dry ABS stop from 100 km/h < 36 m',
+        s.speed <= 0.05 && stopMetres > 20 && stopMetres < 36,
+        `${stopMetres.toFixed(1)} m`);
+      const topRun = new Vehicle({ world: flatWorld(), assists: { handling: 'balanced' } });
+      topRun.setTuning(car.tuning);
+      topRun.setAssists({ driftAssist: true, abs: true, transmission: 'auto' });
+      topRun.teleport(spawn());
+      const vmax = run(topRun, 35, () => controls({ throttle: 1 }));
+      check('Strada V8 7-speed DCT reaches >= 7550 rpm in 7th gear near Vmax',
+        v.drivetrain.gearCount === 7 && vmax.gear === 7 && vmax.rpm >= 7550 && vmax.rpm <= 8000
+        && vmax.speed * 3.6 >= 332 && vmax.speed * 3.6 <= 350,
+        `gear ${vmax.gear}, ${Math.round(vmax.rpm)} rpm, ${(vmax.speed * 3.6).toFixed(1)} km/h`);
     }
   }
 }
