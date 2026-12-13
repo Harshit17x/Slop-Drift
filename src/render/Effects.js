@@ -24,6 +24,7 @@ const STYLES = Object.freeze({
   // A thin, quick wisp for light slides and lock-ups.
   wisp: [0.78, 0.78, 0.78, 0.34, 0.5, 1.7, 1.4, -0.4, 0, 2.0, 0.1],
   mud: [0.22, 0.125, 0.055, 0.94, 0.13, 0.09, 0.52, 9.8, 0, 0.35, 0],
+  regolith: [0.74, 0.8, 0.92, 0.54, 0.38, 1.55, 1.25, 2.1, 0, 0.52, 0.06],
   dust: [0.62, 0.52, 0.4, 0.42, 0.55, 1.9, 1.4, 0.4, 0, 1.8, 0.08],
   grit: [0.57, 0.55, 0.51, 0.42, 0.55, 1.9, 1.4, 0.4, 0, 1.8, 0.08],
   grass: [0.36, 0.42, 0.24, 0.42, 0.35, 1.2, 0.7, 1.4, 0, 1.6, 0.05],
@@ -193,7 +194,8 @@ const drawSize = new THREE.Vector2();
  * fixed-size ring buffers so nothing is allocated while driving.
  */
 export class Effects {
-  constructor(scene, { pixel = false } = {}) {
+  constructor(scene, { pixel = false, lunar = false } = {}) {
+    this.lunar = lunar;
     this.scene = scene;
     const defines = pixel ? { PIXEL_ART: '' } : {}; // Bloodmoon Crimson's flat-tone smoke and skid marks
     this.group = new THREE.Group();
@@ -361,7 +363,7 @@ export class Effects {
   }
 
   spawn(kind, x, y, z, vx, vy, vz, scale = 1) {
-    const style = STYLES[kind];
+    const style = this.lunar && (kind === 'grit' || kind === 'dust' || kind === 'wisp') ? STYLES.regolith : STYLES[kind];
     if (!style) return;
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.maxParticles;
@@ -558,6 +560,11 @@ export class Effects {
       } else {
         rate = 16 * clamp(speed / 22, 0.1, 1) * (1 + clamp(over, 0, 1.5));
         mark = 0.16 + clamp(over, 0, 1) * 0.2;
+      }
+      if (this.lunar && rubber && rear && speed > 6 && !kind) {
+        kind = 'regolith';
+        rate = Math.min(12, speed * 0.32);
+        scale = 0.7;
       }
       if (mark > 0) this.addSkid(i, wheel, state.forward, mark);
       else trail.active = false;

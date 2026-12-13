@@ -142,6 +142,9 @@ bool inCavePortal(vec3 wp, vec4 portal, vec4 dir) {
   return (nx * nx + ny * ny) < 1.0;
 }
 #endif
+#ifdef LUNAR_GROUND
+uniform sampler2D uRegolith;
+#endif
 uniform float uSunShadeStrength;
 uniform vec4 uGrassBank;      // xy: centre (world x, z), z: radius (0 = none); grass holds on steeper banks inside
 varying vec3 vTerrainPos;
@@ -558,6 +561,20 @@ const FRAGMENT_COLOR = /* glsl */ `
     terrainSunShade = mix(0.2, 1.0, step(0.6, terrainSunShade));
   }
   #endif
+  #ifdef LUNAR_GROUND
+  {
+    // Silver fines collect in depressions, with darker basalt exposed on the walls.
+    vec2 uv = wp.xz + 0.37 * wp.y;
+    float grain = texture2D(uRegolith, uv / 6.0).r;
+    float talus = texture2D(uRegolith, uv.yx / 27.0 + nMid.rb * 0.11).r;
+    float flats = smoothstep(0.22, 0.77, nMid.r * 0.54 + nBroad.b * 0.46);
+    vec3 dust = mix(vec3(0.26, 0.28, 0.33), vec3(0.55, 0.56, 0.59), flats);
+    albedo = mix(dust, vec3(0.155, 0.17, 0.20), smoothstep(0.03, 0.32, slopeRaw + 0.12 * (nFine.b - 0.5)));
+    albedo *= (0.27 + 1.45 * grain + 1.16 * talus) * (0.73 + 0.54 * nFine.g);
+    terrainWorldNormal = normalize(nW + vec3(bump.x, 0.0, bump.y) * 0.7);
+    terrainRoughness = 0.97;
+  }
+  #endif
   #ifdef CLAY_GROUND
   {
     // Broad swathes of coloured clay with softly pinched edges and shallow
@@ -651,6 +668,7 @@ export function createTerrainMaterial(shared, { heightMap, lodStep, skirtDepth }
   if(shared.uYardGravel)material.defines={HOLLOW_YARDS:1,...(shared.uCavePortalA?{HOLLOW_PORTALS:1}:{})};
   if (shared.uPaperFibre) material.defines = { PAPER_GROUND: 1 };
   if (shared.uPixelGround) material.defines = { PIXEL_GROUND: 1 };
+  if (shared.uRegolith) material.defines = { LUNAR_GROUND: 1 };
   if (shared.uClayGround) material.defines = { CLAY_GROUND: 1 };
   const own = {
     uHeightMap: { value: heightMap },

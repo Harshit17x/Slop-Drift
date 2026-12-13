@@ -8,14 +8,23 @@ export function firstTrack(modes = []) {
   return modes.find((mode) => mode && mode.id !== 'roam' && !mode.practice) || null;
 }
 
-/** A finished run left a best time or score for that track. */
+/** Extended runs can complete a stage without setting a ranked time. */
 export function isTrackFinished(record) {
-  return Boolean(record && (Number.isFinite(record.time) || Number.isFinite(record.score)));
+  return Boolean(record && (record.finished === true || Number.isFinite(record.time) || Number.isFinite(record.score)));
 }
 
 /** The map's tracks in unlock order (free roam and practice sessions are not part of the ladder). */
 export function trackLadder(modes = []) {
   return modes.filter((mode) => mode && mode.id !== 'roam' && !mode.practice);
+}
+
+/** Continue from the result just earned, or resume the earliest unfinished stage on a return visit. */
+export function nextUnfinishedTrack(modes, records, afterId = null) {
+  const ladder = trackLadder(modes);
+  const finished = mode => isTrackFinished(records?.[mode.id]);
+  const i = ladder.findIndex(mode => mode.id === afterId);
+  if (i >= 0 && finished(ladder[i]) && ladder[i + 1] && !finished(ladder[i + 1])) return ladder[i + 1];
+  return ladder.find(mode => !finished(mode)) || null;
 }
 
 /** The track that has to be finished before `modeId` opens, or null when it is open from the start. */

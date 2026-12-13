@@ -100,6 +100,10 @@ export class World {
       const { buildPaper } = await import('./Paper.js');
       return buildPaper(this, stage);
     }
+    if (config.map === 'lunar') {
+      const { buildLunar } = await import('./Lunar.js');
+      return buildLunar(this, stage);
+    }
     if (config.map === 'clay') {
       const { buildClay } = await import('./Clay.js');
       return buildClay(this, stage);
@@ -687,8 +691,7 @@ export class World {
    * Routes: 'loop' always; 'climb' / 'descent' on the spur; 'peak' / 'peakdown' only when the map
    * has a PEAK road. Modes whose route is missing are not offered (config.js modesForWorld).
    */
-  buildRoutes() {
-    const loop = this.roads[LOOP];
+  buildRoutes(circuits = [this.roads[LOOP]]) {
     const gateSpacing = CONFIG.race.checkpointSpacing;
     const gatesBetween = (from, to, direction, length, closed) => {
       const span = closed ? length : Math.abs(to - from);
@@ -702,12 +705,14 @@ export class World {
       return gates;
     };
     const loopStart = 40;
-    this.routes = {
-      loop: {
-        id: 'loop', roadId: LOOP, closed: true, direction: 1, startS: loopStart, finishS: loopStart, length: loop.length,
+    this.routes = {};
+    for (const loop of circuits) {
+      const id = loop.id === LOOP ? 'loop' : loop.name;
+      this.routes[id] = {
+        id, roadId: loop.id, closed: true, direction: 1, startS: loopStart, finishS: loopStart, length: loop.length,
         checkpoints: gatesBetween(loopStart, loopStart, 1, loop.length, true),
-      },
-    };
+      };
+    }
     // Up from just past the fork to just short of the plaza, and back down.
     const branchRoutes = (roadId, upId, downId) => {
       const branch = this.roads[roadId];
@@ -858,7 +863,7 @@ export class World {
         // Fujimi's Container Snake is a gravel rally sector.
         if (this.gravel && scratchLocation.s >= this.gravel[0] && scratchLocation.s <= this.gravel[1]) roadSurface = SURFACE.GRAVEL;
         bestSurface = veranda ? SURFACE.HARDPACK : surfaceClass === 0 ? roadSurface
-          : surfaceClass === 1 ? SURFACE.GRAVEL : SURFACE.GRASS;
+          : surfaceClass === 1 || this.lunar ? SURFACE.GRAVEL : SURFACE.GRASS;
         if(this.apex && surfaceClass===1 && a>halfWidth+.6){
           const shoulder=this.apex.shoulder(current,scratchLocation.index,side);
           bestSurface=shoulder==='paved'?SURFACE.ASPHALT:shoulder==='grass'?SURFACE.GRASS:SURFACE.GRAVEL;
@@ -1249,8 +1254,11 @@ export class World {
       if (!road.closed) add(road.count - 1);
       return { id: road.id, closed: road.closed, points, heights, layered: this.layered && !this.apex, parkade: this.config.map==='tokyo' && road.id===4 };
     });
-    const start = this.roads[LOOP].frameAt(this.routes.loop.startS, scratchFrame);
-    const markers = [{ x: start.x, z: start.z, kind: 'start' }];
+    const starts = this.lunar ? Object.values(this.routes) : [this.routes.loop];
+    const markers = starts.map(route => {
+      const { x, z } = this.roads[route.roadId].frameAt(route.startS, scratchFrame);
+      return this.lunar ? { x, z, kind: 'start', roadId: route.roadId } : { x, z, kind: 'start' };
+    });
     for (const entry of this.junctions) {
       const junction = this.roads[LOOP].frameAt(entry.s, scratchFrame);
       markers.push({ x: junction.x, z: junction.z, kind: 'junction' });

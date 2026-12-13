@@ -155,6 +155,7 @@ export class RaceSession {
 
   /** Last valid on-road position on the route, on the centreline, facing the driving direction. */
   getRespawnPose(out) {
+    if (this.roamRoadId != null) return this.world.roadSpawn(this.roamRoadId, this.roamS, this.roamDir, out);
     this.world.getSpawn(this.routeKey, this._sOf(this._lastValidD), out);
     return out;
   }
@@ -258,7 +259,15 @@ export class RaceSession {
       const any = this.world.locate(px, pz, this._anyLoc, -1, state.position?.y);
       const anyOk = Boolean(any) && any.roadId !== -1 && Number.isFinite(any.lateral);
       offCond = !anyOk || Math.abs(any.lateral) > any.halfWidth + OFFROAD_MARGIN;
-      if (anyOk && any.roadId === this.roadId) {
+      if (this.kind === 'free' && this.world.lunar) {
+        // Expedition permits both directions on all three circuits. Keep the last safe
+        // centreline position while the driver crosses open ground between circuits.
+        if (anyOk && Math.abs(any.lateral) <= any.halfWidth && !state.airborne && !state.upsideDown) {
+          this.roamRoadId = any.roadId;
+          this.roamS = any.s;
+          this.roamDir = state.forward && state.forward.x * any.tx + state.forward.z * any.tz < 0 ? -1 : 1;
+        }
+      } else if (anyOk && any.roadId === this.roadId) {
         tx = any.tx;
         tz = any.tz;
         haveTangent = true;
@@ -473,6 +482,8 @@ export class RaceSession {
       }
     } else {
       isRecord = !this.hadInvalidLap && this.timeExtensions === 0 && (bestTime === null || time < bestTime);
+      // Extra time still earns passage to the next Earthrise stage, never a ranked time.
+      if (this.world.lunar && !this.hadInvalidLap && this.timeExtensions > 0) this._record(true).finished = true;
       if (isRecord) {
         const record = this._record(true);
         record.time = time;

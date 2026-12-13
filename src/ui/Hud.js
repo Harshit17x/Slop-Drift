@@ -11,7 +11,7 @@ import { UPGRADE_SLOTS, MAX_UPGRADE_STAGE, computeDynoTelemetry, effectiveCarRat
 import { ElevationStrip, Minimap } from './Minimap.js';
 import { CAR_UNLOCKS, MAP_UNLOCKS, MEDAL_LABELS, MEDAL_TARGETS, MEDAL_TIERS, medalTargets, raceTimeLimitFor, streakBoost, trackTimeOfDay } from '../meta/catalog.js';
 import { trackKey } from '../meta/trackKey.js';
-import { allTracksFinished, firstTrack, isRoamOpen, isTrackFinished, isTrackOpen, trackBefore } from '../meta/trackLock.js';
+import { allTracksFinished, firstTrack, isRoamOpen, isTrackFinished, isTrackOpen, nextUnfinishedTrack, trackBefore } from '../meta/trackLock.js';
 import { CHAI_GLASS, ICON } from './icons.js';
 import { RECORD_BADGE, medalBadge as cardMedalBadge, renderShareCard } from './shareCard.js';
 import { canvasToPng, shareCard } from './share.js';
@@ -90,7 +90,7 @@ function awardBadge(groupId, done) {
 function stageTimeOfDay(mapId, modeId, own = 'day') {
   if (MAPS[mapId]?.looks) return own === 'night' ? 'night' : own === 'sunset' || own === 'dawn' ? 'sunset' : 'day';
   const fixed = { tokyo: 'night', fujimi: 'day', apex: 'day', sakura: 'sunset' }[mapId];
-  return fixed || (mapId === 'hollow' ? null : trackTimeOfDay(modeId));
+  return fixed || (mapId === 'hollow' || mapId === 'lunar' ? null : trackTimeOfDay(modeId));
 }
 const TOD_LABEL = { dawn: 'DAWN', day: 'DAYLIGHT', sunset: 'DUSK', night: 'NIGHT' };
 function todIcon(tod) {
@@ -1157,7 +1157,7 @@ export class Hud {
               <h3>Graphics &amp; display</h3>
           ${toggle('motionBlur', 'Motion blur', 'Blur passing scenery at speed')}
           ${seg('quality', 'Quality', ['Auto', ...Object.keys(QUALITY_PRESETS)].map((k) => ({ value: k, label: k })), 'Auto lowers detail by itself if the game runs slowly.')}
-          ${this.mapId === 'apex' ? '' : seg('timeOfDay', 'Time of day', TIME_OF_DAY.map((k) => ({ value: k, label: cap(k) })))}
+          ${seg('timeOfDay', 'Time of day', TIME_OF_DAY.map((k) => ({ value: k, label: cap(k) })))}
           ${seg('units', 'Units', [{ value: 'kmh', label: 'km/h · m' }, { value: 'mph', label: 'mph · ft' }])}
           <fieldset class="sdh-field">
             <legend>Accent colour</legend>${hint('Buttons, highlights and HUD accents.')}
@@ -2008,6 +2008,10 @@ export class Hud {
       this.mapStageStale = false;
       this.renderMapStage();
     }
+    if (this.mapId === 'lunar') {
+      const stage = nextUnfinishedTrack(this.modes, this.records);
+      if (stage) this.selectForzaMode(stage.id);
+    }
     this.applyScreen();
     this.maybeAutoOpenCheckIn();
   }
@@ -2174,7 +2178,7 @@ export class Hud {
     this.timeoutOpen = false;
     const title = this.q('.sdh-pause-title');
     if (title) title.textContent = 'Paused';
-    const calm = this.mapId === 'tokyo' ? 'The city stays lit. Your line is waiting.' : this.mapId === 'paper' ? 'Take a breath. The pages will wait.' : this.mapId === 'pixel' ? 'Take a breath. Your save point will wait.' : this.mapId === 'clay' ? 'Even the windmill takes a breather.' : 'Take a breath. The mountain will wait.';
+    const calm = this.mapId === 'lunar' ? 'Mission on hold. Earth is still in sight.' : this.mapId === 'tokyo' ? 'The city stays lit. Your line is waiting.' : this.mapId === 'paper' ? 'Take a breath. The pages will wait.' : this.mapId === 'pixel' ? 'Take a breath. Your save point will wait.' : this.mapId === 'clay' ? 'Even the windmill takes a breather.' : 'Take a breath. The mountain will wait.';
     this.q('.sdh-pause-copy').textContent = copyText || calm;
     this.q('.sdh-pause-mode').textContent = this.v.modeLabel.raw || '';
     this.applyScreen();
@@ -3622,7 +3626,7 @@ export class Hud {
     this.forzaModeId = modeId;
     const roadId = this.track?.routeRoads?.[mode.route];
     const road = this.track?.roads?.find((r) => r.id === roadId) || this.track?.roads?.[0];
-    if (road) this.setActiveRoad(road.id);
+    if (road) this.setActiveRoad(this.mapId === 'lunar' && mode.id === 'roam' ? null : road.id);
     this.renderForzaMap();
   }
 
@@ -4281,10 +4285,13 @@ export class Hud {
     // Paper Vale has three looks: its dawn is the dusk look, so the DAWN pill steps aside and DUSK lights up.
     const paper = Boolean(MAPS[this.mapId]?.looks); // PaperRazzi and Bloodmoon Crimson: three looks, L switches them
     const own = this.settings?.timeOfDay || 'day';
-    const tod = this.mapId === 'apex' ? 'day' : paper && own === 'dawn' ? 'sunset' : own;
+    const fixed = this.mapId === 'apex' || this.mapId === 'lunar';
+    const timeField = this.form?.querySelector('input[name$="-timeOfDay"]')?.closest('fieldset');
+    if (timeField) timeField.hidden = fixed;
+    const tod = fixed ? 'day' : paper && own === 'dawn' ? 'sunset' : own;
     for (const btn of this.el.querySelectorAll('[data-act="garage-time"]')) {
-      btn.disabled = this.mapId === 'apex';
-      btn.hidden = (this.mapId === 'apex' && btn.dataset.time !== 'day') || (paper && btn.dataset.time === 'dawn');
+      btn.disabled = fixed;
+      btn.hidden = this.mapId === 'lunar' || (fixed && btn.dataset.time !== 'day') || (paper && btn.dataset.time === 'dawn');
       btn.classList.toggle('is-on', btn.dataset.time === tod);
       btn.setAttribute('aria-pressed', String(btn.dataset.time === tod));
     }

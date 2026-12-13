@@ -47,7 +47,7 @@ import { patchUnderglowTree, underglowFrame } from '../render/underglowLight.js'
 import { loadCarModels, hasCarModel, trimCarModels } from '../render/ModelCar.js';
 import { CARS, getCar } from '../vehicle/cars.js';
 import { applyCarUpgrades, effectiveClassInfo, effectiveNitroStats, hasCarNitro } from '../vehicle/upgradeTuning.js';
-import { allTracksFinished, isRoamOpen, isTrackFinished, isTrackOpen, trackBefore, trackLadder } from '../meta/trackLock.js';
+import { allTracksFinished, isRoamOpen, isTrackOpen, nextUnfinishedTrack, trackBefore } from '../meta/trackLock.js';
 import { PartyRace } from '../game/PartyRace.js';
 import { Traffic, NEAR_MISS_BONUS } from '../game/Traffic.js';
 import { CrazyGamesPlatform } from '../platform/CrazyGames.js';
@@ -367,6 +367,7 @@ export class Game {
     const stages = [
       ['Shaping the terrain', async () => { if(this.map.id==='tokyo'||this.map.id==='fujimi') return; this.terrain = new TerrainView({ world: this.world, quality: activeQuality, pause: nextFrame }); await this.terrain.ready; this.scene.add(this.terrain.group); }],
       ['Filling the lake', async () => {
+        if (this.world.lunar) return;
         const { WaterView } = await import('../render/WaterView.js');
         this.water = new WaterView({ world: this.world });
         this.scene.add(this.water.group);
@@ -391,6 +392,7 @@ export class Game {
         else if (this.map.id === 'hollow') ({ HollowCreekTown: Forest } = await import('../render/HollowCreekTown.js'));
         else if (this.map.id === 'sakura') ({ SakuraScene: Forest } = await import('../render/SakuraScene.js'));
         else if (this.map.id === 'paper') ({ PaperScene: Forest } = await import('../render/PaperScene.js'));
+        else if (this.map.id === 'lunar') ({ LunarScene: Forest } = await import('../render/LunarScene.js'));
         else if (this.map.id === 'clay') ({ ClayScene: Forest } = await import('../render/ClayScene.js'));
         else if (this.map.id === 'pixel') {
           ({ PixelScene: Forest } = await import('../render/PixelScene.js'));
@@ -625,7 +627,7 @@ export class Game {
     this.scene.add(this.car.group);
     this.cameraRig = new CameraRig({ world: this.world });
     this.cameraRig.cockpitEye = this.car.cockpitEye;
-    this.effects = new Effects(this.scene, { pixel: this.map?.id === 'pixel' });
+    this.effects = new Effects(this.scene, { pixel: this.map?.id === 'pixel', lunar: this.map?.id === 'lunar' });
     this.damage = new CarDamage({ scene: this.scene, world: this.world, effects: this.effects });
     this.damage.attach(this.car);
   }
@@ -994,7 +996,7 @@ export class Game {
    * The player's choice is remembered in ownTimeRestore and comes back in the menu (enterMenu).
    */
   applyRunTimeOfDay(name, { explicit = false } = {}) {
-    if (this.world.apex || ['tokyo', 'fujimi', 'hollow', 'sakura'].includes(this.map.id)) return;
+    if (this.world.apex || ['tokyo', 'fujimi', 'hollow', 'sakura', 'lunar'].includes(this.map.id)) return;
     // PaperRazzi keeps the player's own look: stage hours never change it, only an explicit run hour (the daily
     // challenge's dusk or night) does, for that run.
     if (this.map.looks && !explicit) name = null;
@@ -1105,6 +1107,7 @@ export class Game {
       const angle=Math.atan2(p.rx,p.rz);Object.assign(spawn.quaternion,{x:0,y:Math.sin(angle/2),z:0,w:Math.cos(angle/2)});
     }
     this.vehicle.teleport(spawn);
+    this.scenery?.runStart?.(route.roadId, mode.id === 'roam');
     this.adventure?.runStart(modeId);
     this.apexPractice?.reset();
     if (meeting) {
@@ -1136,7 +1139,7 @@ export class Game {
     this.world.washout?.reset();
     this.roads.setRoute(this.mode.id === 'roam' ? null : route);
     this.prewarmShaders(); // the start gates and banners were just built
-    this.hud.setActiveRoad(route.roadId);
+    this.hud.setActiveRoad(this.world.lunar && mode.id === 'roam' ? null : route.roadId);
     this.hud.showRace();
     this.startHowTo();
     // Free roam is the calm, explore-the-mountain HUD; timed events get full telemetry.
@@ -1448,7 +1451,7 @@ export class Game {
     }
     this.courseClips = [];
     if (!this.scenery?.clipZone) {
-      for (const road of mainRoads.slice(0, 2)) {
+      for (const road of this.world?.lunar ? mainRoads : mainRoads.slice(0, 2)) {
         const clips = new ClipZones(road);
         if (clips.mesh) this.scene.add(clips.mesh);
         this.courseClips.push(clips);
@@ -1709,7 +1712,14 @@ export class Game {
         };
       }
     }
-    // Returning players get a goal, not an empty road: today's challenge first, then the next unmedalled event.
+    if (this.map.id === 'lunar') {
+      const stage = nextUnfinishedTrack(this.modes, this.records);
+      if (stage) return {
+        id: 'next', label: 'NEXT STAGE', modeId: stage.id, title: up(stage.label),
+        hint: stage.tagline, goals: [`STAGE ${this.modes.indexOf(stage) + 1}`, stage.timeLimit ? 'DRIFT' : 'TIME TRIAL'],
+      };
+    }
+    // Today's challenge first, then the next unmedalled event.
     const daily = this.career?.daily?.();
     if (daily && !daily.done && this.modes?.some((mode) => mode.id === daily.modeId)) {
       const streak = daily.streak > 0 ? `Day ${daily.streak + 1} streak · ` : '';
@@ -1732,7 +1742,7 @@ export class Game {
     }
     // Free roam spent and tracks still to finish: point at the next unfinished track instead.
     if (!isRoamOpen(this.modes || [], this.records, this.career?.profile?.freeRoamUsed?.[this.map.id])) {
-      const track = trackLadder(this.modes || []).find((mode) => isTrackOpen(this.modes, this.records, mode.id) && !isTrackFinished(this.records?.[mode.id]));
+      const track = nextUnfinishedTrack(this.modes, this.records);
       if (track) return { id: 'next', label: 'NEXT EVENT', hint: `${track.label} · finish every track to open free roam`, modeId: track.id, title: up(track.label), goals: ['NEXT TRACK'] };
     }
     return { id: 'roam', label: 'FREE ROAM', hint: 'Free roam the mountain, or pick a race from Garage & Events', title: 'FREE ROAM', goals: ['NO CLOCK', up(this.map.label)] };
@@ -2404,7 +2414,7 @@ export class Game {
     underglowFrame.end();
     if (!paused) {
       this.effects.update(dt);
-      this.water.update(dt, camera);
+      this.water?.update(dt, camera);
     }
     this.effects.setLight(this.atmosphere.ambientColor);
     this.effects.setViewport(this.renderer.domElement.height, camera.fov);

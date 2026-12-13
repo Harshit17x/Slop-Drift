@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 
+# Full-resolution artwork inputs. Runtime textures live in src/assets.
+/generated_images/
+
 # Production build outputs
 dist/
 

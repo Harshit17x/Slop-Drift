@@ -61,6 +61,9 @@ export function sanitizeName(name) {
 }
 
 const MODE_IDS = Object.freeze(MODES.map((mode) => mode.id));
+// Earthrise has a fixed sky. Use its two shorter circuits for clean runs.
+const LUNAR_DAILIES = DAILY_TEMPLATES.filter(t => !t.timeOfDay).map(t =>
+  t.id === 'clean-gold' ? { ...t, modes: ['farside', 'tycho'] } : t);
 // Maps whose time of day the daily challenge can set (Tokyo is always night, Fujimi and APEX always day,
 // Hollow Creek is built around its night). PaperRazzi has three looks and no dawn of its own (dawn shows its dusk),
 // so its dailies only ask for dusk or night (DAILY_TOD_POOLS).
@@ -70,7 +73,7 @@ const DAILY_TOD_POOLS = Object.freeze({ paper: LOOK_POOL, pixel: LOOK_POOL, clay
 const DAILY_TOD_WORDS = Object.freeze({ dawn: 'at dawn', sunset: 'at sunset', night: 'at night' });
 // Maps whose roads carry clipping zones (Scenery/ClipZones and Fujimi's authored ones; PaperRazzi gets Game's
 // universal ClipZones on its lap, so a clips contract can be done there too).
-const CLIP_MAPS = new Set(['mussoorie', 'alpine', 'fujimi', 'tokyo', 'hollow', 'jungle', 'apex', 'paper', 'pixel', 'clay']);
+const CLIP_MAPS = new Set(['mussoorie', 'alpine', 'fujimi', 'tokyo', 'hollow', 'jungle', 'apex', 'paper', 'pixel', 'clay', 'lunar']);
 
 /** Awards screen groups, from what the achievement is about. */
 export function achievementGroup(def) {
@@ -573,7 +576,7 @@ export class Career {
       const state = beatenTime ? 'beaten' : open ? 'open' : 'locked';
       if (!beatenTime) open = false;
       return {
-        ...r, tierLabel: tier.label, modeLabel: getMode(r.modeId).label,
+        ...r, tierLabel: tier.label, modeLabel: getMode(r.modeId, mapId).label,
         time: targets ? Math.round(Math.min(targets.gold * tier.pace, (bests[r.modeId]?.time || Infinity) * tier.vsBest) * 10) / 10 : null,
         catchUp: tier.catchUp, easeOff: tier.easeOff,
         xp: tier.xp, credits: tier.credits, state, beatenTime,
@@ -1035,10 +1038,11 @@ export class Career {
     const date = utcDate(this.now());
     const random = createRandom(`daily:${date}`);
     const ranked = this.rankedModes();
-    let template = DAILY_TEMPLATES[0];
+    const templates = this.mapId === 'lunar' ? LUNAR_DAILIES : DAILY_TEMPLATES;
+    let template = templates[0];
     let modeId = null;
     for (let attempt = 0; attempt < 8 && !modeId; attempt += 1) {
-      template = DAILY_TEMPLATES[Math.floor(random() * DAILY_TEMPLATES.length)];
+      template = templates[Math.floor(random() * templates.length)];
       const pick = template.modes[Math.floor(random() * template.modes.length)];
       if (ranked.includes(pick)) modeId = pick;
       else {
@@ -1047,7 +1051,7 @@ export class Career {
       }
     }
     if (!modeId) {
-      template = DAILY_TEMPLATES[0];
+      template = templates[0];
       modeId = template.modes.find((id) => ranked.includes(id)) || template.modes[0];
     }
     const targets = this.targetsFor(modeId) || MEDAL_TARGETS[modeId];
@@ -1063,6 +1067,7 @@ export class Career {
     }
     const words = DAILY_TOD_POOLS[this.mapId] && timeOfDay === 'sunset' ? 'at dusk' : DAILY_TOD_WORDS[timeOfDay];
     const modifier = timeOfDay && !template.timeOfDay ? ` ${words}` : '';
+    const modeLabel = getMode(modeId, this.mapId).label;
     const state = this.profile.daily;
     const done = state.lastDoneDate === date;
     const alive = state.lastDoneDate === date || state.lastDoneDate === previousUtcDate(date);
@@ -1072,8 +1077,8 @@ export class Career {
       date,
       modeId,
       trackKey: this.trackKey(modeId),
-      modeLabel: getMode(modeId).label,
-      text: `${getMode(modeId).label}: ${template.text(formatTarget(template.kind, target))}${modifier}`,
+      modeLabel,
+      text: `${modeLabel}: ${template.text(formatTarget(template.kind, target))}${modifier}`,
       kind: template.kind,
       target,
       timeOfDay,
@@ -1383,7 +1388,7 @@ export class Career {
           medalCr += CREDITS.medal[tier];
         }
         this.profile.medals[medalKey] = earned;
-        this.events.push({ type: 'medal', title: `${MEDAL_LABELS[earned]} medal`, detail: getMode(result.modeId).label, xp: medalXp, credits: medalCr });
+        this.events.push({ type: 'medal', title: `${MEDAL_LABELS[earned]} medal`, detail: getMode(result.modeId, this.mapId).label, xp: medalXp, credits: medalCr });
         this.addXp(medalXp, `${MEDAL_LABELS[earned]} medal`);
         this.addCredits(medalCr, `${MEDAL_LABELS[earned]} medal`);
         this.announceUnlocks();

@@ -646,7 +646,7 @@ test('validate: names, ids, cosmetics, origins', () => {
 
 test('validate: every map is playable in primary lobbies, ranked rooms, and party modes', () => {
   const mapIds = Object.keys(MAPS);
-  assert(mapIds.length === 11 && mapIds.includes('clay'), `expected 11 maps including Doughnut Meadows, got ${mapIds}`);
+  assert(mapIds.length === 12 && mapIds.includes('clay') && mapIds.includes('lunar'), `expected 12 maps including Earthrise, got ${mapIds}`);
   assert(validate.PRIMARY_ROOMS.length === mapIds.length, `PRIMARY_ROOMS ${validate.PRIMARY_ROOMS.length} vs ${mapIds.length}`);
   for (const mapId of mapIds) {
     assert(validate.PRIMARY_ROOMS.includes(trackKey(mapId, 'mountain')), `missing primary room for ${mapId}`);

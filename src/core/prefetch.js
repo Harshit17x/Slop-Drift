@@ -28,6 +28,9 @@ const MAP_PREFETCH = {
     modules: () => [import('../render/HollowCreekTown.js'), import('../game/HollowAdventure.js')],
     files: [HOLLOW_COUPE_URL],
   },
+  lunar: {
+    modules: () => [import('../world/Lunar.js'), import('../render/LunarScene.js')],
+  },
   sakura: {
     modules: () => [import('../world/Sakura.js'), import('../render/SakuraScene.js')],
   },
@@ -59,7 +62,7 @@ export function prefetchFile(url) {
 export function prefetchMap(map, carId) {
   if (typeof window === 'undefined' || !map) return;
   const plan = MAP_PREFETCH[map.id];
-  import('../render/WaterView.js').catch(ignore); // every map's "Filling the lake" stage
+  if (map.id !== 'lunar') import('../render/WaterView.js').catch(ignore);
   for (const chunk of plan?.modules?.() || []) chunk.catch(ignore);
   for (const url of plan?.files || []) prefetchFile(url);
   if (map.assets?.props) {

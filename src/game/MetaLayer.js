@@ -3,6 +3,7 @@ import { getMode, getNeon, getPaint, MODES } from '../config.js';
 import { CAR_UNLOCKS, RIM_OPTIONS, medalTargets } from '../meta/catalog.js';
 import { MAPS } from '../world/maps.js';
 import { LEGACY_MAP, modeOfTrack, trackKey } from '../meta/trackKey.js';
+import { nextUnfinishedTrack } from '../meta/trackLock.js';
 import { GhostRecorder } from '../ghost/GhostRecorder.js';
 import { GhostPlayer } from '../ghost/GhostPlayer.js';
 import { loadLocalGhost, saveLocalGhost } from '../ghost/ghostStore.js';
@@ -152,7 +153,7 @@ export class MetaLayer {
     const list = [{ id: this.career.profile.id, name: this.career.profile.name, level: this.career.level, modeLabel: this.roomLabel(), isMe: true }];
     for (const [id, peer] of peers || []) {
       const modeId = peer.modeId;
-      const label = (!modeId || modeId === 'menu') ? 'Menu' : (getMode(modeId)?.label || 'Driving');
+      const label = (!modeId || modeId === 'menu') ? 'Menu' : (getMode(modeId, this.mapId)?.label || 'Driving');
       list.push({ id, name: peer.name, level: peer.level, modeLabel: label, isMe: false });
     }
     this.hud.setPlayers(list);
@@ -162,7 +163,7 @@ export class MetaLayer {
   }
 
   roomLabel() {
-    return this.room ? getMode(this.room).label : 'Menu';
+    return this.room ? getMode(this.room, this.mapId).label : 'Menu';
   }
 
   async pollOnline() {
@@ -523,7 +524,7 @@ export class MetaLayer {
         if (me && Number.isFinite(me.rank)) {
           const { prevRank, dropped } = this.career.recordLeaderboardRank?.(key, me.rank) || {};
           if (dropped) {
-            hud.toast(`Overtaken on ${getMode(modeId).label}! Dropped #${prevRank} → #${me.rank}`, 'warn');
+            hud.toast(`Overtaken on ${getMode(modeId, this.mapId).label}! Dropped #${prevRank} → #${me.rank}`, 'warn');
           }
         }
       }
@@ -779,7 +780,8 @@ export class MetaLayer {
   }
 
   upNext(modeId) {
-    const nextId = this.career.nextEvent(modeId);
+    const stage = this.mapId === 'lunar' && nextUnfinishedTrack(this.game.modes, this.game.records, modeId);
+    const nextId = stage?.id ?? this.career.nextEvent(modeId);
     const mode = nextId ? this.game.modes?.find((entry) => entry.id === nextId) : null;
     return { modeId: mode ? mode.id : null, modeLabel: mode?.label || null, daily: this.career.daily(), unlock: this.career.nextUnlock(), nextMap: this.career.nextMap?.() || null, testDrive: this.testDriveOffer() };
   }
@@ -801,7 +803,7 @@ export class MetaLayer {
       const response = await this.leaderboard.submit(key, result, encodeGhost(ghost));
       if (response?.accepted && response.improved && response.status === 'online' && Number.isFinite(response.rank)) {
         this.career.recordLeaderboardRank?.(key, response.rank);
-        this.hud.toast(`Global rank #${response.rank} on ${getMode(modeId).label}`, 'good');
+        this.hud.toast(`Global rank #${response.rank} on ${getMode(modeId, this.mapId).label}`, 'good');
         await this.offerGhostAhead(modeId, key, response.rank, result);
       }
     } catch {
@@ -813,7 +815,7 @@ export class MetaLayer {
   async watchReplay(source, { modeId, playerId = null, name = null } = {}) {
     let ghost = null;
     let label = '';
-    const mode = getMode(modeId);
+    const mode = getMode(modeId, this.mapId);
     if (source === 'finish') {
       ghost = this.lastRunGhost;
       label = `${this.career.profile.name} · ${mode?.label || ''}`;

@@ -99,6 +99,13 @@ export class TerrainView {
       }
     }
     // Bloodmoon Crimson: flat patch-toned ground for the pixel look (PIXEL_GROUND in terrainMaterial.js).
+    if (world.lunar) {
+      this.regolith = new THREE.TextureLoader().load(new URL('../assets/maps/lunar/regolith.webp', import.meta.url).href);
+      this.regolith.colorSpace = THREE.SRGBColorSpace;
+      this.regolith.wrapS = this.regolith.wrapT = THREE.MirroredRepeatWrapping;
+      this.regolith.anisotropy = 4;
+      this.uniforms.uRegolith = { value: this.regolith };
+    }
     if (world.config.map === 'pixel') this.uniforms.uPixelGround = { value: 1 };
     if (world.config.map === 'clay') this.uniforms.uClayGround = { value: 1 };
     if (world.config.map === 'paper') {
@@ -753,6 +760,7 @@ export class TerrainView {
     this.controlTexture.dispose();
     this.sunShadeTexture.dispose();
     this.noiseTexture.dispose();
+    this.regolith?.dispose();
     this.cutRock?.dispose();
     this.yardGravel?.dispose();
     this.paperFibre?.dispose();

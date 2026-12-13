@@ -34,6 +34,7 @@ const TIGHT_CORNER = 1 / 45;
 // Vertex colours, multiplied by the grain texture. Albedos are kept realistic (gravel ~0.3) so the
 // roadside does not glare next to the darker asphalt and grass.
 const GRAVEL = [0.38, 0.36, 0.33];
+const LUNAR_EDGE = [[0.23, 0.25, 0.3], [0.46, 0.5, 0.57], [0.62, 0.65, 0.69]];
 const CLAY_EDGE = [[0.45, 0.24, 0.125], [0.68, 0.44, 0.20], [0.28, 0.48, 0.095]];
 const VERGE = [0.17, 0.2, 0.1];
 const SKIRT = [0.16, 0.14, 0.11];
@@ -279,6 +280,11 @@ export class RoadView {
       this.buildSurfaces();
       this.buildPaperMarkings();
       this.finishPaper();
+    } else if (world.lunar) {
+      this.buildSurfaces(); // LunarScene draws the illuminated edge strips and corner markers.
+      this.asphaltMesh.material.color.setHex(0xbac5df);
+      this.lightMaterial.emissive.setHex(0x50dfff);
+      this.lightMaterial.color.setHex(0xc1ebff);
     } else if (this.clayRoad) {
       this.buildSurfaces(); // ClayScene adds the pressed centre dashes and kerbs.
       this.darkMaterial.color.setHex(0x714136);
@@ -666,7 +672,7 @@ export class RoadView {
         const inner = road.halfWidth[i];
         const offsets = [inner, inner + config.shoulder, inner + config.shoulder + config.verge];
         const drops = [SURFACE_SINK, SURFACE_SINK, vergeDrop];
-        const colors = this.paper ? PAPER_EDGE : this.clayRoad ? CLAY_EDGE : [GRAVEL, GRAVEL, VERGE];
+        const colors = this.paper ? PAPER_EDGE : this.clayRoad ? CLAY_EDGE : this.world.lunar ? LUNAR_EDGE : [GRAVEL, GRAVEL, VERGE];
         for (let k = 0; k < 3; k += 1) {
           const lateral = side * offsets[k];
           const x = road.px[i] + road.rx[i] * lateral;
@@ -678,7 +684,7 @@ export class RoadView {
           const lateral = side * (offsets[2] + k * 0.4);
           const x = road.px[i] + road.rx[i] * lateral;
           const z = road.pz[i] + road.rz[i] * lateral;
-          const skirt = this.paper ? PAPER_SKIRT : SKIRT;
+          const skirt = this.paper ? PAPER_SKIRT : this.world.lunar ? LUNAR_EDGE[1] : SKIRT;
           soft.vertex(x, this.planeY(road, i, side * offsets[2]) - vergeDrop - k * 1.4, z, x / GRAIN_TILE, z / GRAIN_TILE, skirt[0], skirt[1], skirt[2]);
         }
       }

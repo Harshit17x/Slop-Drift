@@ -167,7 +167,7 @@ export function buildStandings(state, you, distances, track, localTimes = {}) {
 export function buildResults(state, you, isHost) {
   const map = MAPS[state.mapId];
   return {
-    modeLabel: getMode(state.modeId).label,
+    modeLabel: getMode(state.modeId, state.mapId).label,
     mapLabel: map?.label || state.mapId,
     isScore: isScoreMode(state.modeId),
     round: state.round,
@@ -686,7 +686,7 @@ export class PartyRace {
   availableModes(mapId) {
     const allowed = partyModes(mapId);
     const here = mapId === this.mapId && Array.isArray(this.game.modes) ? new Set(this.game.modes.map((mode) => mode.id)) : null;
-    return allowed.filter((id) => !here || here.has(id)).map((id) => ({ id, label: getMode(id).label }));
+    return allowed.filter((id) => !here || here.has(id)).map((id) => ({ id, label: getMode(id, mapId).label }));
   }
 
   view() {
@@ -737,7 +737,7 @@ export class PartyRace {
       mapLabel: MAPS[state.mapId]?.label || state.mapId,
       maps: Object.values(MAPS).map((m) => ({ id: m.id, label: m.label })),
       modeId: state.modeId,
-      modeLabel: getMode(state.modeId).label,
+      modeLabel: getMode(state.modeId, state.mapId).label,
       modes: this.availableModes(state.mapId),
       members,
       canStart: this.isHost && (state.phase === 'lobby' || state.phase === 'results'),

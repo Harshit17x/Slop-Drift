@@ -47,6 +47,8 @@ export const SURFACE_PROPS = Object.freeze([
  */
 export const MODES = Object.freeze([
   Object.freeze({ id: 'sprint', label: 'Mountain Loop', tagline: '1 lap · time trial', route: 'loop', laps: 1 }),
+  Object.freeze({ id: 'farside', label: 'Far Side Run', tagline: '3.1 km · carry speed over the jump on the outer rim', route: 'farside', laps: 1 }),
+  Object.freeze({ id: 'tycho', label: 'Tycho Switchbacks', tagline: '2.6 km · two hairpins and a downhill slalom', route: 'tycho', laps: 1 }),
   Object.freeze({ id: 'circuit', label: 'Ridge Circuit', tagline: '2 laps · endurance', route: 'loop', laps: 2 }),
   Object.freeze({ id: 'climb', label: 'Summit Climb', tagline: 'Hill climb to the peak', route: 'climb', laps: 1 }),
   Object.freeze({ id: 'descent', label: 'Touge Descent', tagline: 'Summit to the pass, downhill', route: 'descent', laps: 1 }),
@@ -68,8 +70,17 @@ export const MODES = Object.freeze([
   Object.freeze({ id: 'roam', label: 'Free Roam', tagline: 'Explore the whole mountain', route: 'loop', laps: 0 }),
 ]);
 
-export function getMode(id) {
-  return MODES.find((mode) => mode.id === id) || MODES.find(mode => mode.id === 'sprint');
+// Career, replays and party previews also need the local event names before the world loads.
+const LUNAR_EVENTS = Object.freeze({
+  sprint: { label: 'Earthrise Sprint', tagline: '5 km · one lap from Tranquility Base' },
+  circuit: { label: 'Double Orbit', tagline: 'Two laps · 10 km across the Moon' },
+  drift: { label: 'Crater Drift', tagline: '120 s · link slides through the banked bowls' },
+  roam: { label: 'Lunar Expedition', tagline: 'Explore the craters and relay stations' },
+});
+
+export function getMode(id, mapId = null) {
+  const mode = MODES.find((mode) => mode.id === id) || MODES.find(mode => mode.id === 'sprint');
+  return mapId === 'lunar' && LUNAR_EVENTS[mode.id] ? { ...mode, ...LUNAR_EVENTS[mode.id] } : mode;
 }
 
 /**
@@ -106,6 +117,7 @@ export function modesForWorld(world) {
       drift:['Pop-up Drift Attack','120 s · orchard esses and the windmill hairpin'],roam:['Free Unfold','Drive anywhere in the paper countryside']};
     return overrides[mode.id]?{...mode,label:overrides[mode.id][0],tagline:overrides[mode.id][1]}:mode;
   });
+  if (world?.config?.map === 'lunar') return modes.map(mode => getMode(mode.id, 'lunar'));
   if (world?.config?.map === 'clay') {
     const events = {
       sprint: ['Doughnut Meadows Sprint', '2.98 km · one lap through the orchard and ridge'],

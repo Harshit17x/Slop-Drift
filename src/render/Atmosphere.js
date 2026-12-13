@@ -242,6 +242,12 @@ const PAPER_SET_SUN = Object.freeze({ azimuth: 262, elevation: -12 });
 /** Resolve sky and lighting preset for a time of day and map id (Mussoorie gets Himalayan Winterline lighting). */
 export function resolveAtmospherePreset(name, mapId = null) {
   const key = ['paper', 'pixel', 'clay'].includes(mapId) ? paperLookKey(name) : PRESETS[name] ? name : 'day';
+  if (mapId === 'lunar') return {
+    ...PRESETS.day, azimuth: 294, skyElevation: 20, lightElevation: 20, exposure: 0.57,
+    sun: 0xfff1df, sunIntensity: 7.3, hemiSky: 0xaccaff, hemiGround: 0x636881,
+    hemiIntensity: 1.05, envIntensity: 0.26, fogColor: 0x252f44, fogDensity: 0.00051,
+    stars: 0.83, clouds: 0, sunDisc: false,
+  };
   const base = PRESETS[key];
   const overrides = mapId === 'mussoorie' ? MUSSOORIE_OVERRIDES
     : mapId === 'jungle' ? JUNGLE_OVERRIDES
@@ -436,7 +442,7 @@ export class Atmosphere {
   }
 
   createStars() {
-    const count = 1500;
+    const count = this.world?.lunar ? 6300 : 1500;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     // Fixed pseudo-random sequence so the sky is the same every run.
@@ -462,7 +468,7 @@ export class Atmosphere {
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const material = new THREE.PointsMaterial({
-      size: 1.8, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0,
+      size: this.world?.lunar ? 1.25 : 1.8, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0,
       fog: false, depthWrite: false, toneMapped: false,
     });
     const stars = new THREE.Points(geometry, material);
@@ -504,6 +510,7 @@ export class Atmosphere {
   }
 
   setTimeOfDay(name, force = false) {
+    if (this.world?.lunar) name = 'day';
     const key = ['paper', 'pixel', 'clay'].includes(this.world?.config?.map) ? paperLookKey(name) : PRESETS[name] ? name : 'day';
     // Same preset again (boot, every settings apply): skip the rebuild and its horizon read-backs (GPU stalls).
     if (!force && key === this.timeOfDay) return;
@@ -544,7 +551,7 @@ export class Atmosphere {
     if (this.pixelSky) {
       this.moon.visible = false; // the painted dome draws its own
       this.fogColor.copy(this.pixelSky.setLook(key, preset)); // the haze is a palette tone too: no read-back
-    } else if (this.world?.config?.map === 'clay') {
+    } else if (this.world?.lunar || this.world?.config?.map === 'clay') {
       this.sky.visible = false;
       this.moon.visible = false;
     } else if (!this.paperSky) this.measureHorizon(); // Paper's haze is art-directed: no read-back, no GPU stall

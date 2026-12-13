@@ -26,15 +26,16 @@ Every corner is a chance to get sideways. Every lap is a chance to beat your gho
 
 ---
 
-## 🗺️ 11 Regions. One Drift Journey.
+## 🗺️ 12 Regions. One Drift Journey.
 
 ![Select your region](docs/screenshots/select-region.png)
 
-Five regions are free at Level 1. You start in **PaperRazzi** and can head straight to **Doughnut Meadows**, **Bloodmoon Crimson**, **Mussoorie** or **Sakura Touge**. Level up and spend Chai Credits to unlock the other six.
+Six regions are free at Level 1. You start in **PaperRazzi** and can head straight to **Earthrise**, **Doughnut Meadows**, **Bloodmoon Crimson**, **Mussoorie** or **Sakura Touge**. Level up and spend Chai Credits to unlock the other six.
 
 | | Region | The Vibe |
 | --- | --- | --- |
 | 📖 | **PaperRazzi** | A pop-up storybook countryside folded from printed card. Cottages, trees and windmills **spring up on their hinges** as you blast past. Flip between **Day, Dusk and Night** mid-race. |
+| 🚀 | **Earthrise** | Three lunar circuits with banked craters, short jumps and a survey shuttle racing overhead. |
 | 🍩 | **Doughnut Meadows** | A 2.98 km claymation circuit past apple trees, spinning windmills and sunflower fields. **70% moderate, 30% tough** by distance. |
 | 🌙 | **Bloodmoon Crimson** | A 2.8 km pixel-art loop through a torchlit village, a glade of glowing mushrooms and a castle gatehouse. Every visit starts at **Dusk**. |
 | 🏔️ | **Mussoorie** | Hill-town hairpins past Mall Road, Gun Hill and Landour, plus the twisty Nag Tibba switchbacks. |
@@ -45,6 +46,20 @@ Five regions are free at Level 1. You start in **PaperRazzi** and can head strai
 | 🌧️ | **Monsoon Run** | A soaking rainforest rally with a rope bridge and the **Flood Cut** jump. Send it. |
 | 🎃 | **Hollow Creek** | A fog-bound night town. Take missions over the garage radio... and keep your eyes on the mirrors. 👀 |
 | 🏆 | **APEX Grand Prix** | The big leagues. An international motorsport park with forest, ridge and stadium layouts, pit lane and flags. |
+
+### 🚀 Racing on Earthrise
+
+Choose **Drive Now → Earthrise** and follow the blue lights out of Tranquility Base. Finish each stage to open the next. **Continue** starts it straight from the results screen. If you leave, Drive Now remembers the first unfinished stage.
+
+| Stage | Challenge | Gold |
+| --- | --- | --- |
+| 1 · Earthrise Sprint | 5.0 km through Kepler Bowl and the Gemini Craters, with two short jumps | 2:43 |
+| 2 · Far Side Run | 3.1 km along the green lights on the outer rim. Straighten the car before the jump. | 1:30 |
+| 3 · Tycho Switchbacks | 2.6 km past violet markers. Brake early for the first hairpin and save grip for the downhill slalom. | 1:32 |
+| 4 · Double Orbit | Two laps of the 5 km circuit | 5:20 |
+| 5 · Crater Drift | Link slides for 120 seconds | 10,000 pts |
+
+**Lunar Expedition** gives you one free run to explore all three circuits. Finish all five stages to keep it open permanently.
 
 ### 🍩 A lap of Doughnut Meadows
 

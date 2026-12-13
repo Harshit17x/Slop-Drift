@@ -350,6 +350,7 @@ export class Minimap {
     if (this.track) {
       const rim = this.innerR - 6 * dpr;
       for (const m of this.track.markers) {
+        if (m.roadId != null && this.activeRoad != null && m.roadId !== this.activeRoad) continue;
         const dx = (m.x - x) * vs;
         const dz = (m.z - z) * vs;
         let px = dx * cos - dz * sin;
@@ -417,7 +418,10 @@ export class Minimap {
     const tx = (x) => ox + (x - minX) * k;
     const tz = (z) => oz + (z - minZ) * k;
     drawNetwork(ctx, this.track, this.activeRoad, tx, tz, 2.2 * dpr);
-    for (const m of this.track.markers) drawMarker(ctx, m.kind, tx(m.x), tz(m.z), 5 * dpr);
+    for (const m of this.track.markers) {
+      if (m.roadId != null && this.activeRoad != null && m.roadId !== this.activeRoad) continue;
+      drawMarker(ctx, m.kind, tx(m.x), tz(m.z), 5 * dpr);
+    }
     drawLabels(ctx, this.track.labels, tx, tz, dpr, cw, ch);
     if (car && Number.isFinite(car.x)) {
       ctx.save();
