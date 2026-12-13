@@ -92,6 +92,116 @@ damage.repair();
 check('repair restores the original geometry', car.body.geometry === shared && damage.level === 0 && damage.lost.size === 0);
 damage.reset();
 check('reset sweeps the road', Object.values(damage.debris.pools).every((p) => p.items.length === 0));
+
+// Strada-style ModelCar hierarchy: paint crushes, while glass/cabin/lens/tail/reverse/caliper stay intact.
+{
+  const strada = new THREE.Group();
+  strada.chassis = new THREE.Group();
+  strada.color = new THREE.Color(0xd62828);
+  strada.add(strada.chassis);
+
+  const body = new THREE.Group();
+  body.name = 'body';
+  strada.chassis.add(body);
+
+  const paintMat = new THREE.MeshStandardMaterial({ name: 'Strada_Paint' });
+  const paint = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.0, 4.2, 8, 6, 20), paintMat);
+  paint.name = 'mesh_0';
+  paint.position.set(0, 0.6, 0);
+
+  const glassMat = new THREE.MeshPhysicalMaterial({ name: 'Strada_Glass', transparent: true, opacity: 0.4 });
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.3, 0.8, 2, 2, 2), glassMat);
+  glass.name = 'mesh_0_2';
+  glass.position.set(0, 0.75, -1.6);
+
+  const lensMat = new THREE.MeshStandardMaterial({ name: 'Strada_Headlamp_Lens' });
+  lensMat.userData.lens = true;
+  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.2, 2, 2, 2), lensMat);
+  lens.name = 'mesh_0_5';
+  lens.position.set(0.45, 0.65, -2.0);
+
+  const tailMat = new THREE.MeshStandardMaterial({ name: 'Strada_Tail_Lamp' });
+  tailMat.userData.role = 'tail';
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.2, 2, 2, 2), tailMat);
+  tail.name = 'mesh_0_6';
+  tail.position.set(0.45, 0.78, 2.0);
+
+  const revMat = new THREE.MeshStandardMaterial({ name: 'Strada_Reverse_Lamp' });
+  revMat.userData.role = 'reverse';
+  const rev = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.1, 2, 2, 2), revMat);
+  rev.name = 'mesh_0_7';
+  rev.position.set(0.2, 0.76, 2.0);
+
+  body.add(paint, glass, lens, tail, rev);
+
+  const cabin = new THREE.Group();
+  cabin.name = 'Strada_ExteriorCabin';
+  const cabinAlcantara = new THREE.Mesh(
+    new THREE.BoxGeometry(0.8, 0.4, 0.8, 2, 2, 2),
+    new THREE.MeshStandardMaterial({ name: 'Strada_Alcantara' }),
+  );
+  cabinAlcantara.name = 'mesh_5_1';
+  cabinAlcantara.position.set(0, 0.7, -1.5);
+  const cabinEngine = new THREE.Mesh(
+    new THREE.BoxGeometry(0.5, 0.3, 0.5, 2, 2, 2),
+    new THREE.MeshStandardMaterial({ name: 'Strada_Engine' }),
+  );
+  cabinEngine.name = 'mesh_5_4';
+  cabinEngine.position.set(0, 0.65, 1.5);
+  cabin.add(cabinAlcantara, cabinEngine);
+  strada.chassis.add(cabin);
+
+  const caliper = new THREE.Mesh(
+    new THREE.BoxGeometry(0.1, 0.15, 0.15, 2, 2, 2),
+    new THREE.MeshStandardMaterial({ name: 'Strada_Caliper' }),
+  );
+  caliper.name = 'caliper_FL';
+  caliper.position.set(-0.4, 0.55, -1.7);
+  strada.chassis.add(caliper);
+
+  strada.updateWorldMatrix(true, true);
+  const snapshots = new Map([
+    ['Strada_Glass', Float32Array.from(glass.geometry.attributes.position.array)],
+    ['Strada_Alcantara', Float32Array.from(cabinAlcantara.geometry.attributes.position.array)],
+    ['Strada_Engine', Float32Array.from(cabinEngine.geometry.attributes.position.array)],
+    ['Strada_Headlamp_Lens', Float32Array.from(lens.geometry.attributes.position.array)],
+    ['Strada_Tail_Lamp', Float32Array.from(tail.geometry.attributes.position.array)],
+    ['Strada_Reverse_Lamp', Float32Array.from(rev.geometry.attributes.position.array)],
+    ['Strada_Caliper', Float32Array.from(caliper.geometry.attributes.position.array)],
+  ]);
+  const paintBefore = Float32Array.from(paint.geometry.attributes.position.array);
+
+  damage.attach({ model: strada, cockpit: null, body });
+  damage.update(0.2, state(14, { x: 0, y: 0.7, z: -2.0 }, { x: 0, z: 1 }));
+  damage.update(0.2, state(14, { x: 0, y: 0.75, z: 2.0 }, { x: 0, z: -1 }));
+
+  let paintMoved = 0;
+  const pPos = paint.geometry.attributes.position;
+  for (let i = 0; i < pPos.count; i++) {
+    paintMoved = Math.max(paintMoved, Math.hypot(
+      pPos.getX(i) - paintBefore[i * 3],
+      pPos.getY(i) - paintBefore[i * 3 + 1],
+      pPos.getZ(i) - paintBefore[i * 3 + 2],
+    ));
+  }
+  check('Strada_Paint crushes under 50 km/h impact', paintMoved > 0.25, `${paintMoved.toFixed(2)} m`);
+
+  const intact = (label, mesh) => {
+    const beforeArr = snapshots.get(label);
+    const afterArr = mesh.geometry.attributes.position.array;
+    const same = beforeArr.length === afterArr.length && beforeArr.every((v, i) => v === afterArr[i]);
+    check(`${label} stays byte-identical under crash damage`, same);
+  };
+  intact('Strada_Glass', glass);
+  intact('Strada_Alcantara', cabinAlcantara);
+  intact('Strada_Engine', cabinEngine);
+  intact('Strada_Headlamp_Lens', lens);
+  intact('Strada_Tail_Lamp', tail);
+  intact('Strada_Reverse_Lamp', rev);
+  intact('Strada_Caliper', caliper);
+  damage.reset();
+}
+
 damage.dispose();
 
 console.log(`\n${passes} passed, ${failures} failed`);

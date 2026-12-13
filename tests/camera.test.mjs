@@ -1,6 +1,6 @@
 // Headless camera-rig tests: node tests/camera.test.mjs
 import * as THREE from 'three';
-import { cockpitEye } from '../src/render/Cockpit.js';
+import { Cockpit, STYLES, cockpitEye } from '../src/render/Cockpit.js';
 import { CAMERA_MODES, CameraRig, cameraModesFor } from '../src/render/CameraRig.js';
 
 let passes = 0;
@@ -236,6 +236,32 @@ function flatDistance(rig, state) {
   const road = new THREE.Vector3(seat.x, 0, -10).project(camera);
   check('ten metres of road ahead projects into the middle half of the frame', Math.abs(road.y) < 0.5);
   check('hatch and GT retain their left-hand seating positions', cockpitEye('drift').x < 0 && cockpitEye('gt').x < 0);
+}
+
+// Supercar cockpit preset (Strada V8): left-hand drive and low-roof clearance under SF90's 1.161-1.165 m roof.
+{
+  check('STYLES.supercar exists without roll cage or sun strip',
+    Boolean(STYLES.supercar) && STYLES.supercar.cage === null && STYLES.supercar.cageLayout === null
+    && STYLES.supercar.strip === false && STYLES.supercar.extinguisher === false);
+  const superEye = cockpitEye('supercar');
+  check('supercar cockpit retains left-hand seating position', STYLES.supercar && superEye.x < 0);
+
+  const prevDoc = globalThis.document;
+  let cockpit;
+  try {
+    const noop = () => {};
+    const ctx = { fillStyle: '', font: '', textAlign: '', textBaseline: '', fillRect: noop, fillText: noop };
+    globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+    cockpit = new Cockpit({ style: 'supercar' });
+    cockpit.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(cockpit);
+    check('supercar cockpit clears SF90 roof height (max.y <= 1.14 m)',
+      box.max.y <= 1.14, `max.y=${box.max.y.toFixed(4)} m`);
+  } finally {
+    cockpit?.dispose();
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
 }
 
 // ------------------------------------------------------------------ modes, ground and shake

@@ -194,10 +194,14 @@ export class CarDamage {
     this.meshes = [];
     const skip = new Set();
     carVisual.cockpit?.traverse((o) => skip.add(o));
-    // Glass, lamps and glow strips don't crumple like panels: leave them out of the dent pass.
+    // Glass, lamps, cabin interiors, calipers and glow strips don't crumple like panels: leave them out of the dent pass.
+    const rigidRe = /glass|lens|lamp|light|underglow|cabin|caliper/i;
     const rigid = (o) => {
-      const m = Array.isArray(o.material) ? o.material[0] : o.material;
-      return Boolean(m?.transparent || m?.userData?.lens || m?.userData?.role === 'tail' || /glass|lens|lamp|light|underglow|cabin/i.test(`${o.name} ${m?.name || ''}`));
+      for (let node = o; node && node !== carVisual.model.chassis; node = node.parent) {
+        if (rigidRe.test(node.name || '')) return true;
+      }
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      return mats.some((m) => m?.transparent || m?.userData?.lens || m?.userData?.role === 'tail' || m?.userData?.role === 'reverse' || rigidRe.test(m?.name || ''));
     };
     carVisual.model.chassis.traverse((o) => {
       if (o.isMesh && !skip.has(o) && !rigid(o) && o.geometry?.attributes?.position) this.meshes.push({ mesh: o, original: null, offsets: null });

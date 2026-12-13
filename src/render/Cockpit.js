@@ -116,6 +116,15 @@ export const STYLES = Object.freeze({
     shifter: 'auto', handbrake: 'button', cluster: 'twin', aux: null, screen: 'suv',
     sleeve: 0x3b4a5c, cuff: 0x2b3746, glove: 0xc68a64, gloveAccent: 0x222222,
   },
+  // Mid-engine supercar (Strada V8): low-roof dark Alcantara cabin, Rosso accents, GT wheel and paddle shift.
+  supercar: {
+    scale: 0.84, y: 0.055, z: 0.04, eye: { x: DRIVER_X, y: 1.075, z: 0.29 }, headPitch: -0.075,
+    dash: 0x1a1c20, trim: 0x26282e, headliner: 0x1a1c20, carpet: 0x121316, seat: 0x181a1e, seatAccent: 0xc81e1e,
+    cage: null, cageLayout: null, strip: false, extinguisher: false, seatType: 'race',
+    wheelType: 'gt', wheelStripe: null, rim: 0x1a1c20, spoke: 0x2c2f36,
+    shifter: 'paddles', handbrake: 'button', cluster: 'race', aux: null,
+    sleeve: 0x18191b, cuff: 0x0d0d0d, glove: 0x121212, gloveAccent: 0xc81e1e,
+  },
 });
 
 /** The driver's eye in the car's chassis space for a style (the cockpit camera's position). */

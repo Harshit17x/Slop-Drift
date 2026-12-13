@@ -111,6 +111,7 @@ export function createCarModel(carId, options = {}) {
       width: car.tuning?.inertiaBox?.width,
       chassisOffsetY: 0,
       underglowY: car.underglowY ?? (car.cockpit === 'suv' ? 0.36 : 0.12),
+      underglow: options.underglow ?? car.underglow,
     });
   model.userData.visualCarId = car.id;
   model.userData.visualReady = hasCarModel(car.id);
@@ -182,28 +183,6 @@ function makeFinish(material, car, hasVertexColors) {
         vertexAoStrength: finish.vertexAoStrength ?? 0,
         grainStrength: finish.grainStrength ?? 0,
       });
-    } else if (finish.chromaCoatMask) {
-      // Keep full lacquer clearcoat on saturated body paint and sleek gloss on dark baked glass,
-      // while blending desaturated trim seams and light plates cleanly with matte Trim.
-      copy.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `
-          float _coatMask = 1.0;
-          {
-            float _chroma = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) - min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
-            float _luma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-            float _isPaint = smoothstep(0.04, 0.14, _chroma);
-            float _isGlass = (1.0 - _isPaint) * smoothstep(0.08, 0.02, _luma) * 0.55;
-            _coatMask = max(_isPaint, _isGlass);
-            metalnessFactor *= _isPaint;
-            roughnessFactor = mix(0.55, roughnessFactor, _coatMask);
-          }
-          #include <lights_physical_fragment>
-          #ifdef USE_CLEARCOAT
-            material.clearcoat *= _coatMask;
-            material.clearcoatRoughness = clamp(mix(0.45, material.clearcoatRoughness, _coatMask), 0.0525, 0.65);
-          #endif`);
-      };
-      copy.customProgramCacheKey = () => 'scan-chroma-coat-v1';
     } else if (finish.saturation && finish.saturation !== 1) {
       // Legacy fallback for un-rebuilt baked scans.
       const amount = finish.saturation.toFixed(3);
@@ -259,6 +238,7 @@ export class ModelCar extends ProceduralCar {
           this.paintMaterials.push(copy);
         }
         if (copy.userData.role === 'tail') this.tailMaterial = copy;
+        if (copy.userData.role === 'reverse') this.reverseLampMaterial = copy;
         if (copy.userData.role === 'rim') {
           this.rimMaterial = copy;
           this.rimMaterials.push(copy);
@@ -298,7 +278,7 @@ export class ModelCar extends ProceduralCar {
       this.chassis.add(body);
       this.bodyMesh = body;
       // Exterior cabin sits behind the glass. CarVisual swaps it for the animated driver layout.
-      const exteriorCabin = template.getObjectByName('ROXX_cabin') || template.getObjectByName('GT3R_ExteriorCabin') || template.getObjectByName('Tokyo_ExteriorCabin') || template.getObjectByName('RJ_ExteriorCabin');
+      const exteriorCabin = template.getObjectByName('ROXX_cabin') || template.getObjectByName('GT3R_ExteriorCabin') || template.getObjectByName('Tokyo_ExteriorCabin') || template.getObjectByName('RJ_ExteriorCabin') || template.getObjectByName('Strada_ExteriorCabin');
       if (exteriorCabin) this.chassis.add(instance(exteriorCabin));
     } else {
       body = new THREE.Group();
@@ -357,6 +337,12 @@ export class ModelCar extends ProceduralCar {
         }
         wheel.add(mesh);
         pivot.add(wheel);
+        const caliperNode = template.getObjectByName(`caliper_${nodeName.slice('wheel_'.length)}`);
+        if (caliperNode) {
+          const caliper = instance(caliperNode);
+          caliper.position.copy(caliperNode.position).sub(node.position);
+          pivot.add(caliper);
+        }
         this.add(pivot);
         this.wheels.set(key, wheel);
         this.wheelPivots.set(key, pivot);
@@ -381,9 +367,13 @@ export class ModelCar extends ProceduralCar {
         mesh.scale.setScalar(scale);
         mesh.updateMatrixWorld(true);
         const centre = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
-        if (Math.abs(centre.y) > 0.005 || Math.abs(centre.z) > 0.005) {
-          mesh.position.set(0, -centre.y, -centre.z);
-          wheel.position.set(0, centre.y, centre.z);
+        const dx = Math.abs(centre.x) > 0.005 ? centre.x : 0;
+        const dy = Math.abs(centre.y) > 0.005 ? centre.y : 0;
+        const dz = Math.abs(centre.z) > 0.005 ? centre.z : 0;
+        if (dx || dy || dz) {
+          pivot.position.x += dx;
+          mesh.position.set(-dx, -dy, -dz);
+          wheel.position.set(0, dy, dz);
         }
         wheel.add(mesh);
         pivot.add(wheel);

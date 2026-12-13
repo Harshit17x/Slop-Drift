@@ -23,6 +23,7 @@ const DEFAULT = [
   'src/assets/cars/thar.glb',
   'src/assets/cars/raijin.glb',
   'src/assets/cars/tokyo.glb',
+  'src/assets/cars/strada.glb',
   'src/assets/cars/rally-kit.glb',
   'src/assets/maps/apex-pylon.glb',
   'src/assets/maps/apex-grid-gt.glb',
@@ -40,7 +41,7 @@ function extensionsUsed(file) {
 }
 
 const files = process.argv.slice(2).length ? process.argv.slice(2) : DEFAULT.map((f) => path.join(root, f));
-const gltfpack = path.join(root, 'node_modules', '.bin', 'gltfpack');
+const gltfpackCli = path.join(root, 'node_modules', 'gltfpack', 'cli.js');
 for (const file of files) {
   if (extensionsUsed(file).includes('EXT_meshopt_compression')) {
     console.log(`skip  ${path.relative(root, file)} (already compressed)`);
@@ -48,7 +49,7 @@ for (const file of files) {
   }
   const before = statSync(file).size;
   const tmp = `${file}.tmp.glb`;
-  execFileSync(gltfpack, ['-i', file, '-o', tmp, ...FLAGS], { stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync(process.execPath, [gltfpackCli, '-i', file, '-o', tmp, ...FLAGS], { stdio: ['ignore', 'ignore', 'inherit'] });
   renameSync(tmp, file);
   const after = statSync(file).size;
   console.log(`done  ${path.relative(root, file)}  ${(before / 1024).toFixed(0)} KB -> ${(after / 1024).toFixed(0)} KB`);

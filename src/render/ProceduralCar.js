@@ -559,17 +559,20 @@ export class ProceduralCar extends THREE.Group {
     this.glowColor = new THREE.Color();
     this.glowTube = new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false });
     // Strip end points in chassis space: between the wheel arches on each side, and across both bumpers.
+    const ug = this.options.underglow;
     const y = this.options.underglowY ?? 0.07;
-    const side = width / 2 - 0.17;
-    const runStart = frontAxleZ + 0.47;
-    const runEnd = rearAxleZ - 0.47;
-    const front = frontAxleZ - 0.62;
-    const rear = rearAxleZ + 0.56;
+    const side = ug?.sideX ?? (width / 2 - 0.17);
+    const runStart = ug?.runStartZ ?? (frontAxleZ + 0.47);
+    const runEnd = ug?.runEndZ ?? (rearAxleZ - 0.47);
+    const front = ug?.frontZ ?? (frontAxleZ - 0.62);
+    const rear = ug?.rearZ ?? (rearAxleZ + 0.56);
+    const frontHalf = ug?.frontHalfWidth ?? 0.5;
+    const rearHalf = ug?.rearHalfWidth ?? 0.5;
     this.glowStrips = [
       [new THREE.Vector3(-side, y, runStart), new THREE.Vector3(-side, y, runEnd)],
       [new THREE.Vector3(side, y, runStart), new THREE.Vector3(side, y, runEnd)],
-      [new THREE.Vector3(-0.5, y, front), new THREE.Vector3(0.5, y, front)],
-      [new THREE.Vector3(-0.5, y, rear), new THREE.Vector3(0.5, y, rear)],
+      [new THREE.Vector3(-frontHalf, y, front), new THREE.Vector3(frontHalf, y, front)],
+      [new THREE.Vector3(-rearHalf, y, rear), new THREE.Vector3(rearHalf, y, rear)],
     ];
     const tubes = this.glowStrips.map(([a, b]) => {
       const length = a.distanceTo(b);

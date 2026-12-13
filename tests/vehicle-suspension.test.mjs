@@ -73,6 +73,7 @@ function circle(radius, speed) {
 /** Real-world bands by type (see the references in the suspension notes of cars.js). */
 const BANDS = {
   gt: { ride: [2.5, 4.0], roll: [0.3, 0.8] }, // GT3 race car, little aero at these speeds
+  strada: { ride: [2.0, 3.2], roll: [0.6, 1.4] }, // mid-engine twin-turbo V8 supercar
   hatch: { ride: [1.4, 2.2], roll: [1.2, 2.5] }, // gravel rally car
   tokyo: { ride: [1.6, 2.4], roll: [1.0, 2.2] }, // coilover rally-drift sedan
   thar: { ride: [1.1, 1.8], roll: [3.5, 6.5] }, // body-on-frame SUV
@@ -199,13 +200,18 @@ for (const car of CARS) {
 }
 
 console.log('\nOrdering between cars');
-check('roll gradient: GT3 < rally hatch / Tokyo sedan < 4x4', m.gt.rollGrad < m.hatch.rollGrad && m.gt.rollGrad < m.tokyo.rollGrad &&
+check('roll gradient: GT3 < Strada < rally hatch / Tokyo sedan < 4x4', m.gt.rollGrad < m.strada.rollGrad &&
+  m.strada.rollGrad < m.hatch.rollGrad && m.strada.rollGrad < m.tokyo.rollGrad &&
   m.hatch.rollGrad < m.thar.rollGrad && m.tokyo.rollGrad < m.thar.rollGrad,
-  `${m.gt.rollGrad.toFixed(2)} / ${m.hatch.rollGrad.toFixed(2)} / ${m.tokyo.rollGrad.toFixed(2)} / ${m.thar.rollGrad.toFixed(2)}`);
-check('ride frequency: GT3 stiffest, 4x4 softest', ['hatch', 'tokyo', 'thar'].every((id) => m.gt.rideF > m[id].rideF) &&
-  ['hatch', 'tokyo', 'gt'].every((id) => m.thar.rideF < m[id].rideF));
-check('brake dive: GT3 least, 4x4 most', ['hatch', 'tokyo', 'thar'].every((id) => m.gt.diveGrad < m[id].diveGrad) &&
-  ['hatch', 'tokyo', 'gt'].every((id) => m.thar.diveGrad > m[id].diveGrad));
+  `${m.gt.rollGrad.toFixed(2)} / ${m.strada.rollGrad.toFixed(2)} / ${m.hatch.rollGrad.toFixed(2)} / ${m.tokyo.rollGrad.toFixed(2)} / ${m.thar.rollGrad.toFixed(2)}`);
+check('ride frequency: GT3 stiffest, Strada above street cars, 4x4 softest',
+  ['strada', 'hatch', 'tokyo', 'thar'].every((id) => m.gt.rideF > m[id].rideF) &&
+  ['hatch', 'tokyo', 'thar'].every((id) => m.strada.rideF > m[id].rideF) &&
+  ['hatch', 'tokyo', 'strada', 'gt'].every((id) => m.thar.rideF < m[id].rideF));
+check('brake dive: GT3 least, Strada stiffer than street cars, 4x4 most',
+  ['strada', 'hatch', 'tokyo', 'thar'].every((id) => m.gt.diveGrad < m[id].diveGrad) &&
+  ['hatch', 'tokyo', 'thar'].every((id) => m.strada.diveGrad < m[id].diveGrad) &&
+  ['hatch', 'tokyo', 'strada', 'gt'].every((id) => m.thar.diveGrad > m[id].diveGrad));
 check('4x4 carries more of its load transfer at the front than its weight (understeer for safety)', m.thar.lltdF > m.thar.front + 0.03,
   `${(m.thar.lltdF * 100).toFixed(0)} % vs ${(m.thar.front * 100).toFixed(0)} %`);
 check('drift cars keep a near-neutral split (LLTD within 5 % of weight)', ['hatch', 'tokyo'].every((id) => Math.abs(m[id].lltdF - m[id].front) < 0.05));
