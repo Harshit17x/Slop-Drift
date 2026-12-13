@@ -76,6 +76,10 @@ export class WaterView {
     this.group = new THREE.Group();
     this.group.name = 'Water';
     const grid = world.grid;
+    // Bilinear interpolation cannot go below the lowest grid node. On dry maps
+    // skip both texture bakes and keep the unused shader out of prewarming.
+    this.hasWater = false;
+    if (grid.minHeight >= world.waterLevel) return;
     const size = grid.half * 2;
 
     // Water depth, 0 on dry land, 1 at 5 m or deeper.
@@ -91,6 +95,7 @@ export class WaterView {
       }
     }
     this.hasWater = wet > 0;
+    if (!this.hasWater) return;
     this.depthTexture = new THREE.DataTexture(depth, DEPTH_SIZE, DEPTH_SIZE, THREE.RedFormat, THREE.UnsignedByteType);
     this.depthTexture.magFilter = THREE.LinearFilter;
     this.depthTexture.minFilter = THREE.LinearFilter;
@@ -128,26 +133,28 @@ export class WaterView {
     this.mesh.name = 'WaterSurface';
     this.mesh.position.y = world.waterLevel;
     this.mesh.renderOrder = 2;
-    this.mesh.visible = this.hasWater;
     this.group.add(this.mesh);
   }
 
   update(dt) {
+    if (!this.hasWater) return;
     this.material.uniforms.uTime.value += dt;
   }
 
   /** Optional: match the glint and reflected tint to the current sky. */
   setSun(direction = DEFAULT_DIRECTION, sunColor = DEFAULT_SUN, skyColor = DEFAULT_SKY) {
+    if (!this.hasWater) return;
     this.material.uniforms.uSunDirection.value.copy(direction).normalize();
     if (sunColor) this.material.uniforms.uSunColor.value.copy(sunColor);
     if (skyColor) this.material.uniforms.uSkyColor.value.copy(skyColor);
   }
 
   dispose() {
+    this.group.parent?.remove(this.group);
+    if (!this.hasWater) return;
     this.mesh.geometry.dispose();
     this.material.dispose();
     this.depthTexture.dispose();
     this.noiseTexture.dispose();
-    this.group.parent?.remove(this.group);
   }
 }

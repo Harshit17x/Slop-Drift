@@ -10,6 +10,7 @@
 // tables sampled from the kit's own follow(p). Backdrop hills and clouds are always up; windmill sails turn; clouds
 // drift. resetPopups() folds everything again (all but the start area).
 import * as THREE from 'three';
+import { nextTask } from '../core/yield.js';
 import { paperTextures, paperMaterial, PAPER_LIGHT, FlapSpring } from '../vendor/papercraft/paperkit-3d.js';
 import { printCard } from '../vendor/papercraft/paperkit-2d.js';
 import { createRandom, Noise2D } from '../world/noise.js';
@@ -375,14 +376,17 @@ export class PaperScene {
     this.lastCar = { x: 0, z: 0, set: false };
     this.startFrame = this.road.frameAt(0, {});
     this.ready = build ? this.build().catch((error) => console.error('Paper Vale: scenery build failed', error)) : Promise.resolve();
-    if (!build) this.plan();
+    if (!build) {
+      // Headless callers need the complete layout before the constructor returns.
+      for (const _ of this.planSteps()) { /* run synchronously */ }
+    }
   }
 
   /** Index the road and lay out every piece (no printing). Same result at every quality but for thinned decor. */
-  plan() {
+  *planSteps() {
     this.indexRoad();
     for (const id of Object.keys(SPECS)) this.kinds.set(id, { id, spec: SPECS[id], placements: [] });
-    this.layout();
+    yield* this.layout();
     this.thinDecor();
   }
 
@@ -395,7 +399,6 @@ export class PaperScene {
 
   async build() {
     const t0 = performance.now();
-    const yieldFrame = () => new Promise((resolve) => setTimeout(resolve));
     PAPER_LIGHT.leak.value.set(PR.PAL.leak);
     PAPER_LIGHT.transTint.value.set('#ffc890');
     const renderer = this.renderer || { capabilities: { getMaxAnisotropy: () => 4 } };
@@ -403,9 +406,17 @@ export class PaperScene {
     this.track(this.paper.map);
     this.track(this.paper.normalMap);
 
-    this.plan();
+    // Let the loading screen paint between expensive groups without waiting for
+    // a whole animation frame or a throttled timer when the tab is hidden.
+    let batchStart = t0;
+    for (const _ of this.planSteps()) {
+      if (performance.now() - batchStart >= 16) {
+        await nextTask();
+        batchStart = performance.now();
+      }
+    }
     const tLayout = performance.now();
-    await yieldFrame();
+    await nextTask();
 
     let batch = 0;
     this.kindMs = {};
@@ -416,7 +427,7 @@ export class PaperScene {
       const dk = performance.now() - tk;
       this.kindMs[kind.id] = Math.round(dk);
       batch += dk;
-      if (batch > 60) { batch = 0; await yieldFrame(); }
+      if (batch >= 16) { batch = 0; await nextTask(); }
     }
     this.buildPond();
     this.buildExtras();
@@ -663,29 +674,32 @@ export class PaperScene {
     const n = Math.ceil(L / ROAD_STEP);
     this.roadN = n;
     this.rsx = new Float32Array(n); this.rsz = new Float32Array(n); this.rsw = new Float32Array(n);
-    this.roadHash = new Map();
+    // Index by row. A field-border query spans 17 x 17 cells, most of them empty.
+    this.roadRows = new Map();
+    this.roadColumns = new Int32Array(n);
     const f = {};
     for (let i = 0; i < n; i++) {
       road.frameAt(i * ROAD_STEP, f);
       this.rsx[i] = f.x; this.rsz[i] = f.z; this.rsw[i] = f.halfWidth;
-      const key = this.roadKey(Math.floor(f.x / ROAD_CELL), Math.floor(f.z / ROAD_CELL));
-      let bucket = this.roadHash.get(key);
-      if (!bucket) this.roadHash.set(key, bucket = []);
+      const row = Math.floor(f.z / ROAD_CELL);
+      this.roadColumns[i] = Math.floor(f.x / ROAD_CELL);
+      let bucket = this.roadRows.get(row);
+      if (!bucket) this.roadRows.set(row, bucket = []);
       bucket.push(i);
     }
   }
-
-  roadKey(cx, cz) { return (cx + 4096) * 8192 + (cz + 4096); }
 
   /** Distance from (x, z) to the nearest asphalt edge, looking `reach` metres round (Infinity if none in reach). */
   asphaltGap(x, z, reach = 40) {
     const k = Math.ceil(reach / ROAD_CELL), cx = Math.floor(x / ROAD_CELL), cz = Math.floor(z / ROAD_CELL);
     let best = Infinity;
-    for (let dz = -k; dz <= k; dz++) for (let dx = -k; dx <= k; dx++) {
-      const bucket = this.roadHash.get(this.roadKey(cx + dx, cz + dz));
+    for (let row = cz - k; row <= cz + k; row++) {
+      const bucket = this.roadRows.get(row);
       if (!bucket) continue;
       for (const i of bucket) {
-        const d = Math.hypot(this.rsx[i] - x, this.rsz[i] - z) - this.rsw[i];
+        if (Math.abs(this.roadColumns[i] - cx) > k) continue;
+        const dx = this.rsx[i] - x, dz = this.rsz[i] - z;
+        const d = Math.sqrt(dx * dx + dz * dz) - this.rsw[i];
         if (d < best) best = d;
       }
     }
@@ -713,7 +727,7 @@ export class PaperScene {
       if (!bucket) continue;
       for (const o of bucket) {
         const f = tall && o.tall ? 0.82 : 0.58;
-        if (Math.hypot(o.x - x, o.z - z) < (o.r + r) * f) return false;
+        if ((o.x - x) ** 2 + (o.z - z) ** 2 < ((o.r + r) * f) ** 2) return false;
       }
     }
     return true;
@@ -727,7 +741,7 @@ export class PaperScene {
   }
 
   inClearing(x, z, r) {
-    for (const c of this.clearings) if (Math.hypot(c.x - x, c.z - z) < c.r + r) return true;
+    for (const c of this.clearings) if ((c.x - x) ** 2 + (c.z - z) ** 2 < (c.r + r) ** 2) return true;
     return false;
   }
 
@@ -899,7 +913,7 @@ export class PaperScene {
     return 'meadow';
   }
 
-  layout() {
+  *layout() {
     this.occ = new Map();
     const L = this.road.length;
     const hw = 5 + 1.2;
@@ -915,6 +929,7 @@ export class PaperScene {
     this.placeOrchard();
     this.placePasture();
     SET.placePastureWalls(this);
+    yield;
 
     // roadside groups on both sides, thinning out with distance
     const bands = [
@@ -933,10 +948,13 @@ export class PaperScene {
           if (!skip) this.placeGroup(this.composition(zone, b.band), s, lateral, side, { spread: 1 + b.band * 0.25 });
           s += (b.spacing / this.density) * (0.75 + this.random() * 0.5);
         }
+        yield;
       }
     }
     SET.placeFieldBorders(this);
+    yield;
     SET.placeFieldFill(this);
+    yield;
     this.placeGroves();
     this.placeBackdrop();
     SET.placeSky(this);

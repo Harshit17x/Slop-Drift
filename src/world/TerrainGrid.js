@@ -235,8 +235,9 @@ export class TerrainGrid {
           const u = clamp(((x - ax) * abx + (z - az) * abz) / lengthSq, 0, 1);
           const dx = x - (ax + abx * u);
           const dz = z - (az + abz * u);
-          const distance = Math.hypot(dx, dz);
-          if (distance > extent) return;
+          const distanceSq = dx * dx + dz * dz;
+          if (distanceSq > extent * extent) return;
+          const distance = Math.sqrt(distanceSq);
           const rx = road.rx[i] + (road.rx[j] - road.rx[i]) * u;
           const rz = road.rz[i] + (road.rz[j] - road.rz[i]) * u;
           const lateral = clamp(dx * rx + dz * rz, -bedHalf, bedHalf);

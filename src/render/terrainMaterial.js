@@ -681,45 +681,59 @@ export function createTerrainMaterial(shared, { heightMap, lodStep, skirtDepth }
   return material;
 }
 
+// Each octave reuses the same lattice and interpolation weights across every row
+// and column. Wrap the final interval back to the first sample for a seamless tile.
+function addNoiseOctave(field, size, lattice, period, amplitude) {
+  const left = new Uint16Array(size);
+  const right = new Uint16Array(size);
+  const weight = new Float64Array(size);
+  for (let i = 0; i < size; i += 1) {
+    const coord = (i / size) * period;
+    left[i] = Math.floor(coord);
+    right[i] = (left[i] + 1) % period;
+    const t = coord - left[i];
+    weight[i] = t * t * (3 - 2 * t);
+  }
+  for (let y = 0; y < size; y += 1) {
+    const rowA = left[y] * period;
+    const rowB = right[y] * period;
+    const v = weight[y];
+    for (let x = 0; x < size; x += 1) {
+      const u = weight[x];
+      const a = lattice[rowA + left[x]];
+      const b = lattice[rowA + right[x]];
+      const c = lattice[rowB + left[x]];
+      const d = lattice[rowB + right[x]];
+      field[y * size + x] += (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * amplitude;
+    }
+  }
+}
+
 /** 256x256 RGBA texture of tiling fractal value noise, one independent pattern per channel. */
 export function createNoiseTexture(seed = 7) {
   const size = 256;
   const data = new Uint8Array(size * size * 4);
-  const lattice = (ix, iy, period, salt) => {
-    const x = ((ix % period) + period) % period;
-    const y = ((iy % period) + period) % period;
-    let h = (seed + salt * 7919) ^ Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-  };
-  const value = (x, y, period, salt) => {
-    const x0 = Math.floor(x);
-    const y0 = Math.floor(y);
-    const tx = x - x0;
-    const ty = y - y0;
-    const u = tx * tx * (3 - 2 * tx);
-    const v = ty * ty * (3 - 2 * ty);
-    const a = lattice(x0, y0, period, salt);
-    const b = lattice(x0 + 1, y0, period, salt);
-    const c = lattice(x0, y0 + 1, period, salt);
-    const d = lattice(x0 + 1, y0 + 1, period, salt);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-  };
+  // Hash each lattice point once per octave. Keep full precision until the final byte conversion.
+  const field = new Float64Array(size * size);
   for (let channel = 0; channel < 4; channel += 1) {
-    for (let y = 0; y < size; y += 1) {
-      for (let x = 0; x < size; x += 1) {
-        let total = 0;
-        let amplitude = 0.5;
-        let period = 4;
-        for (let octave = 0; octave < 5; octave += 1) {
-          total += value((x / size) * period, (y / size) * period, period, channel * 13 + octave) * amplitude;
-          amplitude *= 0.5;
-          period *= 2;
+    field.fill(0);
+    for (let octave = 0; octave < 5; octave += 1) {
+      const period = 4 << octave;
+      const salt = channel * 13 + octave;
+      const lattice = new Float64Array(period * period);
+      for (let y = 0; y < period; y += 1) {
+        for (let x = 0; x < period; x += 1) {
+          let h = (seed + salt * 7919) ^ Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
+          h = Math.imul(h ^ (h >>> 13), 1274126177);
+          lattice[y * period + x] = ((h ^ (h >>> 16)) >>> 0) / 4294967295;
         }
-        // Stretch the contrast: the raw sum clusters around the middle.
-        const stretched = Math.min(1, Math.max(0, (total / 0.96875 - 0.5) * 1.7 + 0.5));
-        data[(y * size + x) * 4 + channel] = Math.round(stretched * 255);
       }
+      addNoiseOctave(field, size, lattice, period, 0.5 ** (octave + 1));
+    }
+    for (let i = 0; i < field.length; i += 1) {
+      // Stretch the contrast: the raw sum clusters around the middle.
+      const stretched = Math.min(1, Math.max(0, (field[i] / 0.96875 - 0.5) * 1.7 + 0.5));
+      data[i * 4 + channel] = Math.round(stretched * 255);
     }
   }
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -756,25 +770,7 @@ export function createPaperFibreTexture(seed = 11) {
       for (let i = 0; i < lattice.length; i += 1) lattice[i] = random();
       const amplitude = 1 / (octave + 1);
       total += amplitude;
-      for (let y = 0; y < size; y += 1) {
-        const gy = (y / size) * period;
-        const y0 = Math.floor(gy);
-        const ty = gy - y0;
-        const v = ty * ty * (3 - 2 * ty);
-        const rowA = (y0 % period) * period;
-        const rowB = ((y0 + 1) % period) * period;
-        for (let x = 0; x < size; x += 1) {
-          const gx = (x / size) * period;
-          const x0 = Math.floor(gx);
-          const tx = gx - x0;
-          const u = tx * tx * (3 - 2 * tx);
-          const a = lattice[rowA + (x0 % period)];
-          const b = lattice[rowA + ((x0 + 1) % period)];
-          const c = lattice[rowB + (x0 % period)];
-          const d = lattice[rowB + ((x0 + 1) % period)];
-          field[y * size + x] += (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * amplitude;
-        }
-      }
+      addNoiseOctave(field, size, lattice, period, amplitude);
     });
     for (let i = 0; i < field.length; i += 1) field[i] /= total;
     return field;

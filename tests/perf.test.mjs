@@ -2,6 +2,11 @@
 // Dynamic resolution steps down on slow frames, recovers when calm and backs off when it flip-flops;
 // the renderer never asks three.js for the removed PCFSoft shadows (that recompiled every shader on frame one).
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { Group } from 'three';
+import { WaterView } from '../src/render/WaterView.js';
+import { TerrainGrid } from '../src/world/TerrainGrid.js';
+import { createNoiseTexture, createPaperFibreTexture } from '../src/render/terrainMaterial.js';
 import { PIXEL_FLOOR, RENDER_SCALE, TOUCH_PIXEL_CAP, createRenderScale, pixelRatioBounds, stepRenderScale } from '../src/core/renderScale.js';
 import { QUALITY_PRESETS, isSoftwareRenderer } from '../src/config.js';
 
@@ -53,6 +58,40 @@ check('a drop right after a step up doubles the wait', s.calmNeeded === RENDER_S
   check('a software renderer gets no MSAA', isSoftwareRenderer(gl('Google SwiftShader')) && isSoftwareRenderer(gl('llvmpipe (LLVM 15)')));
   check('Chromebook and phone GPUs keep MSAA', !isSoftwareRenderer(gl('Mesa Intel(R) UHD Graphics 600')) && !isSoftwareRenderer(gl('Mali-G72')) && !isSoftwareRenderer(gl('Adreno (TM) 610')));
   check('a tiny texture limit gets no MSAA', isSoftwareRenderer(gl('Some GPU', 2048)));
+}
+
+// Dry maps must not pay for depth sampling, ripple textures or a shader during prewarm.
+{
+  const grid = new TerrainGrid({ size: 3, cell: 1 });
+  const world = { grid, waterLevel: 0, config: { seed: 7 } };
+  const scene = new Group();
+  const dry = new WaterView({ world });
+  scene.add(dry.group);
+  dry.setSun();
+  dry.update(0.1);
+  check('dry terrain skips water resources', !dry.hasWater && !dry.group.children.length && !dry.depthTexture && !dry.noiseTexture);
+  dry.dispose();
+  check('a dry map still detaches its water group', !scene.children.length);
+
+  grid.heights[4] = -5;
+  grid.updateRange();
+  const wet = new WaterView({ world });
+  wet.setSun();
+  wet.update(0.1);
+  check('a submerged valley keeps its water surface and ripples', wet.hasWater && wet.mesh.visible
+    && wet.depthTexture.image.data.some(v => v > 0) && wet.material.uniforms.uTime.value === 0.1);
+  wet.dispose();
+}
+
+// Byte-for-byte reference from the original per-pixel noise calculations.
+{
+  const digest = texture => {
+    const hex = createHash('sha256').update(texture.image.data).digest('hex');
+    texture.dispose();
+    return hex;
+  };
+  check('terrain noise keeps its seeded pattern', digest(createNoiseTexture(7)) === 'c4a4a931d18d3ebb348398a9207b0d4f81eca37ec1a26a335b940e5ab96f508b');
+  check('paper fibre keeps its seeded pattern', digest(createPaperFibreTexture(11)) === 'bc6f75d7d7e8fbefd2fb057135ae460faa75a9e03de5e2adab7b0909bbe79625');
 }
 
 for (const file of ['src/core/Game.js', 'src/ui/TitleFx.js']) {
