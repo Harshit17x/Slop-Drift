@@ -2123,6 +2123,11 @@ export class Game {
     }
     if (this.state !== 'running' && this.state !== 'countdown') return;
     if (input.camera) this.cameraRig.cycle();
+    if (input.signal && this.car.lights?.gt) {
+      this.car.lights.toggleSignal(input.signal);
+      const signal = this.car.lights.signal;
+      this.hud.toast(signal === 2 ? 'Hazards' : signal < 0 ? 'Left signal' : signal > 0 ? 'Right signal' : 'Signals off', 'info');
+    }
     if (input.headlights) {
       // The lamp switch: off, dipped (low) beam, main (high) beam.
       this.headlightsWanted = this.car.cycleHeadlights();
@@ -2485,8 +2490,11 @@ export class Game {
     // Same for Drive Now, whose region picture covers the whole view (it cost ~12 ms a frame for nothing).
     if (this.state === 'menu' && this.hud.coversWorld?.()) return;
 
-    this.car.setInteriorView(this.cameraRig.mode === 'cockpit' && (this.state === 'running' || this.state === 'countdown' || paused));
-    this.car.sync(state, paused ? 0 : dt, this.nitro / Math.max(1, this.nitroCapacity || 1));
+    // The camera starts outside during a blend. Keep the wheels and shell in view until it reaches the cabin.
+    const enteringGT = this.car.carId === 'gt' && !this.cameraRig.needsSnap && this.cameraRig.blendTime < 0.72;
+    this.car.setInteriorView(this.cameraRig.mode === 'cockpit' && !enteringGT && (this.state === 'running' || this.state === 'countdown' || paused));
+    this.car.sync(state, paused ? 0 : dt, this.nitro / Math.max(1, this.nitroCapacity || 1),
+      this.world.apex?.wetness ?? (this.map?.id === 'jungle' ? 1 : 0), this.apexMeeting?.service?.phase === 'service');
     if (this.state === 'menu') {
       if (this.hud.isHomeActive?.()) {
         // Home: camera fixed straight up the road (always clear of roadside buildings), car framed right of
@@ -2549,6 +2557,9 @@ export class Game {
     this.landmarks?.update?.(camera);
     this.roads.jungle?.update(camera.position);
     if (this.state !== 'replay') this.updateHud(state);
+    if (this.car.interior && !photoCamera && !paused) {
+      this.car.cockpit?.rearView?.update(this.renderer, this.scene, state, dt, this.isLowQuality());
+    }
     // The weekend's depth-of-field photo renders itself; everything else draws normally.
     // Bloodmoon Crimson draws the frame as pixel art (render/pixel/PixelPass.js).
     if (this.pixelPass) {

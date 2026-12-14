@@ -169,12 +169,14 @@ export class CarVisual {
    * @param {import('../core/contracts.js').VehicleState} state
    * @param {number} [dt]  Frame time, for the interior animation.
    */
-  sync(state, dt = 1 / 60, chargeFraction = 1) {
+  sync(state, dt = 1 / 60, chargeFraction = 1, wetness = 0, pitService = false) {
     this.model.position.copy(state.position);
     this.model.quaternion.copy(state.quaternion);
     this.model.setSteering(state.steerAngle);
     const reversing = state.gear === 'R';
-    this.lights.update({ braking: state.brake > 0.05 && !reversing, reversing, night: this.night }, dt);
+    // VehicleState.brake already follows the remapped pedal in reverse.
+    const braking = state.brake > 0.05 && (!reversing || this.carId === 'gt');
+    this.lights.update({ braking, reversing, night: this.night, wetness }, dt);
     for (let i = 0; i < 4; i += 1) {
       const wheel = state.wheels[i];
       this.model.setSuspension(WHEEL_KEYS[i], wheel.compression);
@@ -187,7 +189,7 @@ export class CarVisual {
     smoothBodyPose(this.bodyPose, this.bodyPoseTarget, dt);
     this.model.setBodyDynamics?.(this.bodyPose);
     this.nitroJets.update(dt, state.boosting, chargeFraction);
-    if (this.interior) this.cockpit.update(state, dt);
+    if (this.interior) this.cockpit.update(state, dt, this.lights, pitService);
 
     let grounded = 0;
     // Mean contact height: the highest wheel (one tyre on a kerb) left the blob floating under the car.

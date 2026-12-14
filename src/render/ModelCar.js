@@ -4,6 +4,7 @@ import { hasRallyKit, loadRallyKit } from './RallyKit.js';
 import { ProceduralCar } from './ProceduralCar.js';
 import { computeCarPaintBounds, PAINT_MODES, patchCarPaint, setCarPaintUniforms } from './carPaintShader.js';
 import { patchUnderglow } from './underglowLight.js';
+import { prepareGT3R } from './GT3R.js';
 import { CARS, getCar } from '../vehicle/cars.js';
 
 // Cars built in Blender (tools/blender/cars/): a GLB with nodes body, wheel_FL, wheel_FR, wheel_RL,
@@ -158,6 +159,9 @@ function makeFinish(material, car, hasVertexColors) {
       depthWrite: !finish.transparent,
       vertexColors: useAo,
     };
+    if (finish.panelMask) {
+      params.map = params.emissiveMap = params.metalnessMap = params.roughnessMap = null;
+    }
     if (params.map) params.map.colorSpace = THREE.SRGBColorSpace;
     if (finish.normalDetail && material.normalMap) {
       params.normalMap = material.normalMap;
@@ -176,7 +180,7 @@ function makeFinish(material, car, hasVertexColors) {
 
     if (finish.paintMode || useAo || finish.grainStrength) {
       patchCarPaint(copy, {
-        mode,
+        mode, panelMask: finish.panelMask,
         paintMetalness: finish.defaultMetalness ?? finish.metalness ?? 0.35,
         paintRoughness: finish.defaultRoughness ?? finish.roughness ?? 0.18,
         paintClearcoat: finish.clearcoat ?? 0.9,
@@ -211,9 +215,21 @@ function makeFinish(material, car, hasVertexColors) {
 }
 
 export class ModelCar extends ProceduralCar {
+  // RemotePlayers uses the compact lamp API without a CarLights rig.
+  setBraking(on) {
+    if (!this.gtLamps) return super.setBraking(on);
+    this.gtLamps.Stop.emissiveIntensity = on ? 2.4 : 0;
+  }
+
+  setHeadlamps(on) {
+    super.setHeadlamps(on);
+    if (this.gtLamps) this.gtLamps.Tail.emissiveIntensity = on ? 0.95 : 0;
+  }
+
   build() {
     const { car, template } = this.options;
     this.carDef = car;
+    if (car.id === 'gt') prepareGT3R(template);
     this.chassis = new THREE.Group();
     this.chassis.name = 'CarChassis';
     this.chassis.position.y = this.chassisOffsetY;
@@ -237,6 +253,7 @@ export class ModelCar extends ProceduralCar {
       const key = `${material.uuid}:${hasVertexColors ? 1 : 0}`;
       if (!copies.has(key)) {
         const copy = makeFinish(material, car, hasVertexColors);
+        if (copy.userData.gtLamp) (this.gtLamps ??= {})[copy.userData.gtLamp] = copy;
         if (copy.userData.role === 'paint') {
           this.paintSlot = this.paintSlot || copy;
           this.paintMaterials.push(copy);
@@ -402,7 +419,7 @@ export class ModelCar extends ProceduralCar {
       const clearcoat = paint.clearcoat ?? defs.clearcoat ?? 0.9;
       const clearcoatRoughness = paint.clearcoatRoughness ?? defs.clearcoatRoughness ?? (roughness > 0.28 ? 0.28 : 0.05);
       if (mat.userData.paintMode === PAINT_MODES.MASKED_BODY) {
-        // Keep scalar color/metalness/roughness at 1 on GT_Body so ORM & carbon/glass maps remain untouched.
+        // Masked trim keeps its own finish while the paint uniforms change.
         setCarPaintUniforms(mat, {
           paint,
           paintMetalness: metalness,

@@ -19,6 +19,9 @@ export const KEY_BINDINGS = Object.freeze({
   shiftDown: ['KeyQ'],
   transmission: ['KeyT'],
   headlights: ['KeyH'],
+  signalLeft: ['KeyZ'],
+  signalRight: ['KeyX'],
+  hazards: ['KeyV'],
   neon: ['KeyG'],
   mute: ['KeyM'],
   pause: ['KeyP'],
@@ -44,6 +47,7 @@ export const PAD_BUTTONS = Object.freeze({
 });
 
 const EDGE_ACTIONS = Object.freeze([
+  'signalLeft', 'signalRight', 'hazards',
   'camera', 'respawn', 'transmission', 'headlights', 'neon', 'mute', 'pause', 'debug', 'fullscreen', 'shiftUp', 'shiftDown',
 ]);
 const DRIVING_KEYS = new Set(['throttle', 'brake', 'steerLeft', 'steerRight', 'handbrake', 'boost']);
@@ -672,6 +676,7 @@ export class Input {
       respawn: edges.has('respawn') || Boolean(pad?.respawn),
       transmission: edges.has('transmission') || Boolean(pad?.transmission),
       headlights: edges.has('headlights') || Boolean(pad?.headlights),
+      signal: driving ? (edges.has('hazards') ? 2 : edges.has('signalLeft') ? -1 : edges.has('signalRight') ? 1 : 0) : 0,
       neon: edges.has('neon'),
       mute: edges.has('mute'),
       pause: edges.has('pause') || Boolean(pad?.pause),

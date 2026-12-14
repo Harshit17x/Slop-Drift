@@ -85,6 +85,10 @@ export class Drivetrain {
     this.shifted = false;
     if (this.shiftTimer > 0) this.shiftTimer = Math.max(0, this.shiftTimer - dt);
 
+    // Protect the sequential box against a downshift that would mechanically
+    // over-rev the engine, including when the driven tyres are spinning.
+    const lowerSafe = !t.raceSequential || this.gear <= 1 ||
+      this.wheelRpm(wheelOmega + spinOmega, this.gear - 1) < t.limiterRpm;
     if (auto) {
       if (this.gear >= 1 && this.shiftTimer <= 0) {
         const rpm = this.wheelRpm(wheelOmega, this.gear);
@@ -94,7 +98,7 @@ export class Drivetrain {
         } else if (this.gear > 1) {
           const down = t.downshiftRpmCoast + (t.downshiftRpmPower - t.downshiftRpmCoast) * throttle;
           const lower = this.wheelRpm(wheelOmega, this.gear - 1);
-          if (rpm < down && lower < t.upshiftRpm - 500) this.setGear(this.gear - 1);
+          if (lowerSafe && rpm < down && lower < t.upshiftRpm - 500) this.setGear(this.gear - 1);
         }
       }
     } else if (shiftRequest !== 0 && this.shiftTimer <= 0) {
@@ -103,7 +107,7 @@ export class Drivetrain {
         if (this.gear >= 1) this.setGear(this.gear + 1);
         else if (wheelOmega * this.wheelRadius > -3) this.setGear(1);
       }
-      else if (this.gear > 1) this.setGear(this.gear - 1);
+      else if (this.gear > 1 && lowerSafe) this.setGear(this.gear - 1);
     }
 
     const gear = this.gear;
@@ -125,14 +129,19 @@ export class Drivetrain {
       this.limiter = false;
       this.engineRpm = t.idleRpm;
     } else if (gear === 0) {
+      this.limiter = false;
       this.clutchEngaged = false;
       this.engineRpm = t.idleRpm + throttle * (t.redlineRpm - t.idleRpm) * 0.8;
     } else {
       const wheelRpm = this.wheelRpm(wheelOmega + (gear === -1 ? -spinOmega : spinOmega), gear);
       const launch = t.idleRpm + throttle * (t.launchRpm - t.idleRpm);
-      this.clutchEngaged = wheelRpm >= t.idleRpm * 1.05;
+      // Slip the race clutch up to the requested launch speed in first or
+      // reverse. Locking at idle used to drop almost 3,500 rpm on take-off.
+      const coupling = t.raceSequential && Math.abs(gear) === 1 ? launch : t.idleRpm * 1.05;
+      this.clutchEngaged = wheelRpm >= Math.max(t.idleRpm * 1.05, coupling);
       this.engineRpm = Math.max(wheelRpm, this.clutchEngaged ? t.idleRpm : launch);
-      if (this.engineRpm > t.limiterRpm) this.limiter = true;
+      if (t.raceSequential) this.engineRpm = Math.min(t.limiterRpm, this.engineRpm);
+      if (this.engineRpm > t.limiterRpm || (t.raceSequential && this.engineRpm === t.limiterRpm)) this.limiter = true;
       else if (this.engineRpm < t.limiterRpm - 250) this.limiter = false;
 
       const k = ratio * t.finalDrive / this.wheelRadius;
@@ -140,7 +149,9 @@ export class Drivetrain {
       const direction = gear === -1 ? -1 : 1;
       if (!shifting && throttle > 0 && !this.limiter) {
         const engineTorque = this.torqueAt(this.engineRpm) * (t.torqueByGear?.[gear - 1] ?? 1);
-        force += engineTorque * throttle * k * t.efficiency * direction * boostMultiplier;
+        // Ramp transmitted torque as the slipping carbon clutch takes up.
+        const bite = t.raceSequential && !this.clutchEngaged ? 0.6 + 0.4 * Math.min(1, wheelRpm / coupling) : 1;
+        force += engineTorque * bite * throttle * k * t.efficiency * direction * boostMultiplier;
         if (h) force += Math.min(h.rearMotorTorque, rearW * RPM_PER_RADS / this.engineRpm) * throttle * k * t.efficiency;
       }
       if (!shifting && this.clutchEngaged) {

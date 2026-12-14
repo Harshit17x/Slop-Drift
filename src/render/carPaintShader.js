@@ -72,7 +72,7 @@ export function loadSkinTexture(url, onReady) {
 
 export const PAINT_MODES = Object.freeze({
   SOLID_PAINT: 0, // Solid paint slot (Thar_Paint, Tokyo_Paint, RJ_Paint, ProceduralCar body)
-  MASKED_BODY: 1, // Track GT3 GT_Body (map.a = body paint mask, ORM G/B = carbon/glass/underbody)
+  MASKED_BODY: 1, // Alpha mask or GT3 R chassis-space panel boundaries
   MASKED_RIM: 2,  // Track GT3 GT_Wheel (map.a = alloy spoke/lip mask, 0 = tire rubber)
   TRIM_ONLY: 3,   // Non-paint parts receiving Vertex AO strength / molded micro-grain
 });
@@ -249,6 +249,27 @@ if ( uPaintMode > 0.5 && uPaintMode < 2.5 ) {
   carZoneMask = opacity > 0.001 ? clamp( diffuseColor.a / opacity, 0.0, 1.0 ) : 0.0;
   diffuseColor.a = opacity;
 }
+`;
+
+// The 992 shell has separate glazing, aero and lamp meshes. Its old atlas
+// still has road-car lights, reflections and white padding baked into the UVs.
+// Define the exposed carbon boundaries in metres so mip levels cannot bleed.
+const GT3R_MASK = /* glsl */ `
+vec3 panel = vec3(abs(vCarLocalPos.x), vCarLocalPos.yz);
+float axle = panel.z < 0.0 ? 0.340 : 0.355;
+float arch = length(vec2(abs(panel.z) - 1.2535, panel.y - axle));
+float sill = panel.y - (0.211 + smoothstep(0.18, 0.89, panel.z) * 0.132);
+float line = min(sill, arch - axle - 0.012);
+if (panel.z < -1.72) line = min(line, panel.y - 0.438 + 0.08 * smoothstep(0.73, 0.89, panel.x));
+if (panel.z > 1.71) line = min(line, panel.y - 0.608 + 0.14 * smoothstep(0.76, 0.94, panel.x));
+if (panel.y > 0.845 && panel.x > 0.81) line = -1.0;
+if (panel.x < 0.61 && panel.y < 0.42) line = -1.0;
+float aa = clamp(fwidth(line), 0.001, 0.012);
+float carZoneMask = smoothstep(-aa, aa, line);
+float pinstripe = 1.0 - smoothstep(0.004, 0.004 + aa, abs(sill + 0.017));
+pinstripe *= step(abs(panel.z), 0.86) * step(0.82, panel.x);
+diffuseColor.rgb = mix(vec3(0.012, 0.016, 0.021), vec3(0.74, 0.036, 0.016), pinstripe);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82), carZoneMask);
 `;
 
 const FRAGMENT_COLOR_REPLACE = /* glsl */ `
@@ -436,7 +457,7 @@ export function patchCarPaint(material, options = {}) {
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX_MAIN}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAGMENT_PARS}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>\n${FRAGMENT_MAP_AFTER}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${options.panelMask === 'gt3r' ? GT3R_MASK : FRAGMENT_MAP_AFTER}`)
       .replace('#include <color_fragment>', FRAGMENT_COLOR_REPLACE)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAGMENT_ROUGH_AFTER}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${FRAGMENT_METAL_AFTER}`)
@@ -444,7 +465,7 @@ export function patchCarPaint(material, options = {}) {
   };
   material.customProgramCacheKey = function customProgramCacheKey() {
     const prev = previousKey ? previousKey.call(this) : '';
-    return `${prev}|car-paint-skin-v3`;
+    return `${prev}|car-paint-skin-v3|${options.panelMask || 'atlas'}`;
   };
   material.needsUpdate = true;
   return material;

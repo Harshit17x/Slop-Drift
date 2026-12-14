@@ -82,6 +82,7 @@
  * @property {number} spinSpeed     Rolling speed in rad/s.
  * @property {number} slip          0 = full grip, 1 = at the friction limit, >1 = sliding.
  * @property {number} load          Normal force in newtons.
+ * @property {number} [temperature]  Simulated tread temperature in Celsius.
  * @property {boolean} [absActive]  True when ABS is modulating brake force on this wheel.
  * @property {boolean} [tcActive]   True when traction control is limiting drive force on this wheel.
  * @property {boolean} [locked]     True when the wheel is locked under braking or handbrake.
@@ -114,6 +115,8 @@
  * @property {boolean} boosting      Nitro is currently adding force.
  * @property {number} rpm
  * @property {number} rpmMax         Redline, for gauges.
+ * @property {number} [shiftRpm]     Recommended upshift point for the installed tune.
+ * @property {boolean} [revLimit]    Actual sequential ignition cut, before gauge smoothing.
  * @property {number|string} gear    1..gearCount, 'R' or 'N'.
  * @property {boolean} shifted       True on the single step a gear change happened.
  * @property {number} wheelsOnGround 0..4

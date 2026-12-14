@@ -1255,6 +1255,8 @@ export class Vehicle {
     s.boosting = this.boosting;
     const dtr = this.drivetrain;
     s.rpm = dtr.rpm;
+    s.revLimit = dtr.t.raceSequential ? dtr.limiter : undefined;
+    s.shiftRpm = dtr.t.upshiftRpm;
     s.rpmMax = this.tuning.drivetrain.redlineRpm;
     s.gear = dtr.gear === -1 ? 'R' : dtr.gear === 0 ? 'N' : dtr.gear;
     s.shifted = this.frameShifted;
@@ -1271,6 +1273,7 @@ export class Vehicle {
       ws.spinSpeed = w.spinSpeed;
       ws.slip = w.slip;
       ws.load = w.load;
+      ws.temperature = w.temperature;
       ws.absActive = Boolean(w.absActive);
       ws.tcActive = Boolean(w.tcActive);
       ws.locked = Boolean(w.locked);

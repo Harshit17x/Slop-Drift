@@ -113,6 +113,10 @@ export class CarLights {
     this.braking = 0;
     this.reversing = 0;
     this.disposables = [];
+    this.gt = model.gtLamps;
+    this.signal = 0; // -1 left, +1 right, 2 hazards
+    this.blinkTime = 0;
+    this.rainOn = false;
     const tech = LAMP_TECH[carId] || 'halogen';
     this.headColor = HEAD[tech];
 
@@ -126,16 +130,19 @@ export class CarLights {
     // Find the lamps on the body; fall back to the body's corners when a model has no lamp parts.
     const body = new THREE.Box3().setFromObject(model);
     const size = body.getSize(new THREE.Vector3());
-    const heads = lampClusters(model, new Set(this.lenses));
-    const tails = lampClusters(model, new Set(this.tails));
-    const anchor = (clusters, end, side) => {
-      const found = clusters.get(`${end}:${side}`);
-      if (found) return found.clone();
-      return new THREE.Vector3(side * size.x * 0.33, body.min.y + size.y * (end === 'front' ? 0.42 : 0.5),
-        end === 'front' ? body.min.z : body.max.z);
+    const anchors = (end, materials) => {
+      // The wraparound racing tail runs all the way inboard. Use its two
+      // outboard optical centres instead of averaging the continuous strip.
+      if (this.gt) return [-1, 1].map(side => end === 'front'
+        ? new THREE.Vector3(side * 0.7, 0.772, -1.853)
+        : new THREE.Vector3(side * 0.585, 0.622, 2.207));
+      const clusters = lampClusters(model, new Set(materials));
+      return [-1, 1].map(side => clusters.get(`${end}:${side}`) ||
+        new THREE.Vector3(side * size.x * 0.33, body.min.y + size.y * (end === 'front' ? 0.42 : 0.5),
+          end === 'front' ? body.min.z : body.max.z));
     };
-    this.front = [-1, 1].map((side) => anchor(heads, 'front', side));
-    this.rear = [-1, 1].map((side) => anchor(tails, 'rear', side));
+    this.front = anchors('front', this.lenses);
+    this.rear = anchors('rear', this.tails);
 
     // Headlights: one spot per lamp, re-aimed and re-shaped for low or high beam.
     this.beams = this.front.map((p, k) => {
@@ -173,6 +180,14 @@ export class CarLights {
       tail: this.rear.map((p) => sprite(0xff1a12, p.x, p.y, p.z + 0.06, 0.75)),
       reverse: this.rear.map((p) => sprite(0xf4f6ff, p.x * 0.6, p.y - 0.1, p.z + 0.06, 0.5)),
     };
+
+    if (this.gt) {
+      for (const [i, side] of [-1, 1].entries()) {
+        this.halos.reverse[i].position.set(side * 0.358, 0.61, 2.286);
+        this.halos.reverse[i].scale.setScalar(0.31);
+        this.halos.tail[i].scale.setScalar(0.48);
+      }
+    }
 
     // The dense GLBs ship with the rearSurface results in model space. Re-probing
     // Strada's spoiler alone used dozens of full-mesh raycasts per preview.
@@ -219,7 +234,7 @@ export class CarLights {
     }
     this.highStop = this.own(new THREE.MeshStandardMaterial({ color: 0x3a0606, emissive: 0xff1410, emissiveIntensity: 0, roughness: 0.2 }));
     if (highZ !== null) {
-      const bar = new THREE.Mesh(this.own(new THREE.PlaneGeometry(Math.min(0.5, size.x * 0.28), 0.035)), this.highStop);
+      const bar = new THREE.Mesh(this.own(new THREE.PlaneGeometry(this.gt ? 0.32 : Math.min(0.5, size.x * 0.28), this.gt ? 0.017 : 0.035)), this.highStop);
       bar.name = 'HighStopLamp';
       this.attach(bar, 0, highY, highZ + 0.008);
       this.halos.high = [sprite(0xff1a12, 0, highY, highZ + 0.05, 0.6)];
@@ -271,11 +286,21 @@ export class CarLights {
     return this.mode;
   }
 
+  toggleSignal(direction) {
+    this.signal = this.signal === direction ? 0 : direction;
+    this.blinkTime = 0;
+    this.apply();
+  }
+
   /**
-   * @param {{braking:boolean, reversing:boolean, night:boolean}} state
+   * @param {{braking:boolean, reversing:boolean, night:boolean, wetness?:number}} state
    * @param {number} dt
    */
-  update({ braking, reversing, night }, dt) {
+  update({ braking, reversing, night, wetness = 0 }, dt) {
+    if (this.gt) {
+      this.rainOn = wetness > 0.14;
+      if (this.signal) this.blinkTime = (this.blinkTime + dt) % 0.68;
+    }
     // LED lamps snap on; incandescent filaments take ~0.1-0.2 s. A short ease keeps flicker out.
     const rate = 1 - Math.exp(-dt * 40);
     this.braking += ((braking ? 1 : 0) - this.braking) * rate;
@@ -296,15 +321,27 @@ export class CarLights {
     const level = tail + (BRAKE - tail) * this.braking;
     for (const m of this.tails) m.emissiveIntensity = level;
     this.highStop.emissiveIntensity = BRAKE * 1.1 * this.braking;
+    if (this.gt) {
+      const g = this.gt;
+      g.Main.emissiveIntensity = this.mode === 2 ? 3.4 : 0;
+      g.Guide.emissiveIntensity = on ? 1.24 : 0;
+      g.Tail.emissiveIntensity = on || this.night ? 0.95 : 0;
+      g.Stop.emissiveIntensity = 2.4 * this.braking;
+      this.highStop.emissiveIntensity = 2.4 * this.braking;
+      g.Rain.emissiveIntensity = this.rainOn ? 2.2 : 0;
+      const flash = this.blinkTime < 0.34 ? 3.6 : 0;
+      g.Left.emissiveIntensity = this.signal === -1 || this.signal === 2 ? flash : 0;
+      g.Right.emissiveIntensity = this.signal > 0 ? flash : 0;
+    }
     for (const m of this.reverses) m.emissiveIntensity = REVERSE * this.reversing;
     // Light thrown on the road: stop lamps ~100 cd, reversing lamps ~150 cd (tails are too weak to matter).
     this.tailGlow.intensity = this.braking < 1e-5 ? 0 : 100 * this.braking;
     this.reverseLight.intensity = this.reversing < 1e-5 ? 0 : 150 * this.reversing;
     // Halos: faint around running tails, bright on the brake (about 5x), white on reverse and headlamps.
     const taillit = on || this.night ? 0.18 : 0;
-    for (const s of this.halos.tail) s.material.opacity = taillit + (0.95 - taillit) * this.braking;
+    for (const s of this.halos.tail) s.material.opacity = taillit + ((this.gt ? 0.5 : 0.95) - taillit) * this.braking;
     for (const s of this.halos.high || []) s.material.opacity = 0.9 * this.braking;
-    for (const s of this.halos.reverse) s.material.opacity = 0.85 * this.reversing;
+    for (const s of this.halos.reverse) s.material.opacity = (this.gt ? 0.36 : 0.85) * this.reversing;
     for (const s of this.halos.head) {
       s.material.opacity = on ? (this.mode === 2 ? 0.36 : 0.22) : 0;
       s.scale.setScalar(this.mode === 2 ? 0.76 : 0.56);

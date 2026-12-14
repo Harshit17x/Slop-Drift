@@ -1205,6 +1205,7 @@ export class Hud {
             <span><kbd>C</kbd> Camera · <kbd>B</kbd> Look back</span>
             <span><kbd>Left Alt</kbd> Toggle mouse look · Right-drag for a quick look</span>
             <span><kbd>H</kbd> Lights · <kbd>G</kbd> Neon</span>
+            <span>Track GT3 · <kbd>Z</kbd><kbd>X</kbd> Indicators · <kbd>V</kbd> Hazards</span>
             <span><kbd>L</kbd> Day · Dusk · Night (supported maps)</span>
             <span><kbd>R</kbd> Respawn · <kbd>M</kbd> Mute</span>
             <span><kbd>P</kbd> Pause</span>

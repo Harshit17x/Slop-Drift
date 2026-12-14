@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fitRaceCell, drawGT3R } from './GT3RCockpit.js';
 import { stradaSurfaces, stradaDash, stradaWheel, stradaDisplay, drawStradaDisplay } from './StradaCockpit.js';
 import { rallyPart, textureRallySurface } from './RallyKit.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -89,7 +90,7 @@ export const STYLES = Object.freeze({
   // 992 customer racer: single seat, full cage, multifunction wheel and paddle shift.
   gt: {
     // y keeps the headliner and cage under the GT3 R's 1.237 m roof (0.13 poked 3 cm through it).
-    scale: 0.91, y: 0.09, z: 0.07, eye: { x: DRIVER_X, y: 1.075, z: 0.29 }, headPitch: -0.08,
+    scale: 0.91, y: 0.09, z: 0.07, eye: { x: -0.325, y: 1.075, z: 0.322 }, headPitch: -0.119,
     dash: 0x34373a, trim: 0x414449, headliner: 0x363d40, carpet: 0x25292c, seat: 0x272a2c, seatAccent: 0xcc3925,
     cage: 0xc6cacc, cageLayout: 'full', strip: false, extinguisher: true, seatType: 'race',
     wheelType: 'gt', wheelStripe: null, rim: 0x252729, spoke: 0x3b3d40,
@@ -225,7 +226,9 @@ export class Cockpit extends THREE.Group {
     const sleeveCuff = this.mat({ color: st.cuff, roughness: 0.9 });
     const mirrorGlass = this.mat({ color: 0x2a3036, roughness: 0.1, metalness: 0.6 });
     const insert = this.mat({ color: st.dashInsert ?? st.dash, roughness: 0.75 });
-    if (this.styleName === 'drift' || this.styleName === 'gt') {
+    if (this.styleName === 'gt') {
+      fitRaceCell(this, { dash, trim, seat, seatShell, suede, glove, sleeve, cage, red, metal, pad }, canvasTexture);
+    } else if (this.styleName === 'drift') {
       for (const material of [dash, suede, seat, sleeve, glove]) textureRallySurface(material, 'Flock');
       for (const material of [trim, seatShell]) textureRallySurface(material, 'Carbon');
       textureRallySurface(metal, 'Steel');
@@ -313,7 +316,7 @@ export class Cockpit extends THREE.Group {
     // Rear-view mirror.
     const mirrorLift = st.uprightDash ? 0.074 : 0;
     this.add_(this.boxGeo(0.2, 0.058, 0.022, 0.0, 1.17 + mirrorLift, -0.26, -0.12), pad);
-    this.add_(this.boxGeo(0.184, 0.044, 0.004, 0.0, 1.168 + mirrorLift, -0.247, -0.12), mirrorGlass);
+    if (!this.rearView) this.add_(this.boxGeo(0.184, 0.044, 0.004, 0.0, 1.168 + mirrorLift, -0.247, -0.12), mirrorGlass);
     this.add_(tube(V(0, 1.2 + mirrorLift, -0.25), V(0, 1.24 + mirrorLift, -0.2), 0.008, 6), pad);
 
     // ---- pillars, header, roof lining, doors
@@ -382,25 +385,10 @@ export class Cockpit extends THREE.Group {
           this.add_(this.boxGeo(0.073, 0.16, 0.18, sx + side * 0.153, 1.088, 0.51, -0.13, 0, 0, 0.024), seat);
           this.add_(this.boxGeo(0.052, 0.045, 0.32, sx + side * 0.12, 0.424, 0.25, 0, side * 0.33), red);
         }
-        const legend = canvasTexture(512, 288);
-        const ctx = legend.context;
-        ctx.fillStyle = '#182025';
-        ctx.fillRect(0, 0, 512, 288);
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#c1cdca';
-        ctx.font = 'bold 22px Arial, sans-serif';
-        for (const [i, name] of ['START','PUMP','IGN','RAIN','LIGHT','FAN','AUX','RESET'].entries()) {
-          ctx.fillText(name, 63 + (i % 4)*128, 89 + Math.floor(i/4)*122);
-        }
-        this.textures.push(legend.texture);
-        this.mesh(new THREE.PlaneGeometry(.208,.118).translate(0,.674,-.298),
-          this.mat({ map: legend.texture, roughness: .72 }));
-        // Removable electronics tray in the passenger footwell and the backlit switch bank.
+        // Removable electronics tray in the passenger footwell.
         this.add_(this.boxGeo(0.33, 0.085, 0.26, 0.39, 0.23, -0.22, 0, 0, 0, 0.014), trim);
         for (let i = 0; i < 8; i++) {
           this.add_(this.boxGeo(0.019, 0.012, 0.19, 0.278 + i * 0.032, 0.279, -0.22), metal);
-          const x = -0.078 + (i % 4) * 0.052, y = 0.645 + Math.floor(i / 4) * 0.05;
-          this.add_(new THREE.CylinderGeometry(0.015, 0.016, 0.014, 12).rotateX(Math.PI / 2).translate(x, y, -0.29), i % 3 === 0 ? red : marigold);
         }
       }
       this.add_(this.boxGeo(0.46, 0.1, 0.48, sx, 0.36, 0.22), seat);
@@ -488,13 +476,15 @@ export class Cockpit extends THREE.Group {
     } else if (st.wheelType === 'gt') {
       // Flattened upper/lower rim, thumb grips and carbon multifunction face.
       const rim = GT_RIM;
-      for (let i = 0; i < rim.length; i++) {
-        const [x,y] = rim[i], [nx,ny] = rim[(i+1) % rim.length];
-        this.mesh(tube(V(x,y,0), V(nx,ny,0), 0.016, 10), suede, this.wheel);
-      }
+      const curve = new THREE.CatmullRomCurve3(rim.map(([x, y]) => V(x, y, 0)), true, 'catmullrom', 0.32);
+      this.mesh(new THREE.TubeGeometry(curve, 80, 0.016, 10, true), suede, this.wheel);
       this.mesh(this.boxGeo(.245,.122,.026,0,0,-.016,0,0,0,.022), trim, this.wheel);
       const face = canvasTexture(768, 384);
       const ctx = face.context;
+      ctx.fillStyle = 'rgba(6, 12, 16, 0.66)';
+      ctx.beginPath();
+      ctx.roundRect(6, 6, 756, 372, 55);
+      ctx.fill();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#f1f3ec';
@@ -510,14 +500,14 @@ export class Cockpit extends THREE.Group {
       ctx.fillRect(306, 212, 156, 4);
       ctx.fillStyle = '#e2e5dd';
       ctx.font = 'italic bold 37px Arial, sans-serif';
-      ctx.fillText('GT3', 384, 186);
+      ctx.fillText('GT3 R', 384, 186);
       this.textures.push(face.texture);
       this.mesh(new THREE.PlaneGeometry(.245,.122).translate(0,0,.001),
         this.mat({ map: face.texture, transparent: true, depthWrite: false }, true), this.wheel);
       for (const side of [-1,1]) {
         for (let i = 0; i < 3; i++) {
           const cap = new THREE.CylinderGeometry(.009,.011,.011,12).rotateX(Math.PI/2);
-          this.mesh(cap.translate(side*(.055+.023*i),.030,.004), [marigold,red,metal][i], this.wheel);
+          this.mesh(cap.translate(side*(.055+.023*i),.030,.004), this.raceButtons[side < 0 ? 2 - i : 3 + i], this.wheel);
         }
       }
     } else {
@@ -609,6 +599,7 @@ export class Cockpit extends THREE.Group {
     this.cluster = strada ? canvasTexture(768, 288) : canvasTexture(512, 208);
     this.textures.push(this.cluster.texture);
     const clusterMaterial = this.mat({ map: this.cluster.texture, toneMapped: false }, true);
+    if (this.styleName === 'gt') this.raceDisplay = clusterMaterial;
     if (strada) {
       stradaDisplay(this, driverX, clusterMaterial, trim);
     } else if (st.cluster === 'race') {
@@ -752,7 +743,7 @@ export class Cockpit extends THREE.Group {
    * @param {import('../core/contracts.js').VehicleState} state
    * @param {number} dt
    */
-  update(state, dt) {
+  update(state, dt, lights = null, service = false) {
     if (!this.visible) return;
     dt = Math.min(0.1, Math.max(0, dt || 0));
 
@@ -831,7 +822,8 @@ export class Cockpit extends THREE.Group {
     this.gaugeClock -= dt;
     if (this.gaugeClock <= 0) {
       this.gaugeClock = 1 / 30;
-      this.drawCluster(state);
+      if (this.raceDisplay) drawGT3R(this, state, lights, service);
+      else this.drawCluster(state);
     }
     this.auxClock -= dt;
     if (this.auxClock <= 0 && this.aux) {
@@ -1186,6 +1178,7 @@ export class Cockpit extends THREE.Group {
   }
 
   dispose() {
+    this.rearView?.target.dispose();
     this.stageKit?.removeFromParent();
     this.traverse((node) => node.geometry?.dispose());
     this.materials.forEach((material) => material !== this.paint && material !== this.stripe && material.dispose());

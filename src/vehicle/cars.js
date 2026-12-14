@@ -77,10 +77,10 @@ export const CARS = Object.freeze([
   }),
   Object.freeze({
     id: 'gt',
-    rearSurfaces: Object.freeze({ stop: [1.054303, 1.207070], reverse: [2.225319, 2.226764] }),
+    rearSurfaces: Object.freeze({ stop: [0.826, 2.136] }),
     label: 'Track GT3',
     titleLines: Object.freeze(['TRACK', 'GT3']),
-    blurb: 'Best for circuit laps and late braking. Warm slicks and rear-wing downforce reward a clean racing line.',
+    blurb: 'A rear-mounted 4.2 L flat-six delivers 416 kW. Shift just before 9,250 rpm and brake late on warm slicks.',
     classCode: 'S312',
     classRank: 312,
     classBand: 's',
@@ -91,45 +91,36 @@ export const CARS = Object.freeze([
     thumbnail: HAS_URL ? new URL('../assets/ui/car-gt.webp', import.meta.url).href : null,
     ratings: Object.freeze({ acceleration: 9.4, topSpeed: 9.6, handling: 9.5, control: 7.2 }),
     specs: Object.freeze({
-      massKg: 1265, peakTorqueNm: 525, redlineRpm: 9250, gears: 6,
-      layoutLabel: 'RWD · Flat-six', aeroLabel: 'Swan-neck wing', nitro: false,
+      massKg: 1250, displacementCc: 4194, peakPowerKw: 416, peakTorqueNm: 525, redlineRpm: 9250, gears: 6,
+      layoutLabel: 'RWD · 4.2 L flat-six', aeroLabel: 'Swan-neck wing', nitro: false,
     }),
     model: HAS_URL ? new URL('../assets/cars/gt3r.glb', import.meta.url).href : null,
     finish: {
       GT_Body: {
         role: 'paint',
-        // Not a lens: averaging the whole shell put the headlight beams 39 cm ahead of the splitter.
-        paintMode: 'maskedBody',
-        color: 0xffffff,
-        metalness: 1,
-        roughness: 1,
-        defaultMetalness: 0.38,
-        defaultRoughness: 0.16,
-        clearcoat: 0.92,
-        clearcoatRoughness: 0.05,
-        aoMapIntensity: 0.55,
-        envMapIntensity: 1.35,
-        emissive: 0xfff5e4,
-        emissiveIntensity: 0.95,
+        // The scan's road-car albedo, ORM and emission include baked lights
+        // and white UV seams. Cut the trim mask in chassis space instead.
+        paintMode: 'maskedBody', panelMask: 'gt3r',
+        color: 0xffffff, metalness: 0.12, roughness: 0.53,
+        defaultMetalness: 0.32, defaultRoughness: 0.2,
+        clearcoat: 0.9, clearcoatRoughness: 0.09, envMapIntensity: 1.04,
       },
-      GT3R_Glazing: { color: 0x709099, metalness: 0.24, roughness: 0.11, clearcoat: 0.85,
-        clearcoatRoughness: 0.065, envMapIntensity: 0.9, transparent: true, opacity: 0.46 },
-      GT3R_LightGuide: { role: 'lens', color: 0xe5efff, emissive: 0xe3edff, emissiveIntensity: 0.8, roughness: 0.18, metalness: 0.24 },
+      GT3R_Glazing: { color: 0x273c49, metalness: 0.1, roughness: 0.15, clearcoat: 0.52,
+        clearcoatRoughness: 0.08, envMapIntensity: 0.7, transparent: true, opacity: 0.34 },
+      GT3R_Carbon: { color: 0xdadfe4, metalness: 0.24, roughness: 0.42, normalDetail: true },
       GT3R_Bronze: { role: 'rim', color: 0xb78a55, metalness: 0.77, roughness: 0.34 },
     },
-    lamps: { tail: [[0, 0.64, 2.28, 1.24, 0.022]] },
-    // Twin centre pipes above the diffuser (estimated from the shell's rear bounds; the GLB has no exhaust node).
-    exhaustTips: Object.freeze([[-0.14, 0.38, 2.25], [0.14, 0.38, 2.25]]),
+    exhaustTips: Object.freeze([[-0.124, 0.35, 2.297], [0.124, 0.35, 2.297]]),
     cockpit: 'gt',
     // Flat-six: 3 firing pulses per revolution (rpm / 20 Hz), dry and metallic, intake howl above 6,000 rpm.
     // Firing 1-6-2-4-3-5 alternates banks every 120 deg; the small bank-to-bank difference adds the 1.5-order
     // rasp under the 3rd-order wail. Naturally aspirated open race exhaust: sharp pulses, crisp high-pitched
     // overrun crackle, no turbo, no nitrous; straight-cut sequential transaxle whine, quick ignition-cut shifts.
     sound: {
-      fires: 3, tone: 1.15, intake: 2.4, intakeFreq: [1100, 3200], drive: 0.8, body: 0.5, crackle: 0.6, cracklePitch: 1.25,
-      shiftCut: 0.06, whine: { level: 0.8, teeth: 27, perMps: 24 },
+      fires: 3, idleRpm: 1400, tone: 1.08, intake: 2.2, intakeOrder: 6, drive: 0.8, body: 0.5, crackle: 0.6, cracklePitch: 1.25,
+      shiftCut: 0.065, whine: { level: 0.65, teeth: 27, perMps: 24 },
       synth: { firing: [0, 120, 240, 360, 480, 600], stagger: [0, 9, 0, 9, 0, 9], amps: [1, 0.84, 1, 0.84, 1, 0.84], highStagger: 0.5,
-        pulse: [0.018, 0.011], level: 1.3, sample: 0.5, exhaust: [1700, 1.3, 5], lowpass: [1400, 13000], drive: 0.25, rough: 0.2, jitter: 5 },
+        pulse: [0.018, 0.011], level: 1.42, sample: 0.28, exhaust: [1700, 1.3, 5], lowpass: [1400, 13000], drive: 0.25, rough: 0.2, jitter: 5 },
     },
     // 2023 Porsche 911 GT3 R technical data: 2507 mm wheelbase, staggered slicks,
     // 4.2 L, up to 416 kW, six-speed sequential and mechanical rear differential.
@@ -137,7 +128,7 @@ export const CARS = Object.freeze([
     // Race weight depends on BoP. Torque map, axle loads, gearing, tyre curves,
     // dampers and aero coefficients below are simulation setup estimates.
     tuning: {
-      mass: 1265, com: { y: 0.40, z: 0.22 },
+      mass: 1250, com: { y: 0.40, z: 0.22 },
       inertiaBox: { width: 2.04, height: 1.24, length: 4.619 },
       geometry: { frontAxleZ: -1.2535, rearAxleZ: 1.2535, halfTrack: 0.87, frontHalfTrack: 0.86,
         wheelRadius: 0.355, frontWheelRadius: 0.34, wheelCenterY: 0.355 },
@@ -145,7 +136,7 @@ export const CARS = Object.freeze([
         staticLength: 0.21, travel: 0.071, springFront: 95000, springRear: 138000,
         bumpFront: 5400, reboundFront: 8100, bumpRear: 7700, reboundRear: 11300,
         maxForce: 90000,
-        // Double wishbones both ends with low roll centres (~30/60 mm). Bars sized for ~0.5 deg/g of
+        // Double wishbones up front, multi-link rear with low roll centres (~30/60 mm). Bars sized for ~0.5 deg/g of
         // roll and 47 % front lateral load transfer (a touch ahead of the 41 % weight: stable on power).
         // Race dampers digress early (knee ~80 mm/s) to ride the kerbs.
         rollCentreFront: 0.03, rollCentreRear: 0.06, antiRollFront: 36100, antiRollRear: 14300,
@@ -160,6 +151,7 @@ export const CARS = Object.freeze([
           [SURFACE.MUD]: 0.63, [SURFACE.SNOW]: 0.52, [SURFACE.HARDPACK]: 0.86, [SURFACE.WATER]: 0.57 } },
       drivetrain: {
         frontDriveShare: 0, axleTorqueBias: 2.5, peakTorque: 525,
+        raceSequential: true, rpmSmoothing: 32, engineInertia: 0.135,
         idleRpm: 1400, launchRpm: 4950, redlineRpm: 9250, limiterRpm: 9250, upshiftRpm: 9060,
         downshiftRpmCoast: 3000, downshiftRpmPower: 5300,
         torqueCurve: [[0,0.42],[2000,0.62],[3800,0.79],[5000,0.92],[6400,1],

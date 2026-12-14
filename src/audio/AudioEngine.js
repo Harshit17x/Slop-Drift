@@ -951,7 +951,7 @@ export class AudioEngine {
     this._blip = Math.max(0, this._blip - dt / 0.2);
 
     // ---- rev limiter: ignition cut bounce (~14 Hz) with the odd backfire
-    const limiting = !electricOnly && rpm >= rpmMax * 1.012 && throttle > 0.5;
+    const limiting = !electricOnly && (state.revLimit ?? (rpm >= rpmMax * 1.012)) && throttle > 0.5;
     if (limiting && (now >= this._limiterNext || this._limiterNext - now > 1)) {
       const gate = g.limiterGate.gain;
       gate.cancelScheduledValues(now);
@@ -1231,7 +1231,7 @@ export class AudioEngine {
     // A high-revving engine's intake howl grows over the last third of the rev range.
     const howl = p.intake > 1 ? 1 + (p.intake - 1) * saturate((rpmN - 0.55) / 0.35) : p.intake;
     this._bed(g.intakeGain.gain, (0.12 * load * (0.2 + 0.8 * rpmN)) * (boosting ? n2o.roar : 1) * howl, 0.04, now);
-    // Follow an upper firing harmonic through gear changes on the flat-plane V8.
+    // Follow an upper firing harmonic through gear changes on tuned intake profiles.
     const intakeHz = p.intakeOrder
       ? p.intakeOrder * p.fires * rpmCar / 60
       : p.intakeFreq[0] + (p.intakeFreq[1] - p.intakeFreq[0]) * rpmN;
