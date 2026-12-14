@@ -5,7 +5,7 @@ import { mirrorFace } from './GT3R.js';
 // The 10.3-inch display, illuminated controls, two nets and separate pit/night
 // illumination follow the MY23 customer racer. Graphics are original to the game.
 export function fitRaceCell(cabin, materials, canvasTexture) {
-  const { dash, trim, metal, pad, red, suede, seat, glove, sleeve, cage } = materials;
+  const { dash, trim, metal, pad, red, suede, seat, cage } = materials;
   const cover = (url, list, u, v) => {
     if (!globalThis.document?.createElementNS) return;
     const map = new T.TextureLoader().load(url);
@@ -21,10 +21,10 @@ export function fitRaceCell(cabin, materials, canvasTexture) {
   };
   // No dependency on whether the hatchback was loaded first.
   cover(new URL('../assets/cars/strada/twill.webp', import.meta.url).href, [trim, materials.seatShell], 3, 2);
-  cover(new URL('../assets/cars/strada/suede.webp', import.meta.url).href, [dash, suede, seat, glove, sleeve], 4, 3);
+  cover(new URL('../assets/cars/strada/suede.webp', import.meta.url).href, [dash, suede, seat], 4, 3);
   trim.roughness = 0.35;
   trim.metalness = 0.24;
-  cabin.raceTrim = [trim, dash, suede, glove, cage, red, seat, sleeve];
+  cabin.raceTrim = [trim, dash, suede, cage, red, seat];
   const add = (mat, ...args) => cabin.add_(cabin.boxGeo(...args), mat);
   // Recessed round ventilation nozzles, carbon brow and scuttle.
   add(dash, 1.68, 0.055, 0.22, 0, 0.818, -0.812, 0.12, 0, 0, 0.014);

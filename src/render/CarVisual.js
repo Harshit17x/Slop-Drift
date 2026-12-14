@@ -91,7 +91,11 @@ export class CarVisual {
     if (this.cockpit) return this.cockpit;
     const style = getCar(this.carId).cockpit;
     const procedural = !this.model.carDef;
-    this.cockpit = new Cockpit({ paint: procedural ? this.model.bodyMaterial : null, stripe: procedural ? this.model.stripeMaterial : null, style, stageKit: procedural });
+    this.cockpit = new Cockpit({
+      paint: procedural ? this.model.bodyMaterial : null,
+      stripe: procedural ? this.model.stripeMaterial : null,
+      style, stageKit: procedural, motion: this.model.driver.motion,
+    });
     this.model.chassis.add(this.cockpit);
     return this.cockpit;
   }
@@ -172,7 +176,7 @@ export class CarVisual {
   sync(state, dt = 1 / 60, chargeFraction = 1, wetness = 0, pitService = false) {
     this.model.position.copy(state.position);
     this.model.quaternion.copy(state.quaternion);
-    this.model.setSteering(state.steerAngle);
+    this.model.setSteering(state.steerAngle, dt, state);
     const reversing = state.gear === 'R';
     // VehicleState.brake already follows the remapped pedal in reverse.
     const braking = state.brake > 0.05 && (!reversing || this.carId === 'gt');

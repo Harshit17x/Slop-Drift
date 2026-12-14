@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DriverMotion, buildArms, poseArms } from './Driver.js';
 import { fitRaceCell, drawGT3R } from './GT3RCockpit.js';
 import { stradaSurfaces, stradaDash, stradaWheel, stradaDisplay, drawStradaDisplay } from './StradaCockpit.js';
 import { rallyPart, textureRallySurface } from './RallyKit.js';
@@ -18,28 +19,10 @@ export const COCKPIT_EYE = Object.freeze({ x: DRIVER_X, y: 1.03, z: 0.31 });
 const WHEEL_RADIUS = 0.172;
 const GT_RIM = [[-.165,.067],[-.106,.103],[.106,.103],[.165,.067],[.171,0],[.145,-.078],
   [.098,-.099],[-.098,-.099],[-.145,-.078],[-.171,0]];
-const WHEEL_RATIO = 3.4; // steering-wheel turn per radian of road-wheel angle (display only)
-const WHEEL_MAX = 2.7; // radians either way
-const UPPER_ARM = 0.31;
-const FOREARM = 0.31;
-
-// Hands hold the rim at quarter to three; past these angles (clockwise from 12 o'clock, seen by the
-// driver) a hand palms: it slides along the rim instead of following it round.
-const GRIP = Object.freeze({
-  left: { home: -Math.PI / 2, min: -2.85, max: -0.3 },
-  right: { home: Math.PI / 2, min: 0.3, max: 2.85 },
-});
-
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
-const _v3 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion();
-const _q2 = new THREE.Quaternion();
-const _perp = new THREE.Vector3();
-const _elbow = new THREE.Vector3();
-const _wristEnd = new THREE.Vector3();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
-const X_AXIS = new THREE.Vector3(1, 0, 0);
 
 /** Extrude a side profile ([z, y] pairs) across x from x0 to x1. */
 function extrudeAcross(points, x0, x1) {
@@ -80,52 +63,52 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
  */
 export const STYLES = Object.freeze({
   drift: {
-    scale: 1, y: 0, z: 0, eye: { x: DRIVER_X, y: 1.077, z: 0.24 }, headPitch: -0.096,
+    scale: 1, y: 0, z: 0, eye: { x: DRIVER_X, y: 1.077, z: 0.31 }, headPitch: -0.19,
     dash: 0x1b1d20, trim: 0x26292d, headliner: 0x2b2d30, carpet: 0x121315, seat: 0x18191b, seatAccent: 0xc8321e,
     cage: 0xb8b9ae, cageLayout: 'full', strip: true, extinguisher: true, seatType: 'bucket',
     wheelType: 'dish', wheelStripe: 0xf2b01e, rim: 0x151515, spoke: 0xb7bcc2,
     shifter: 'sequential', handbrake: 'hydraulic', cluster: 'drift', aux: 'pod',
-    sleeve: 0x1f3a2b, cuff: 0x14110d, glove: 0x141516, gloveAccent: 0xc8321e,
+    sleeve: 0x4a675c, gloveAccent: 0xe33924,
   },
   // 992 customer racer: single seat, full cage, multifunction wheel and paddle shift.
   gt: {
     // y keeps the headliner and cage under the GT3 R's 1.237 m roof (0.13 poked 3 cm through it).
-    scale: 0.91, y: 0.09, z: 0.07, eye: { x: -0.325, y: 1.075, z: 0.322 }, headPitch: -0.119,
+    scale: 0.91, y: 0.09, z: 0.07, eye: { x: -0.325, y: 1.075, z: 0.322 }, headPitch: -0.19,
     dash: 0x34373a, trim: 0x414449, headliner: 0x363d40, carpet: 0x25292c, seat: 0x272a2c, seatAccent: 0xcc3925,
     cage: 0xc6cacc, cageLayout: 'full', strip: false, extinguisher: true, seatType: 'race',
     wheelType: 'gt', wheelStripe: null, rim: 0x252729, spoke: 0x3b3d40,
     shifter: 'paddles', handbrake: null, cluster: 'race', aux: null,
-    sleeve: 0x18191b, cuff: 0x0d0d0d, glove: 0x121212, gloveAccent: 0xd5001c,
+    sleeve: 0x575c68, gloveAccent: 0xd5001c,
   },
   // Street GT (Raijin): the GT layout without the race cage, extinguisher or GT3 race wheel.
   street: {
-    scale: 0.91, y: 0.13, z: 0.07, eye: { x: DRIVER_X, y: 1.075, z: 0.29 }, headPitch: -0.08,
+    scale: 0.91, y: 0.13, z: 0.07, eye: { x: DRIVER_X, y: 1.075, z: 0.32 }, headPitch: -0.19,
     dash: 0x2a2c30, trim: 0x3a3d42, headliner: 0x2e3034, carpet: 0x1c1e20, seat: 0x232528, seatAccent: 0x8a1c1c,
     cage: null, strip: false, extinguisher: false, seatType: 'race',
     wheelType: 'suv', wheelStripe: null, rim: 0x1c1c1c, spoke: 0x3a3a3a,
     shifter: 'paddles', handbrake: 'button', cluster: 'race', aux: null,
-    sleeve: 0x18191b, cuff: 0x0d0d0d, glove: 0x121212, gloveAccent: 0x8a1c1c,
+    sleeve: 0x575c68, gloveAccent: 0xbf3834,
   },
   // A tall, upright black-and-beige dash with a grab handle in front of the passenger, twin 10.25-inch
   // screens (driver display and touchscreen), comfortable seats with separate headrests, an automatic
   // lever with the 4x4 lever beside it, a light roof lining, and a high seating position. No cage.
   suv: {
     scale: 1.12, y: 0.366, z: 0.09,
-    eye: { x: 0.37, y: 1.098, z: 0.10 }, headPitch: -0.135,
+    eye: { x: 0.37, y: 1.098, z: 0.31 }, headPitch: -0.209,
     dash: 0x1a1a1a, dashInsert: 0xded6c4, trim: 0x4a4a4a, headliner: 0xd8d2c4, carpet: 0x1a1a1a, seat: 0xded6c4, seatAccent: 0x2a2a2a,
     cage: null, strip: false, extinguisher: false, seatType: 'suv', grabHandle: true, uprightDash: true,
     wheelType: 'suv', wheelStripe: null, rim: 0x1c1c1c, spoke: 0x3a3a3a,
     shifter: 'auto', handbrake: 'button', cluster: 'twin', aux: null, screen: 'suv',
-    sleeve: 0x3b4a5c, cuff: 0x2b3746, glove: 0xc68a64, gloveAccent: 0x222222,
+    sleeve: 0x607796, gloveAccent: 0xe0b066,
   },
   // Mid-engine supercar (Strada V8): low-roof dark Alcantara cabin, Rosso accents, GT wheel and paddle shift.
   supercar: {
-    scale: 0.84, y: 0.055, z: 0.04, eye: { x: DRIVER_X, y: 1.075, z: 0.35 }, headPitch: -0.115,
+    scale: 0.84, y: 0.055, z: 0.04, eye: { x: DRIVER_X, y: 1.075, z: 0.35 }, headPitch: -0.17,
     dash: 0x1a1c20, trim: 0x26282e, headliner: 0x1a1c20, carpet: 0x121316, seat: 0x181a1e, seatAccent: 0xc81e1e,
     cage: null, cageLayout: null, strip: false, extinguisher: false, seatType: 'sport',
     wheelType: 'sport', wheelStripe: null, rim: 0x1a1c20, spoke: 0x2c2f36,
     shifter: 'paddles', handbrake: 'button', cluster: 'strada', aux: null,
-    sleeve: 0x18191b, cuff: 0x0d0d0d, glove: 0x121212, gloveAccent: 0xc81e1e,
+    sleeve: 0x575c68, gloveAccent: 0xc81e1e,
   },
 });
 
@@ -142,30 +125,24 @@ export class Cockpit extends THREE.Group {
    * @param {THREE.Material} [options.paint]  The car's body paint, for the bonnet seen through the glass.
    * @param {THREE.Material} [options.stripe] The livery stripe material.
    * @param {string} [options.style]          A key of STYLES.
+   * @param {DriverMotion} [options.motion]   Pose shared with the exterior view.
    */
-  constructor({ paint = null, stripe = null, style = 'drift', stageKit = true } = {}) {
+  constructor({ paint = null, stripe = null, style = 'drift', stageKit = true, motion = null } = {}) {
     super();
     this.name = 'DriftCockpit';
     this.styleName = STYLES[style] ? style : 'drift';
     this.style = STYLES[this.styleName];
     this.scale.setScalar(this.style.scale);
     this.position.set(0, this.style.y, this.style.z);
-    this.paddleFlick = 0;
+    this.motion = motion ?? new DriverMotion(this.style.wheelType === 'gt' || this.style.wheelType === 'sport');
     this.visible = false;
     this.materials = [];
     this.textures = [];
     this.statics = new Map();
     this.paint = paint;
     this.stripe = stripe;
-    this.wheelTurn = 0;
-    this.gripAngles = { left: GRIP.left.home, right: GRIP.right.home };
-    this.shiftTimer = 0;
-    this.shiftDirection = 1;
-    this.handbrakeBlend = 0;
-    this.leverPull = 0;
     this.gaugeClock = 0;
     this.auxClock = 0;
-    this.lastGear = 'N';
     this.shownRpm = 0;
     this.build();
     if (this.styleName === 'drift') {
@@ -220,16 +197,12 @@ export class Cockpit extends THREE.Group {
     const seatShell = this.mat({ color: st.seatType === 'suv' ? 0x1a1a1a : st.seat, roughness: 0.6, metalness: st.cageLayout === 'rear' ? 0.3 : 0 });
     const red = this.mat({ color: st.seatAccent, roughness: 0.45, metalness: 0.2 });
     const marigold = this.mat({ color: st.wheelStripe ?? 0xf2b01e, roughness: 0.5 });
-    const glove = this.mat({ color: st.glove, roughness: 0.8 });
-    const gloveAccent = this.mat({ color: st.gloveAccent, roughness: 0.6 });
-    const sleeve = this.mat({ color: st.sleeve, roughness: 0.85 });
-    const sleeveCuff = this.mat({ color: st.cuff, roughness: 0.9 });
     const mirrorGlass = this.mat({ color: 0x2a3036, roughness: 0.1, metalness: 0.6 });
     const insert = this.mat({ color: st.dashInsert ?? st.dash, roughness: 0.75 });
     if (this.styleName === 'gt') {
-      fitRaceCell(this, { dash, trim, seat, seatShell, suede, glove, sleeve, cage, red, metal, pad }, canvasTexture);
+      fitRaceCell(this, { dash, trim, seat, seatShell, suede, cage, red, metal, pad }, canvasTexture);
     } else if (this.styleName === 'drift') {
-      for (const material of [dash, suede, seat, sleeve, glove]) textureRallySurface(material, 'Flock');
+      for (const material of [dash, suede, seat]) textureRallySurface(material, 'Flock');
       for (const material of [trim, seatShell]) textureRallySurface(material, 'Carbon');
       textureRallySurface(metal, 'Steel');
       textureRallySurface(red, 'Webbing');
@@ -267,9 +240,9 @@ export class Cockpit extends THREE.Group {
     }
     if (st.cluster === 'drift') {
       // Instrument binnacle: a hood over the cluster in front of the driver.
-      this.add_(this.boxGeo(0.42, 0.016, 0.17, driverX, 0.955, -0.46, -0.16), dash);
-      for (const side of [-1, 1]) this.add_(this.boxGeo(0.016, 0.085, 0.16, driverX + side * 0.205, 0.915, -0.46, -0.16), dash);
-      this.add_(this.boxGeo(0.42, 0.09, 0.02, driverX, 0.905, -0.535, -0.16), dash);
+      this.add_(this.boxGeo(0.42, 0.016, 0.17, driverX, 0.982, -0.46, -0.16), dash);
+      for (const side of [-1, 1]) this.add_(this.boxGeo(0.016, 0.112, 0.16, driverX + side * 0.205, 0.928, -0.46, -0.16), dash);
+      this.add_(this.boxGeo(0.42, 0.116, 0.02, driverX, 0.918, -0.535, -0.16), dash);
     }
     if (st.grabHandle) {
       // Padded passenger grip stands clear of the ivory fascia on two satin mounts.
@@ -465,7 +438,7 @@ export class Cockpit extends THREE.Group {
 
     // ---- steering wheel: mount (tilt) -> spin (turns with the steering)
     this.wheelMount = new THREE.Group();
-    this.wheelMount.position.set(driverX, st.uprightDash ? 0.71 : 0.745, strada ? -.265 : -.2);
+    this.wheelMount.position.set(driverX, st.uprightDash ? 0.735 : 0.745, strada ? -.265 : -.2);
     this.wheelMount.rotation.x = -0.42;
     this.add(this.wheelMount);
     this.wheel = new THREE.Group();
@@ -536,7 +509,7 @@ export class Cockpit extends THREE.Group {
       this.mesh(horn, st.wheelType === 'dish' ? red : spokeMetal, this.wheel);
     }
     if (st.wheelType === 'gt') {
-      // Two rotary dials on the spokes (damper and drive mode), and shift paddles behind the rim.
+      // Two rotary dials on the spokes for damper and drive mode.
       for (const [x, colour] of [[-0.085, red], [0.085, marigold]]) {
         const dial = new THREE.CylinderGeometry(0.014, 0.014, 0.014, 14);
         dial.rotateX(Math.PI / 2);
@@ -544,6 +517,8 @@ export class Cockpit extends THREE.Group {
         this.mesh(dial, colour, this.wheel);
         this.mesh(this.boxGeo(.003,.009,.002,x,-.023,.014), pad, this.wheel);
       }
+    }
+    if (st.shifter === 'paddles' && !strada) {
       this.paddles = [];
       for (const side of [-1, 1]) {
         const paddle = new THREE.Group();
@@ -607,16 +582,16 @@ export class Cockpit extends THREE.Group {
       this.add_(this.boxGeo(.281,.135,.030,driverX,.918,-.383,-.20,0,0,.011), trim);
       this.mesh(new THREE.PlaneGeometry(.262,.119).rotateX(-.20).translate(driverX,.918,-.364), clusterMaterial);
     } else if (st.cluster === 'twin') {
-      // Low-set digital cluster immediately behind the wheel.
+      // Keep the gear and speed readouts above the rim at the seated eye point.
       const screen = new THREE.PlaneGeometry(0.3, 0.122);
       screen.rotateX(-0.2);
-      screen.translate(driverX, 0.864, -0.347);
+      screen.translate(driverX, 0.93, -0.347);
       this.mesh(screen, clusterMaterial);
-      this.add_(this.boxGeo(0.32, 0.14, 0.03, driverX, 0.864, -0.365, -0.2, 0, 0, 0.011), pad);
+      this.add_(this.boxGeo(0.32, 0.14, 0.03, driverX, 0.93, -0.365, -0.2, 0, 0, 0.011), pad);
     } else {
-      const clusterPlane = new THREE.PlaneGeometry(0.38, 0.154);
-      clusterPlane.rotateX(-0.42);
-      clusterPlane.translate(driverX, 0.893, -0.468);
+      const clusterPlane = new THREE.PlaneGeometry(0.33, 0.098);
+      clusterPlane.rotateX(-0.19);
+      clusterPlane.translate(driverX, 0.93, -0.468);
       this.mesh(clusterPlane, clusterMaterial);
     }
 
@@ -646,24 +621,21 @@ export class Cockpit extends THREE.Group {
       this.aux = null;
     }
 
-    // ---- the driver's arms and gloved hands
-    this.shoulders = { left: V(driverX - 0.21, 0.84, 0.46), right: V(driverX + 0.21, 0.84, 0.46) };
-    this.poles = { left: V(-0.7, -0.7, 0.1).normalize(), right: V(0.7, -0.7, 0.1).normalize() };
-    this.arms = {};
-    for (const side of ['left', 'right']) {
-      const upper = this.mesh(new THREE.CylinderGeometry(0.046, 0.052, 1, 12).translate(0, 0.5, 0), sleeve, this);
-      const fore = this.mesh(new THREE.CylinderGeometry(0.036, 0.044, 1, 12).translate(0, 0.5, 0), sleeve, this);
-      const elbow = this.mesh(new THREE.SphereGeometry(0.047, 12, 10), sleeve, this);
-      const cuff = this.mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.05, 12), sleeveCuff, this);
-      const hand = new THREE.Group();
-      this.add(hand);
-      // A gloved fist around the rim: knuckles along the rim, palm under, thumb over, a red strap.
-      this.mesh(new THREE.CapsuleGeometry(0.03, 0.06, 6, 12), glove, hand, { cast: true });
-      this.mesh(new THREE.BoxGeometry(0.05, 0.075, 0.045).translate(0, 0, 0.022), glove, hand);
-      this.mesh(new THREE.CapsuleGeometry(0.013, 0.035, 4, 8).rotateZ(0.9).translate(side === 'left' ? 0.025 : -0.025, 0.03, -0.02), glove, hand);
-      this.mesh(new THREE.BoxGeometry(0.056, 0.007, 0.047).translate(0, -0.04, 0.024), gloveAccent, hand);
-      this.arms[side] = { upper, fore, elbow, cuff, hand };
+    const fabric = this.mat({ vertexColors: true, roughness: 0.86 });
+    if (globalThis.document?.createElementNS) {
+      const knit = new THREE.TextureLoader().load(new URL('../assets/cars/driver-knit.webp', import.meta.url).href, () => {
+        fabric.map = knit;
+        fabric.color.setScalar(1.9);
+        fabric.needsUpdate = true;
+      });
+      knit.wrapS = knit.wrapT = THREE.RepeatWrapping;
+      knit.colorSpace = THREE.SRGBColorSpace;
+      knit.anisotropy = 4;
+      this.textures.push(knit);
+      fabric.color.setScalar(0.31);
     }
+    this.raceTrim?.push(fabric);
+    this.arms = buildArms(this, V(driverX, 0.862, 0.335), fabric, st);
 
     this.mergeStatics();
   }
@@ -747,76 +719,22 @@ export class Cockpit extends THREE.Group {
     if (!this.visible) return;
     dt = Math.min(0.1, Math.max(0, dt || 0));
 
-    // ---- steering wheel and palming hands
-    const target = Math.max(-WHEEL_MAX, Math.min(WHEEL_MAX, (state.steerAngle || 0) * WHEEL_RATIO));
-    const previous = this.wheelTurn;
-    this.wheelTurn = target;
-    const delta = this.wheelTurn - previous;
-    this.wheel.rotation.z = -this.wheelTurn; // clockwise as seen by the driver is negative about z
-    const turnRate = dt > 0 ? Math.abs(delta) / dt : 0;
-    const relax = (1 - Math.exp(-2.5 * dt)) * Math.max(0, 1 - turnRate / 1.5);
-    for (const side of ['left', 'right']) {
-      const grip = GRIP[side];
-      let a = this.gripAngles[side] + delta; // hands ride round with the wheel...
-      a = Math.min(grip.max, Math.max(grip.min, a)); // ...and palm once they reach the end of their reach
-      a += (grip.home - a) * relax; // and re-settle at quarter to three when the wheel is steady
-      this.gripAngles[side] = a;
-    }
-
-    // ---- gear lever: the knob moves through the gate; the right hand goes to it on a shift
+    const m = this.motion;
+    m.update(state, dt, this.style.shifter === 'sequential');
+    this.wheel.rotation.z = -m.turn;
     if (this.valveIndicator) this.valveIndicator.emissiveIntensity = state.boosting ? 3.5 : 0.15;
-    const gear = state.gear ?? 'N';
-    if (state.shifted || gear !== this.lastGear) {
-      if (gear !== this.lastGear) {
-        this.shiftDirection = Number(gear) < Number(this.lastGear) ? -1 : 1;
-        this.shiftTimer = 0.42;
-      }
-      this.lastGear = gear;
-    }
-    const shiftProgress = 1 - this.shiftTimer / 0.42;
-    if (this.style.shifter === 'sequential') {
-      this.shiftStick.rotation.x = -0.12 + this.shiftDirection * 0.29 * Math.sin(shiftProgress * Math.PI);
-    } else {
-      this.shiftStick.rotation.x = gear === 'R' ? -0.18 : gear === 'N' ? -0.08 : 0.06;
-    }
-    this.shiftTimer = Math.max(0, this.shiftTimer - dt);
-
-    // ---- hydraulic handbrake: hand and lever follow the input
-    const wantHandbrake = state.handbrake ? 1 : 0;
-    this.handbrakeBlend += (wantHandbrake - this.handbrakeBlend) * (1 - Math.exp(-14 * dt));
-    this.leverPull += (wantHandbrake - this.leverPull) * (1 - Math.exp(-(wantHandbrake ? 22 : 10) * dt));
-    this.handbrakeLever.rotation.x = -0.32 + 0.45 * this.leverPull;
-
-    // Right hand: 0 = on the wheel, 1 = on the gear knob or the handbrake.
-    // Paddles and automatics are shifted from the wheel; only a gear stick or a lever needs the right hand.
-    const shiftReach = this.shiftTimer > 0 && this.style.shifter === 'sequential' ? Math.sin(Math.min(1, shiftProgress) * Math.PI) ** 0.5 : 0;
-    const onLever = Math.max(shiftReach, this.style.handbrake === 'hydraulic' ? this.handbrakeBlend : 0);
+    this.shiftStick.rotation.x = this.style.shifter === 'sequential' ? m.stickAngle
+      : m.gear === 'R' ? -0.18 : m.gear === 'N' ? -0.08 : 0.06;
+    this.handbrakeLever.rotation.x = -0.32 + 0.45 * m.pull;
     if (this.paddles) {
-      this.paddleFlick = this.shiftTimer > 0.3 ? 1 : Math.max(0, this.paddleFlick - dt * 8);
-      this.paddles[0].rotation.x = this.shiftDirection < 0 ? -0.35 * this.paddleFlick : 0;
-      this.paddles[1].rotation.x = this.shiftDirection > 0 ? -0.35 * this.paddleFlick : 0;
+      this.paddles[0].rotation.x = m.direction < 0 ? -0.35 * m.flick : 0;
+      this.paddles[1].rotation.x = m.direction > 0 ? -0.35 * m.flick : 0;
     }
-    const leverTarget = this.handbrakeBlend > shiftReach ? 'handbrake' : 'shifter';
-
-    this.updateWheelMatrices();
-    for (const side of ['left', 'right']) {
-      const handPos = _v1;
-      const handQuat = _q1;
-      this.rimPose(this.gripAngles[side], handPos, handQuat);
-      if (side === 'right' && onLever > 0.001) {
-        const leverPos = _v2;
-        if (leverTarget === 'handbrake') this.handbrakeLever.localToWorld(leverPos.copy(this.leverTopLocal));
-        else this.shiftStick.localToWorld(leverPos.copy(this.knobLocal).add(_v3.set(0, 0.012, 0)));
-        this.worldToLocal(leverPos);
-        // Arc over the console on the way.
-        const lift = Math.sin(onLever * Math.PI) * 0.05;
-        handPos.lerp(leverPos, onLever);
-        handPos.y += lift;
-        _q2.setFromUnitVectors(Y_AXIS, X_AXIS); // a fist across the knob or grip
-        handQuat.slerp(_q2, onLever);
-      }
-      this.poseArm(side, handPos, handQuat);
-    }
+    // Solve in cabin space. Only the stick and lever pivot relative to the console.
+    const knob = _v1.copy(this.knobLocal).applyQuaternion(this.shiftStick.quaternion).add(this.shifter.position);
+    const lever = _v2.copy(this.leverTopLocal).applyQuaternion(this.handbrakeLever.quaternion).add(this.handbrake.position);
+    poseArms(this.arms, m, this.wheelMount, this.style.wheelType === 'gt' ? .171 : WHEEL_RADIUS,
+      Boolean(this.paddles), knob, lever);
 
     // ---- gauges
     this.gaugeClock -= dt;
@@ -831,89 +749,6 @@ export class Cockpit extends THREE.Group {
       if (this.style.aux === 'clock') this.drawClock();
       else this.drawAux(state);
     }
-  }
-
-  updateWheelMatrices() {
-    this.updateMatrix();
-    this.wheelMount.updateMatrix();
-    this.wheel.updateMatrix();
-    this.shifter.updateMatrix();
-    this.shiftStick.updateMatrix();
-    this.handbrake.updateMatrix();
-    this.handbrakeLever.updateMatrix();
-    // Only the lever poses read world matrices (localToWorld / worldToLocal): refresh this group
-    // and the two lever subtrees instead of walking every static mesh, arm and gauge (the render
-    // pass refreshes the rest, as the car's transform changes every frame).
-    this.matrixWorld.copy(this.matrix);
-    if (this.parent) this.matrixWorld.premultiply(this.parent.matrixWorld);
-    this.shifter.updateMatrixWorld(true);
-    this.handbrake.updateMatrixWorld(true);
-  }
-
-  /** Position and orientation (cockpit space) of a fist gripping the rim at `angle` clockwise from 12. */
-  rimPose(angle, outPos, outQuat) {
-    const s = Math.sin(angle);
-    const c = Math.cos(angle);
-    // In the mount frame (not spun): point on the rim and the rim tangent there.
-    let radius = WHEEL_RADIUS;
-    if (this.style.wheelType === 'sport') {
-      const vertical = Math.cos(angle - this.wheelTurn);
-      radius = Math.min(radius, (vertical > 0 ? .144 : .137) / Math.abs(vertical));
-    }
-    if (this.style.wheelType === 'gt') {
-      // Intersect the hand's ray with the rotated polygonal grip. Sliding hands
-      // stay on the short top/bottom edges even at full steering lock.
-      const localAngle = angle - this.wheelTurn;
-      const dx = Math.sin(localAngle), dy = Math.cos(localAngle);
-      for (let i = 0; i < GT_RIM.length; i++) {
-        const [x,y] = GT_RIM[i], [nx,ny] = GT_RIM[(i+1) % GT_RIM.length];
-        const ex = nx-x, ey = ny-y;
-        const cross = dx*ey - dy*ex;
-        if (Math.abs(cross) < 1e-8) continue;
-        const t = (x*ey - y*ex) / cross, u = (x*dy - y*dx) / cross;
-        if (t > 0 && u >= 0 && u <= 1) { radius = t; break; }
-      }
-    }
-    outPos.set(s * radius, c * radius, 0.012).applyMatrix4(this.wheelMount.matrix);
-    _v3.set(c, -s, 0).applyQuaternion(this.wheelMount.quaternion);
-    outQuat.setFromUnitVectors(Y_AXIS, _v3.normalize());
-    // Turn the fist so the back of the hand faces the driver, knuckles outward.
-    _q2.setFromAxisAngle(Y_AXIS, angle < 0 ? -0.4 : 0.4);
-    outQuat.multiply(_q2);
-  }
-
-  /** Place the hand and solve shoulder-elbow-wrist with a two-bone IK bent outward and down. */
-  poseArm(side, handPos, handQuat) {
-    const arm = this.arms[side];
-    arm.hand.position.copy(handPos);
-    arm.hand.quaternion.copy(handQuat);
-    // Wrist: just behind the fist, toward the driver.
-    const wrist = _v2.set(0, 0, 0.055).applyQuaternion(handQuat).add(handPos);
-    wrist.z = Math.max(wrist.z, handPos.z + 0.03);
-    const shoulder = this.shoulders[side];
-    const toWrist = _v3.subVectors(wrist, shoulder);
-    let d = toWrist.length();
-    const reach = (UPPER_ARM + FOREARM) * 0.999;
-    if (d > reach) d = reach;
-    const dir = toWrist.normalize();
-    const a = (UPPER_ARM * UPPER_ARM - FOREARM * FOREARM + d * d) / (2 * d);
-    const h = Math.sqrt(Math.max(0, UPPER_ARM * UPPER_ARM - a * a));
-    const pole = this.poles[side];
-    const perp = _perp.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize();
-    const elbow = _elbow.copy(shoulder).addScaledVector(dir, a).addScaledVector(perp, h);
-    const wristEnd = _wristEnd.copy(shoulder).addScaledVector(dir, d);
-    this.limb(arm.upper, shoulder, elbow);
-    this.limb(arm.fore, elbow, wristEnd);
-    arm.elbow.position.copy(elbow);
-    arm.cuff.position.copy(wristEnd);
-    arm.cuff.quaternion.setFromUnitVectors(Y_AXIS, _v1.subVectors(wristEnd, elbow).normalize());
-  }
-
-  limb(mesh, from, to) {
-    const length = from.distanceTo(to);
-    mesh.position.copy(from);
-    mesh.quaternion.setFromUnitVectors(Y_AXIS, _v1.subVectors(to, from).normalize());
-    mesh.scale.set(1, Math.max(0.001, length), 1);
   }
 
   drawCluster(state) {

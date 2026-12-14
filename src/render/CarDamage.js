@@ -194,6 +194,7 @@ export class CarDamage {
     this.meshes = [];
     const skip = new Set();
     carVisual.cockpit?.traverse((o) => skip.add(o));
+    carVisual.model.driver?.traverse((o) => skip.add(o));
     // Glass, lamps, cabin interiors, calipers and glow strips don't crumple like panels: leave them out of the dent pass.
     const rigidRe = /glass|lens|lamp|light|underglow|cabin|caliper/i;
     const rigid = (o) => {

@@ -709,14 +709,15 @@ export class ProceduralCar extends THREE.Group {
     return this;
   }
 
-  setSteering(value) {
+  setSteering(value, dt = 1 / 60, state = null) {
     this.steering = value;
     for (let i = 0; i < 2; i++) {
       const pivot = this.wheelPivots.get(WHEEL_KEYS[i]);
       pivot.rotation.y = -frontWheelAngle(value, pivot.position.x, this.dimensions.wheelbase);
     }
     // Seen from the driver's seat (+z looking toward -z), a right turn is clockwise: negative about z.
-    this.steeringWheel.rotation.z = -value * 2.6;
+    if (this.driver?.visible) this.driver.update(value, dt, state);
+    else this.steeringWheel.rotation.z = -value * 2.6;
   }
 
   setWheelSpin(key, value) {

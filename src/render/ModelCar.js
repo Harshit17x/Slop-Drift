@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createGLTFLoader } from './gltf.js';
 import { hasRallyKit, loadRallyKit } from './RallyKit.js';
+import { ExteriorDriver, removeStaticWheel } from './ExteriorDriver.js';
 import { ProceduralCar } from './ProceduralCar.js';
 import { computeCarPaintBounds, PAINT_MODES, patchCarPaint, setCarPaintUniforms } from './carPaintShader.js';
 import { patchUnderglow } from './underglowLight.js';
@@ -21,6 +22,11 @@ const RIG_WHEEL_NODES = {
 };
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const templates = new Map();
+function cabinMesh(template) {
+  return template.getObjectByName('ROXX_cabin') || template.getObjectByName('GT3R_ExteriorCabin')
+    || template.getObjectByName('Tokyo_ExteriorCabin') || template.getObjectByName('RJ_ExteriorCabin')
+    || template.getObjectByName('Strada_ExteriorCabin');
+}
 
 const loading = new Map();
 let rallyKitLoading = null;
@@ -36,7 +42,11 @@ export function loadCarModels(ids) {
   const tasks = wanted.map((car) => {
     if (!loading.has(car.id)) {
       loading.set(car.id, loader.loadAsync(car.model)
-        .then((gltf) => templates.set(car.id, gltf.scene))
+        .then(({ scene }) => {
+          const cabin = cabinMesh(scene);
+          if (cabin) removeStaticWheel(cabin, car.id);
+          templates.set(car.id, scene);
+        })
         .catch((error) => {
           loading.delete(car.id);
           console.warn(`[cars] ${car.id} model failed to load`, error);
@@ -114,6 +124,7 @@ export function createCarModel(carId, options = {}) {
       underglowY: car.underglowY ?? (car.cockpit === 'suv' ? 0.36 : 0.12),
       underglow: options.underglow ?? car.underglow,
     });
+  model.driver = new ExteriorDriver(model);
   model.userData.visualCarId = car.id;
   model.userData.visualReady = hasCarModel(car.id);
   return model;
@@ -299,7 +310,7 @@ export class ModelCar extends ProceduralCar {
       this.chassis.add(body);
       this.bodyMesh = body;
       // Exterior cabin sits behind the glass. CarVisual swaps it for the animated driver layout.
-      const exteriorCabin = template.getObjectByName('ROXX_cabin') || template.getObjectByName('GT3R_ExteriorCabin') || template.getObjectByName('Tokyo_ExteriorCabin') || template.getObjectByName('RJ_ExteriorCabin') || template.getObjectByName('Strada_ExteriorCabin');
+      const exteriorCabin = cabinMesh(template);
       if (exteriorCabin) this.chassis.add(instance(exteriorCabin));
     } else {
       body = new THREE.Group();
