@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { Hud, formatTime, formatDelta, formatInt, recordKind, formatTarget, medalFor, validateName, normalizePartyCode, isPartyCode, paintColor, untilUtcMidnight } from '../src/ui/Hud.js';
+import { Hud, itemPage, formatTime, formatDelta, formatInt, recordKind, formatTarget, medalFor, validateName, normalizePartyCode, isPartyCode, paintColor, untilUtcMidnight } from '../src/ui/Hud.js';
 import { applyDeadzone, isFormField, KEY_BINDINGS, PAD_BUTTONS } from '../src/input/Input.js';
 import { normalizeTrack } from '../src/ui/Minimap.js';
 import { DEFAULT_MAP, MAPS } from '../src/world/maps.js';
@@ -212,6 +212,15 @@ test('GarageUi car metadata, sorting, ratings and drivetrain SVG', () => {
   assert.ok(markup.includes('GARAGE <em>//</em> TUNING') && markup.includes('data-g="tunePins"'));
   assert.ok(!markup.includes('data-g="tuneDyno"'), 'tuning buys straight from the part cards; no dyno side panel');
   assert.ok(markup.includes('data-act="garage-ad-credits"'), 'the ad credits button stays in the tuning tray');
+});
+
+test('challenge and garage pages keep the selection on resize, wrap and handle empty filters', () => {
+  assert.deepEqual(itemPage(9, 4, 3), { page: 0, pages: 3, start: 0 });
+  assert.deepEqual(itemPage(9, 2, 3), { page: 1, pages: 5, start: 2 });
+  assert.deepEqual(itemPage(9, 2, 3, 1), { page: 2, pages: 5, start: 4 });
+  assert.deepEqual(itemPage(9, 2, 0, -1), { page: 4, pages: 5, start: 8 });
+  assert.deepEqual(itemPage(9, 2, 8, 1), { page: 0, pages: 5, start: 0 });
+  assert.deepEqual(itemPage(0, 2, 8), { page: 0, pages: 1, start: 0 });
 });
 
 test('loading screen backdrop, map subtitles and 3D TitleFx drift helpers', () => {

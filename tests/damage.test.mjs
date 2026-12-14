@@ -2,6 +2,7 @@
 // A hard hit dents the body near the contact, fills the right damage zone, throws debris that lands
 // and settles on the ground, and repair puts every vertex back.
 import * as THREE from 'three';
+import { Effects } from '../src/render/Effects.js';
 import { CarDamage } from '../src/render/CarDamage.js';
 
 let failures = 0;
@@ -203,6 +204,49 @@ check('reset sweeps the road', Object.values(damage.debris.pools).every((p) => p
 }
 
 damage.dispose();
+
+// Sparks start on the struck panel and skip along the local road surface.
+const effects = new Effects(scene);
+const scrape = state(1, { x: 3, y: .42, z: 4 }, { x: 1, z: 0 });
+scrape.velocity.z = -40;
+scrape.wheels = [
+  { contact: true, contactPoint: { x: 3, y: 0, z: 4 }, contactNormal: { x: 0, y: 1, z: -.12 } },
+  { contact: true, contactPoint: { x: 1, y: 1, z: 5 }, contactNormal: { x: 0, y: 1, z: 0 } },
+];
+effects.emitImpact(scrape);
+check('gentle touch produces no sparks', effects.sparksAlive === 0);
+scrape.impact = 14;
+effects.emitImpact(scrape);
+const count = effects.sparksAlive;
+let local = count > 0;
+for (let k = 0; k < count; k++) {
+  const i = k * 3;
+  const pos = effects.sparkPos, vel = effects.sparkVel;
+  local &&= Math.hypot(pos[i] - 3, pos[i + 1] - .42, pos[i + 2] - 4) < .1 &&
+    vel[i] > 0 && vel[i + 2] < 0 && Math.abs(effects.sparkSlopeZ[k] - .12) < .001;
+}
+check('glancing impact emits from the contact, along and away from the wall', local);
+let aboveGround = true;
+for (let frame = 0; frame < 120; frame++) {
+  effects.updateSparks(1 / 120);
+  for (let k = 0; k < count; k++) {
+    if (effects.sparkLife[k] <= 0) continue;
+    const i = k * 12;
+    for (const points of [effects.sparkHead, effects.sparkTail]) {
+      aboveGround &&= points[i + 1] >= .12 * (points[i + 2] - 4);
+    }
+  }
+}
+check('both ends of each hot trail follow the nearest tyre contact plane', aboveGround);
+check('all fragments cool and disappear', !effects.sparksAlive && effects.sparkHeat.every(h => h === 0));
+const index = effects.sparkCursor;
+effects.spark(0, .025, 0, 3, -4, 0, .01);
+effects.updateSparks(1 / 60);
+check('a fragment bounces with reduced speed', effects.sparkVel[index * 3 + 1] > 0 &&
+  effects.sparkVel[index * 3 + 1] < 4 && effects.sparkVel[index * 3] < 3);
+effects.clear();
+check('reset removes hot trails', !effects.sparksAlive && effects.sparkHeat.every(h => h === 0));
+effects.dispose();
 
 console.log(`\n${passes} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

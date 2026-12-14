@@ -497,7 +497,7 @@ export function homeHubMarkup() {
  * Garage: one car at a time (‹ › to change), its name, tier and four stat bars on the left, then
  * PAINT / RIMS / NEON / UPGRADES tabs over a tray. Locked cars show in grey-black (MetaLayer.applyLook).
  */
-export function garageHubMarkup() {
+export function garageHubMarkup(uid = 'garage') {
   const row = (slot) => `
     <div class="sdh-gtray-row">
       <button type="button" class="sdh-tray-step" data-act="tray-step" data-dir="-1" aria-label="Previous ${slot} options">${ICON.chevronLeft}</button>
@@ -523,6 +523,13 @@ export function garageHubMarkup() {
             <div class="sdh-car-titlerow">
               <h2 class="sdh-car-hero" data-g="title">RALLY HATCH</h2>
               <span class="sdh-tier" title="Performance class"><span>TIER</span><b data-g="tier">B</b></span>
+              <button type="button" class="sdh-model-info" aria-label="Model information" popovertarget="${uid}-model" hidden>${ICON.info}</button>
+              <div popover class="sdh-model-note" id="${uid}-model">
+                <button type="button" aria-label="Close model information" popovertarget="${uid}-model" popovertargetaction="hide">×</button>
+                <b></b>
+                <p></p>
+                <small>creativecommons.org/licenses/by/4.0/</small>
+              </div>
             </div>
             <p class="sdh-car-sub"><span data-g="category">DRIFT SPEC</span> · <span data-g="drivetrain">RWD</span> · <span data-g="gearbox">6-SPD</span></p>
             <div class="sdh-car-lock-note" data-g="lockNote" hidden></div>

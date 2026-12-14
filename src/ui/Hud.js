@@ -139,26 +139,25 @@ function dailyArt(day) {
   </svg>`;
 }
 
-/** One achievement card: big icon, name, what to do, a progress bar when it can be counted, the reward. */
-/**
- * One challenge tile: icon, name, progress (bar + count) or the XP it pays. The "how" is folded away and opens on
- * tap, so the grid reads at a glance (Hud: data-act="award-toggle").
- */
+/** The title has a full line. Progress and XP share a separate row. */
 function awardCard(a) {
   const group = AWARD_GROUPS.find((g) => g.id === a.group) || AWARD_GROUPS[0];
   const p = a.progress;
   const pct = a.unlocked ? 1 : p ? Math.min(1, p.value / p.target) : 0;
   const state = a.unlocked ? 'is-done' : p && p.value > 0 ? 'is-going' : 'is-locked';
+  const status = a.unlocked ? 'Completed' : p ? `${formatInt(p.value)} / ${formatInt(p.target)}` : group.label;
   return `
     <li class="sdh-award ${state} is-${esc(group.id)}" style="--p:${pct.toFixed(3)}">
-      <button type="button" class="sdh-award-btn" data-act="award-toggle" aria-expanded="false">
+      <button type="button" class="sdh-award-btn" data-act="award-toggle" aria-pressed="false" data-description="${esc(a.description)}">
         <span class="sdh-award-icon">${awardBadge(group.id, a.unlocked)}</span>
         <span class="sdh-award-main">
           <b>${esc(a.title)}</b>
-          ${p && !a.unlocked ? `<span class="sdh-award-bar"><i></i></span>` : ''}
-          <small class="sdh-award-how">${esc(a.description)}</small>
+          <span class="sdh-award-meta">
+            <span class="sdh-award-count sdh-num">${esc(status)}</span>
+            ${p && !a.unlocked ? '<span class="sdh-award-bar"><i></i></span>' : ''}
+            <em>${a.unlocked ? ICON.check : '+' + formatInt(a.xp) + ' XP'}</em>
+          </span>
         </span>
-        <span class="sdh-award-side">${a.unlocked ? `<em class="is-done">${ICON.check}</em>` : p ? `<span class="sdh-award-count sdh-num">${formatInt(p.value)}/${formatInt(p.target)}</span>` : ''}${a.unlocked ? '' : `<em class="sdh-num">+${formatInt(a.xp)}</em>`}</span>
       </button>
     </li>`;
 }
@@ -184,6 +183,14 @@ function awardsMarkup(list, tab = 'todo') {
     return `<p class="sdh-award-empty">${tab === 'done' ? 'Nothing finished yet. Your first race gets you started.' : 'All done here!'}</p>`;
   }
   return `<ul class="sdh-award-grid">${items.map(awardCard).join('')}</ul>`;
+}
+
+/** Keep the selected item visible when a grid resizes. The step buttons wrap at both ends. */
+export function itemPage(count, size, index, delta = 0) {
+  const pages = Math.max(1, Math.ceil(count / size));
+  const current = Math.min(pages - 1, Math.floor(index / size));
+  const page = (current + delta + pages) % pages;
+  return { page, pages, start: page * size };
 }
 
 /** Five mastery stars, `n` of them filled. */
@@ -812,7 +819,7 @@ export class Hud {
             <button type="button" class="sdh-btn sdh-btn-bonus" data-act="finish-test-drive" hidden>${ICON.play}<span>Test drive</span></button>
           </div>
           <div class="sdh-fin-main">
-            <button type="button" class="sdh-btn sdh-btn-primary sdh-fin-retry" data-act="restart"><span>RETRY</span><span class="sdh-home-chev" aria-hidden="true">&raquo;</span><kbd>R</kbd></button>
+            <button type="button" class="sdh-btn sdh-btn-primary sdh-fin-retry" data-act="restart" aria-keyshortcuts="R" title="Retry (R)">${ICON.restart}<span>RETRY</span></button>
             <button type="button" class="sdh-btn sdh-btn-primary" data-act="party-back" hidden>${ICON.party}<span>Back to party</span></button>
             <button type="button" class="sdh-btn sdh-fin-continue" data-act="finish-next" hidden><span>CONTINUE</span><small data-fin="next">Next event</small></button>
             <button type="button" class="sdh-btn sdh-fin-continue" data-act="menu" data-fin="menuMain"><span>CONTINUE</span><small>Main menu</small></button>
@@ -1020,7 +1027,7 @@ export class Hud {
     return `
       <aside class="sdh-panel sdh-panel-menu" data-panel="menu" aria-label="Starting Hub">
         ${homeHubMarkup()}
-        ${garageHubMarkup()}
+        ${garageHubMarkup(this.uid)}
         ${forzaMapHubMarkup()}
         <section class="sdh-hub-view sdh-events-view" data-hub-view="events" aria-label="Events and daily challenge" hidden>
           <header class="sdh-view-head">
@@ -1215,7 +1222,6 @@ export class Hud {
           <div class="sdh-legend-touch">Left: steering arrows (or slider) · Right: gas, brake, drift, nitro</div>
           <div class="sdh-legend-pad">Gamepad: RT/LT pedals · A handbrake · B nitro · LB/RB shift</div>
         </div>
-              <p class="sdh-settings-credits">Credits: Hill 4x4 model "Mahindra - Thar Roxx" by ansari_studios, CC BY 4.0.</p>
             </section>
           </form>
         </div>
@@ -1368,16 +1374,12 @@ export class Hud {
         case 'award-step': this.pageAwards(Number(target.dataset.dir)); break;
         case 'award-tab': this.renderAwards(target.dataset.tab); break;
         case 'award-toggle': {
-          // Tap a challenge: open its "how to earn it" line; one open at a time keeps the grid tidy.
-          const card = target.closest('.sdh-award');
-          const open = !card.classList.contains('is-open');
-          this.el.querySelectorAll('.sdh-award.is-open').forEach((c) => { c.classList.remove('is-open'); c.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'false'); });
-          card.classList.toggle('is-open', open);
-          target.setAttribute('aria-expanded', String(open));
+          this.showAwardHint(target.getAttribute('aria-pressed') === 'true' ? null : target);
           break;
         }
         case 'garage': this.setHubTab('garage'); break;
         case 'cosmetic':
+          this.trayStarts[target.dataset.slot] = Array.from(target.parentElement.children).indexOf(target);
           if (target.getAttribute('aria-disabled') !== 'true') {
             this.selectedLockedPaint = null;
             this.syncTryWrapButton();
@@ -2424,7 +2426,7 @@ export class Hud {
     this.sub = null;
     this.currentPanel = null; // force focus to the fresh content
     this.applyScreen();
-    this.q('[data-panel="finish"]').scrollTop = 0;
+    this.q('.sdh-finish-body').scrollTop = 0;
     if (rewards) this.animateRewards(rewards);
     this.countUpRewards();
   }
@@ -3323,13 +3325,15 @@ export class Hud {
         <nav class="sdh-award-tabs" role="tablist" aria-label="Challenge categories">${AWARD_TABS.map((t) => `
           <button type="button" class="sdh-award-tab" role="tab" data-act="award-tab" data-tab="${t.id}" aria-selected="${t.id === 'todo'}">${esc(t.label)}<em class="sdh-num" data-award-count="${t.id}"></em></button>`).join('')}
         </nav>
-        <p class="sdh-award-tip">Tap a challenge to see how to earn it.</p>
         <div class="sdh-awards"></div>
-        <nav class="sdh-award-pages" aria-label="Challenge pages">
-          <button type="button" class="sdh-icon" data-act="award-step" data-dir="-1" aria-label="Previous challenges">${ICON.chevronLeft}</button>
-          <span aria-live="polite"></span>
-          <button type="button" class="sdh-icon" data-act="award-step" data-dir="1" aria-label="Next challenges">${ICON.chevronRight}</button>
-        </nav>
+        <footer class="sdh-award-footer">
+          <p class="sdh-award-tip" role="status"></p>
+          <nav class="sdh-award-pages" aria-label="Challenge pages">
+            <button type="button" class="sdh-icon" data-act="award-step" data-dir="-1" aria-label="Previous challenges">${ICON.chevronLeft}</button>
+            <span aria-live="polite"></span>
+            <button type="button" class="sdh-icon" data-act="award-step" data-dir="1" aria-label="Next challenges">${ICON.chevronRight}</button>
+          </nav>
+        </footer>
         ${IS_CRAZY_BUILD && IS_CG_ADS ? '<div class="sdh-banner-slot sdh-banner-slot-wide" id="sd-banner-awards" aria-label="Advertisement"></div>' : ''}
       </aside>`;
   }
@@ -4155,19 +4159,37 @@ export class Hud {
     this.renderAwards();
   }
 
+  // Keep the instructions outside the grid so opening a challenge never
+  // moves the other buttons or changes the current page.
+  showAwardHint(button = null) {
+    const previous = this.q('.sdh-award-btn[aria-pressed="true"]');
+    previous?.setAttribute('aria-pressed', 'false');
+    button?.setAttribute('aria-pressed', 'true');
+    const tip = this.q('.sdh-award-tip');
+    tip.textContent = button?.dataset.description || 'Select a challenge to see how to earn it.';
+    tip.classList.toggle('is-active', Boolean(button));
+  }
+
   pageAwards(delta = 0) {
     const box = this.q('.sdh-awards');
     if (!box?.clientHeight) return;
     const nav = this.q('.sdh-award-pages');
-    const compact = getComputedStyle(nav).display !== 'none';
-    const cards = box.querySelectorAll('.sdh-award');
-    const columns = Math.max(1, Math.floor(box.clientWidth / 255));
-    const size = columns * Math.max(1, Math.floor((box.clientHeight - 40) / 60));
-    const pages = Math.max(1, Math.ceil(cards.length / size));
-    const page = (Math.min(pages - 1, Math.floor((this.awardStart || 0) / size)) + delta + pages) % pages;
-    this.awardStart = page * size;
+    const cards = Array.from(box.querySelectorAll('.sdh-award'));
+    const css = getComputedStyle(box);
+    const minWidth = parseFloat(css.getPropertyValue('--award-width'));
+    const minHeight = parseFloat(css.getPropertyValue('--award-height'));
+    const gap = parseFloat(css.getPropertyValue('--award-gap'));
+    const columns = Math.max(1, Math.floor((box.clientWidth + gap) / (minWidth + gap)));
+    const rows = Math.max(1, Math.floor((box.clientHeight + gap) / (minHeight + gap)));
+    const size = columns * rows;
+    const selected = cards.findIndex(card => card.querySelector('[aria-pressed="true"]'));
+    const first = selected < 0 ? this.awardStart || 0 : selected;
+    const { page, pages, start } = itemPage(cards.length, size, first, delta);
+    if (delta) this.showAwardHint();
+    this.awardStart = start;
     box.style.setProperty('--award-columns', columns);
-    cards.forEach((card, i) => { card.hidden = compact && Math.floor(i / size) !== page; });
+    box.style.setProperty('--award-rows', rows);
+    cards.forEach((card, i) => { card.hidden = Math.floor(i / size) !== page; });
     nav.querySelector('span').textContent = `${page + 1} / ${pages}`;
     for (const btn of nav.querySelectorAll('button')) btn.disabled = pages <= 1;
   }
@@ -4185,6 +4207,7 @@ export class Hud {
       box.innerHTML = awardsMarkup(this.achievements, tab);
       box.scrollTop = 0;
       this.awardStart = 0;
+      this.showAwardHint();
       this.pageAwards();
     }
   }
@@ -4319,22 +4342,22 @@ export class Hud {
     if (this.garage) this.renderGarageShowcase();
   }
 
-  /** Page whole cards on phones. Keep the first visible option in view on rotation. */
+  /** Page whole cards in the garage. Keep the first visible option in view on rotation. */
   pageTray(delta = 0) {
     const slot = this.garageTray;
     if (!slot || slot === 'upgrades' || !this.isGarageShowcaseActive()) return;
     const grid = this.q(`[data-slot-grid="${slot}"]`);
     if (!grid?.clientWidth) return;
     const steps = grid.parentElement.querySelectorAll('.sdh-tray-step');
-    const compact = getComputedStyle(steps[0]).display !== 'none';
     const count = grid.children.length;
-    const size = compact ? Math.max(1, Math.floor(grid.clientWidth / 90)) : Math.max(count, 1);
-    const pages = Math.max(1, Math.ceil(count / size));
+    const minWidth = parseFloat(getComputedStyle(grid).getPropertyValue('--swatch-width'));
+    const size = Math.max(1, Math.floor(grid.clientWidth / minWidth));
     const index = this.trayStarts[slot] ?? Math.max(0, Array.from(grid.children).findIndex(b => b.classList.contains('is-selected')));
-    const page = (Math.min(pages - 1, Math.floor(index / size)) + delta + pages) % pages;
-    if (compact) this.trayStarts[slot] = page * size;
+    const { page, pages, start } = itemPage(count, size, index, delta);
+    // Retain the selected swatch through resize as long as it is on the current page.
+    this.trayStarts[slot] = delta ? start : index;
     for (const [i, button] of Array.from(grid.children).entries()) {
-      button.hidden = compact && Math.floor(i / size) !== page;
+      button.hidden = Math.floor(i / size) !== page;
     }
     for (const step of steps) step.disabled = pages <= 1;
     grid.style.setProperty('--tray-columns', size);
@@ -4528,6 +4551,15 @@ export class Hud {
     if (titleEl) {
       const lines = car.titleLines || [car.label.toUpperCase()];
       titleEl.innerHTML = lines.map((line) => esc(line)).join('<br> ');
+    }
+    const info = this.q('.sdh-model-info');
+    if (info) {
+      info.hidden = !car.credit;
+      const note = this.q('.sdh-model-note');
+      if (car.credit) {
+        note.querySelector('b').textContent = car.label;
+        note.querySelector('p').textContent = car.credit;
+      } else note.hidePopover?.();
     }
     const customTitle = this.q('[data-g="customTitle"]');
     if (customTitle) customTitle.textContent = `CUSTOMIZING · ${car.label.toUpperCase()}`;

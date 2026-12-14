@@ -2310,16 +2310,17 @@ export class Game {
         nx /= n; nz /= n;
         this.vehicle.velocity.x += nx * 3;
         this.vehicle.velocity.z += nz * 3;
-        this.damage.hit({
+        const contact = {
           ...state,
           impact: Math.max(8, speed * 0.6),
           impactPoint: { x: state.position.x - nx * 1.2, y: state.position.y, z: state.position.z - nz * 1.2 },
           impactNormal: { x: nx, z: nz },
-        });
+        };
+        this.damage.hit(contact);
+        this.effects.emitImpact(contact);
       }
       if (drift.active) this.drift.endDrift('wipeout');
       this.haptics?.impact?.(Math.max(8, speed * 0.6));
-      this.effects.sparkShower(state, 24, 1.4);
       this.hud.toast('Crashed into traffic · combo lost', 'warn');
     }
 
@@ -2574,11 +2575,13 @@ export class Game {
         if (!this.garageOrbit.dragging) this.garageOrbit.yaw += dt * 0.09;
         const baseYaw = Math.atan2(state.forward.x, -state.forward.z);
         const aspect = this.cameraRig.camera.aspect;
-        // Fit a rotating car between the arrows, lighting controls and tuning tray.
+        // Fit a rotating car between the arrows, lighting controls and the active tray.
         // The visible vertical span at the focus is 2 * radius * tan(fov / 2).
-        const frame = this.hud.garageTray === 'upgrades' && this.hud.garageFrame;
+        const frame = this.hud.garageFrame;
         const extraHeight = Math.max(0, this.vehicle.tuning.inertiaBox.height - 1.3);
-        const span = frame && Math.max(6.4, 5.15 / frame.width, (2.08 + extraHeight) / frame.height);
+        // A steep orbit exposes more of the length of the car from above.
+        const overhead = Math.max(0, this.garageOrbit.pitch - .08) * 3.4;
+        const span = frame && Math.max(6.4, 5.15 / frame.width, (2.08 + extraHeight + overhead) / frame.height);
         const fov = aspect <= 1 ? 52 : 44;
         this.cameraRig.showcase(dt, state.position, {
           baseYaw,
@@ -2587,7 +2590,9 @@ export class Game {
           // Leave room between the lighting row, car arrows and the bottom tray.
           ...(frame ? {
             radius: span / (2 * Math.tan(fov * Math.PI / 360)), fov,
-            shiftRight: frame.x * span, shiftUp: frame.y * span - .24 + extraHeight / 2,
+            shiftRight: frame.x * span,
+            // The target is above the chassis origin. Lift the near bumper clear of the tray at steep pitches.
+            shiftUp: frame.y * span - .46 - overhead * .43 + extraHeight / 2,
             pitchOffset: this.garageOrbit.pitch - .06,
           } : aspect <= 1 ? { radius: Math.max(7.5, 6.35 / aspect), shiftRight: 0, shiftUp: 0.42, fov: 52 }
             : this.car.model.bonnet && !this.shortScreen ? { radius: 7.98, shiftRight: 1.94, shiftUp: -.748, pitchOffset: this.garageOrbit.pitch - .065 }

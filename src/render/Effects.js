@@ -30,7 +30,7 @@ const STYLES = Object.freeze({
   grass: [0.36, 0.42, 0.24, 0.42, 0.35, 1.2, 0.7, 1.4, 0, 1.6, 0.05],
   snow: [0.95, 0.97, 1.0, 0.5, 0.4, 1.5, 0.8, 1.0, 0, 1.6, 0.05],
   // Bright flash where metal meets metal or stone.
-  flash: [1.0, 0.82, 0.5, 0.95, 0.9, 2.5, 0.09, 0, 1, 0, 0],
+  flash: [1.0, 0.63, 0.25, 0.84, 0.49, 1.1, 0.065, 0, 1, 0, 0],
   splash: [0.75, 0.86, 0.95, 0.5, 0.4, 1.4, 0.6, 5, 0, 1.6, 0.05],
   // Grey-brown grit knocked off on a hard hit.
   debris: [0.6, 0.57, 0.52, 0.32, 0.5, 1.6, 1.1, 0.8, 0, 2.2, 0.05],
@@ -99,7 +99,7 @@ const particleFragment = /* glsl */ `
 `;
 
 // Sparks: camera-facing streaks stretched from the tail (where the spark was a moment ago) to the head,
-// built in clip space so they are a fixed pixel width at any distance.
+// built in clip space with a limited width range to keep distant sparks visible.
 const sparkVertex = /* glsl */ `
   attribute vec3 aHead;
   attribute vec3 aTail;
@@ -128,7 +128,8 @@ const sparkVertex = /* glsl */ `
     vec2 across = vec2(-dir.y, dir.x);
     bool head = aCorner.y > 0.5;
     vec4 base = head ? h : t;
-    float width = uWidth * (head ? 1.0 : 0.45) * (0.6 + 0.4 * aHeat);
+    float width = uWidth * (head ? 1.0 : 0.5) * (0.63 + 0.37 * aHeat);
+    width *= clamp(8.0 / h.w, 0.56, 1.35);
     vec2 offset = across * aCorner.x * width + (head ? dir * width : vec2(0.0));
     base.xy += offset / uResolution * 2.0 * base.w;
     gl_Position = base;
@@ -140,15 +141,17 @@ const sparkFragment = /* glsl */ `
   varying float vAlong;
   varying float vSide;
   void main() {
-    // White-hot when fresh, cooling through yellow and orange to a dull red.
-    vec3 hot = vec3(1.0, 0.96, 0.82);
-    vec3 warm = vec3(1.0, 0.62, 0.16);
-    vec3 cool = vec3(0.75, 0.16, 0.04);
-    vec3 colour = vHeat > 0.55 ? mix(warm, hot, (vHeat - 0.55) / 0.45) : mix(cool, warm, vHeat / 0.55);
-    float edge = 1.0 - vSide * vSide;
-    float alpha = clamp(vHeat * 1.4, 0.0, 1.0) * (0.25 + 0.75 * vAlong) * edge;
-    // Premultiplied: glows over dark ground, and still reads orange-yellow against a white wall.
-    gl_FragColor = vec4(colour * (1.0 + vHeat) * alpha, alpha * 0.75);
+    // An incandescent tip, a narrower cooling trail and a soft amber fringe.
+    float heat = vHeat * (0.48 + 0.52 * vAlong);
+    float tip = smoothstep(0.7, 1.0, vAlong);
+    float d = vSide * vSide;
+    float core = exp(-d * 15.0) * (0.3 + 0.7 * vAlong);
+    float glow = exp(-d * 3.7) * (0.08 + 0.32 * tip);
+    vec3 colour = mix(vec3(1.0, 0.12, 0.012), vec3(1.0, 0.65, 0.14), smoothstep(0.1, 0.72, heat));
+    colour = mix(colour, vec3(1.0, 0.97, 0.8), smoothstep(0.74, 1.0, heat));
+    float fade = smoothstep(0.0, 0.38, vHeat) * smoothstep(0.0, 0.21, vAlong);
+    vec3 light = colour * core * (1.3 + heat) + vec3(1.0, 0.45, 0.06) * glow;
+    gl_FragColor = vec4(light * fade, core * fade * 0.55);
   }
 `;
 
@@ -250,6 +253,8 @@ export class Effects {
     this.sparkLife = new Float32Array(MAX_SPARKS);
     this.sparkMaxLife = new Float32Array(MAX_SPARKS);
     this.sparkFloor = new Float32Array(MAX_SPARKS);
+    this.sparkSlopeX = new Float32Array(MAX_SPARKS);
+    this.sparkSlopeZ = new Float32Array(MAX_SPARKS);
     this.sparkHead = new Float32Array(MAX_SPARKS * 4 * 3);
     this.sparkTail = new Float32Array(MAX_SPARKS * 4 * 3);
     this.sparkHeat = new Float32Array(MAX_SPARKS * 4);
@@ -290,7 +295,7 @@ export class Effects {
       if (target) drawSize.set(target.width, target.height);
       else renderer.getDrawingBufferSize(drawSize);
       this.sparkMaterial.uniforms.uResolution.value.copy(drawSize);
-      this.sparkMaterial.uniforms.uWidth.value = Math.max(1.2, drawSize.y / 520);
+      this.sparkMaterial.uniforms.uWidth.value = Math.max(1.55, drawSize.y / 390);
     };
     this.group.add(this.sparks);
     this.sparkCursor = 0;
@@ -400,7 +405,7 @@ export class Effects {
   }
 
   /** One spark at (x, y, z) flying with (vx, vy, vz); it bounces on `floor` and cools over its life. */
-  spark(x, y, z, vx, vy, vz, floor) {
+  spark(x, y, z, vx, vy, vz, floor, slopeX = 0, slopeZ = 0) {
     const k = this.sparkCursor;
     this.sparkCursor = (this.sparkCursor + 1) % MAX_SPARKS;
     if (this.sparkLife[k] <= 0) this.sparksAlive += 1;
@@ -410,9 +415,12 @@ export class Effects {
     this.sparkVel[k * 3] = vx;
     this.sparkVel[k * 3 + 1] = vy;
     this.sparkVel[k * 3 + 2] = vz;
-    this.sparkMaxLife[k] = 0.35 + Math.random() * 0.65;
+    // Many tiny chips burn out almost at once. A few heavier ones skip across the road.
+    this.sparkMaxLife[k] = 0.13 + Math.random() ** 2 * 0.57;
     this.sparkLife[k] = this.sparkMaxLife[k];
     this.sparkFloor[k] = floor;
+    this.sparkSlopeX[k] = slopeX;
+    this.sparkSlopeZ[k] = slopeZ;
   }
 
   /**
@@ -424,23 +432,51 @@ export class Effects {
     const n = state.impactNormal;
     if (!p || !n) return;
     const v = state.velocity;
-    // Velocity along the wall (tangent): what grinding metal sprays in.
-    const vn = v.x * n.x + v.z * n.z;
-    const tx = v.x - n.x * vn;
-    const tz = v.z - n.z * vn;
-    const floor = this.groundUnder(state);
-    for (let c = 0; c < count; c += 1) {
-      const carry = 0.35 + Math.random() * 0.6;
-      const out = (0.6 + Math.random() * 2.4) * energy;
-      const up = (0.4 + Math.random() * 2.6) * energy;
-      const spread = 1.8 * energy;
+    // Project onto the wall tangent. Glancing contact combs the spray along
+    // the barrier. A head-on impact throws a wider fan to both sides.
+    const along = v.z * n.x - v.x * n.z;
+    const spread = energy * (2.1 + 6.2 / (1 + Math.abs(along) * .12));
+    // Approximate the banked road by the nearest tyre's contact plane.
+    let floor = this.groundUnder(state);
+    let slopeX = 0, slopeZ = 0, nearest = Infinity;
+    for (const wheel of state.wheels) {
+      const normal = wheel.contactNormal;
+      if (!wheel.contact || !normal || normal.y < .5) continue;
+      const dx = p.x - wheel.contactPoint.x, dz = p.z - wheel.contactPoint.z;
+      const distance = dx * dx + dz * dz;
+      if (distance >= nearest) continue;
+      nearest = distance;
+      slopeX = -normal.x / normal.y;
+      slopeZ = -normal.z / normal.y;
+      floor = wheel.contactPoint.y + slopeX * dx + slopeZ * dz;
+    }
+    for (let c = 0; c < count; c++) {
+      const tangent = along * (.22 + Math.random() * .68) + (Math.random() - .5) * 2 * spread;
+      const out = (.55 + Math.random() ** 2 * 4.4) * energy;
+      const lift = (Math.random() ** 2 * 4.5 - .85) * energy;
+      const vx = n.x * out - n.z * tangent;
+      const vz = n.z * out + n.x * tangent;
       this.spark(
-        p.x + n.x * 0.05, Math.max(floor + 0.08, p.y - 0.15), p.z + n.z * 0.05,
-        tx * carry + n.x * out + (Math.random() - 0.5) * spread,
-        up,
-        tz * carry + n.z * out + (Math.random() - 0.5) * spread,
-        floor,
+        p.x + n.x * .045, Math.max(floor + .06, p.y - .07 + Math.random() * .1), p.z + n.z * .045,
+        vx, lift + vx * slopeX + vz * slopeZ, vz, floor + .012, slopeX, slopeZ,
       );
+    }
+  }
+
+  /** Traffic and walls share the same impact point and energy scale. */
+  emitImpact(state) {
+    const impact = state.impact;
+    const p = state.impactPoint;
+    if (!(impact > 1.8) || !p || !state.impactNormal) return;
+    const energy = clamp(.45 + impact / 13, .6, 1.8);
+    const count = Math.round(clamp(impact * 5, 8, 88) * this.intensity);
+    this.sparkShower(state, count, energy);
+    this.spawn('flash', p.x, p.y, p.z, 0, 0, 0, clamp(impact / 9, .45, 1.45));
+    if (impact > 6) {
+      const grit = Math.round(clamp(impact * .8, 3, 14) * this.intensity);
+      for (let g = 0; g < grit; g++) {
+        this.spawn('debris', p.x, p.y, p.z, state.impactNormal.x * 2 + state.velocity.x * .2, .6, state.impactNormal.z * 2 + state.velocity.z * .2, .9);
+      }
     }
   }
 
@@ -602,21 +638,8 @@ export class Effects {
     }
 
     // Sparks: a shower on every hard hit, and a steady stream while the body grinds along a wall.
-    const impact = state.impact || 0;
+    this.emitImpact(state);
     const scrape = state.scrape || 0;
-    if (impact > 1.8) {
-      const energy = clamp(0.55 + impact / 12, 0.6, 1.8);
-      const count = Math.round(clamp(impact * 4, 8, 70) * this.intensity);
-      this.sparkShower(state, count, energy);
-      const p = state.impactPoint;
-      this.spawn('flash', p.x, p.y, p.z, 0, 0, 0, clamp(impact / 8, 0.5, 1.6));
-      if (impact > 6) {
-        const grit = Math.round(clamp(impact * 0.8, 3, 14) * this.intensity);
-        for (let g = 0; g < grit; g += 1) {
-          this.spawn('debris', p.x, p.y, p.z, state.impactNormal.x * 2 + velocity.x * 0.2, 0.6, state.impactNormal.z * 2 + velocity.z * 0.2, 0.9);
-        }
-      }
-    }
     if (scrape > 1.2) {
       this.sparkClock += clamp(scrape * 9, 0, 260) * this.intensity * dt;
       const n = Math.floor(this.sparkClock);
@@ -704,44 +727,50 @@ export class Effects {
     if (this.sparksAlive === 0) return;
     const { sparkPos: pos, sparkVel: vel, sparkLife: life, sparkHead: head, sparkTail: tail, sparkHeat: heat } = this;
     let alive = 0;
-    const drag = 1 - Math.min(0.5, dt * 0.9);
     for (let k = 0; k < MAX_SPARKS; k += 1) {
       const h = k * 4;
+      if (life[k] <= 0) continue;
+      life[k] -= dt;
       if (life[k] <= 0) {
-        if (heat[h] !== 0) heat[h] = heat[h + 1] = heat[h + 2] = heat[h + 3] = 0;
+        heat.fill(0, h, h + 4);
         continue;
       }
       alive += 1;
-      life[k] -= dt;
       const p = k * 3;
-      vel[p + 1] -= GRAVITY * dt;
+      const sx = this.sparkSlopeX[k], sz = this.sparkSlopeZ[k];
+      const lifetime = this.sparkMaxLife[k];
+      // Light fragments slow faster. Integrate in seconds, including on a slow frame.
+      const drag = Math.exp(-dt * (1.1 + .42 / lifetime));
       vel[p] *= drag;
+      vel[p + 1] = vel[p + 1] * drag - GRAVITY * dt;
       vel[p + 2] *= drag;
       pos[p] += vel[p] * dt;
       pos[p + 1] += vel[p + 1] * dt;
       pos[p + 2] += vel[p + 2] * dt;
-      // Bounce off the road, losing most of the energy and some heat.
-      if (pos[p + 1] < this.sparkFloor[k] && vel[p + 1] < 0) {
-        pos[p + 1] = this.sparkFloor[k];
-        vel[p + 1] *= -0.32;
-        vel[p] *= 0.62;
-        vel[p + 2] *= 0.62;
-        life[k] *= 0.8;
+      const floor = this.sparkFloor[k] += (vel[p] * sx + vel[p + 2] * sz) * dt;
+      if (pos[p + 1] < floor) {
+        pos[p + 1] = floor;
+        // Reflect the normal component and retain a little sliding speed.
+        const vn = (vel[p + 1] - sx * vel[p] - sz * vel[p + 2]) / (1 + sx * sx + sz * sz);
+        vel[p] = .7 * vel[p] + sx * vn;
+        vel[p + 1] = .7 * vel[p + 1] - vn;
+        vel[p + 2] = .7 * vel[p + 2] + sz * vn;
+        life[k] *= .72;
       }
-      const t = Math.max(0, life[k] / this.sparkMaxLife[k]);
-      // Streak length follows speed: a fresh spark is a long white line, a slow one a short ember.
-      const streak = 0.028 + 0.012 * t;
+      const t = life[k] / lifetime;
+      // A short exposure cannot reach behind the original point of impact.
+      const streak = Math.min(lifetime - life[k], .009 + .014 * t);
       const hx = pos[p];
       const hy = pos[p + 1];
       const hz = pos[p + 2];
       const tx = hx - vel[p] * streak;
-      const ty = hy - vel[p + 1] * streak;
+      const ty = Math.max(hy - vel[p + 1] * streak, floor - (vel[p] * sx + vel[p + 2] * sz) * streak);
       const tz = hz - vel[p + 2] * streak;
       for (let c = 0; c < 4; c += 1) {
         const o = (h + c) * 3;
         head[o] = hx; head[o + 1] = hy; head[o + 2] = hz;
         tail[o] = tx; tail[o + 1] = ty; tail[o + 2] = tz;
-        heat[h + c] = life[k] > 0 ? Math.max(0.001, t) : 0;
+        heat[h + c] = t;
       }
     }
     if (alive > 0 || this.sparksAlive > 0) {
