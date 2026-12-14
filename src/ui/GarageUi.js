@@ -527,6 +527,22 @@ export function garageHubMarkup() {
             <p class="sdh-car-sub"><span data-g="category">DRIFT SPEC</span> · <span data-g="drivetrain">RWD</span> · <span data-g="gearbox">6-SPD</span></p>
             <div class="sdh-car-lock-note" data-g="lockNote" hidden></div>
             <div class="sdh-stat-list" data-g="stats"></div>
+            <div class="sdh-tune-pins" data-g="tunePins" hidden>
+              <button type="button" class="sdh-tune-pin is-left" data-act="tune-focus" data-slot="tires" title="Tyres: grip and steering lock">
+                <span class="sdh-tune-pin-box">
+                  <small data-tune="left">TYRE GRIP</small>
+                  <b class="sdh-num" data-tune="grip">1.12μ</b>
+                  <em class="sdh-tune-pin-sub" data-tune="lock">LOCK 34°</em>
+                </span>
+              </button>
+              <button type="button" class="sdh-tune-pin is-right" data-act="tune-focus" data-slot="engine" title="Engine: peak power and torque">
+                <span class="sdh-tune-pin-box">
+                  <small data-tune="right">PEAK POWER</small>
+                  <b class="sdh-num" data-tune="power">250 HP</b>
+                  <em class="sdh-tune-pin-sub" data-tune="torque">360 NM · 7.2K RPM</em>
+                </span>
+              </button>
+            </div>
             <div class="sdh-garage-cta-stack">
               <button type="button" class="sdh-btn sdh-btn-primary sdh-garage-go" data-act="goto-map">
                 <span>DRIVE THIS CAR</span><span class="sdh-home-chev" aria-hidden="true">&raquo;</span>
@@ -543,27 +559,13 @@ export function garageHubMarkup() {
 
         <div class="sdh-garage-stage" data-garage-stage aria-label="3D vehicle showcase — drag to rotate">
           <img class="sdh-garage-fallback-img" alt="" decoding="async">
+          <div class="sdh-car-load" role="status" hidden>
+            <img alt=""><span></span>
+            <button type="button" data-act="car-retry" hidden>Retry</button>
+          </div>
           <button type="button" class="sdh-stage-arrow is-prev" data-act="car-prev" aria-label="Previous car" title="Previous car (←)">${ICON.chevronLeft}</button>
           <button type="button" class="sdh-stage-arrow is-next" data-act="car-next" aria-label="Next car" title="Next car (→)">${ICON.chevronRight}</button>
           <div class="sdh-garage-lockmark" data-g="lockMark" hidden>${ICON.lock}<b data-g="lockLevel">LEVEL 6</b></div>
-          <div class="sdh-tune-pins" data-g="tunePins" hidden>
-            <button type="button" class="sdh-tune-pin is-left" data-act="tune-focus" data-slot="tires" title="Tyres: grip and steering lock">
-              <span class="sdh-tune-pin-box">
-                <small>TYRE GRIP</small>
-                <b class="sdh-num" data-tune="grip">1.12μ</b>
-                <em class="sdh-tune-pin-sub" data-tune="lock">LOCK 34°</em>
-              </span>
-              <span class="sdh-tune-leader" aria-hidden="true"><i></i></span>
-            </button>
-            <button type="button" class="sdh-tune-pin is-right" data-act="tune-focus" data-slot="engine" title="Engine: peak power and torque">
-              <span class="sdh-tune-leader" aria-hidden="true"><i></i></span>
-              <span class="sdh-tune-pin-box">
-                <small>PEAK POWER</small>
-                <b class="sdh-num" data-tune="power">250 HP</b>
-                <em class="sdh-tune-pin-sub" data-tune="torque">360 NM · 7.2K RPM</em>
-              </span>
-            </button>
-          </div>
           <div class="sdh-garage-lighting" role="group" aria-label="Car preview">
             <button type="button" class="sdh-light-btn" data-act="garage-rev" title="Rev the engine and hear the exhaust" hidden>REV</button>
             <button type="button" class="sdh-light-btn" data-act="garage-engine" aria-pressed="false" title="Open hood and inspect engine" hidden>ENGINE</button>
@@ -623,6 +625,7 @@ export function garageHubMarkup() {
                 ${ICON.play}<span>+100 CR${typeof __CRAZYGAMES_BUILD__ !== 'undefined' && __CRAZYGAMES_BUILD__ ? ' (AD)' : ''}</span>
               </button>
             </div>
+            <div class="sdh-upg-detail" data-g="upgradeDetail" aria-live="polite"></div>
             <div class="sdh-upgrades-list" data-g="upgradesList"></div>
           </div>
         </div>

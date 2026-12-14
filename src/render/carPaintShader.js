@@ -29,7 +29,7 @@ function fallbackSkinTexture() {
 }
 
 /** Load and cache a car skin texture (`512x512` seamless wrap WebP), notifying active listeners on load. */
-export function loadSkinTexture(url, onReady) {
+export function loadSkinTexture(url, onReady, retry = true) {
   if (!url || typeof Image === 'undefined') return null;
   let entry = _skinCache.get(url);
   if (entry) {
@@ -51,8 +51,14 @@ export function loadSkinTexture(url, onReady) {
     }, undefined, () => {
       // A transient failure must not poison future selections of this paint.
       if (_skinCache.get(url) === entry) _skinCache.delete(url);
-      entry.waiters.length = 0;
+      const waiting = entry.waiters.splice(0);
       tex.dispose();
+      // Retry a dropped image once while the material still needs it.
+      if (retry && waiting.length) setTimeout(() => {
+        loadSkinTexture(url, image => {
+          for (const cb of waiting) cb(image);
+        }, false);
+      }, 250);
     });
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
@@ -167,6 +173,7 @@ const FRAGMENT_PARS = /* glsl */ `
 varying vec3 vCarLocalPos;
 varying vec3 vCarLocalNormal;
 uniform float uPaintMode;
+uniform float uNightFill;
 uniform sampler2D uSkinMap;
 uniform float uSkinMix;
 uniform vec3 uCarBoundsMin;
@@ -205,17 +212,17 @@ float carHash31( vec3 p ) {
 
 // Smooth conformal car-shell wrap mapping anchored strictly to each car's physical bounds:
 // x = nose (-Z) to tail (+Z) with bumper-face wrap; y = bilateral spine (0.5) to lower skirts (0 / 1).
-vec2 carWrapUv( vec3 pos, vec3 nrm ) {
+vec2 carWrapUv( vec3 pos ) {
   vec3 sz = max( uCarBoundsSize, vec3( 0.1 ) );
   vec3 c  = uCarBoundsMin + sz * 0.5;
-  vec3 nn = normalize( nrm );
   float nx = ( pos.x - c.x ) / max( sz.x * 0.5, 0.05 );
   float ny = clamp( ( pos.y - uCarBoundsMin.y ) / max( sz.y, 0.05 ), 0.0, 1.0 );
   float nz = clamp( ( pos.z - uCarBoundsMin.z ) / max( sz.z, 0.05 ), 0.0, 1.0 );
 
-  float noseDrop = max( 0.0, -nn.z ) * smoothstep( 0.62, 0.0, ny ) * 0.14;
-  float tailDrop = max( 0.0,  nn.z ) * smoothstep( 0.62, 0.0, ny ) * 0.14;
-  float uLong = clamp( nz - noseDrop + tailDrop, 0.002, 0.998 );
+  // Reserve space for the return over each bumper. Clamping an outward
+  // normal offset here smeared one border texel across the nose and tail.
+  float drop = 0.095 * ( 1.0 - smoothstep( 0.0, 0.65, ny ) );
+  float uLong = mix( 0.10, 0.90, nz ) + ( 2.0 * nz - 1.0 ) * drop;
 
   float dy = ny + 0.42;
   float halfAngle = atan( nx * 0.92, dy );
@@ -227,8 +234,8 @@ vec2 carWrapUv( vec3 pos, vec3 nrm ) {
   return vec2( uLong, vGirth );
 }
 
-vec3 sampleCarSkin( vec3 pos, vec3 nrm ) {
-  return texture2D( uSkinMap, carWrapUv( pos, nrm ) ).rgb;
+vec3 sampleCarSkin( vec3 pos ) {
+  return texture2D( uSkinMap, carWrapUv( pos ) ).rgb;
 }
 
 vec3 applyPpfIridescence( vec3 baseCol, vec3 flopCol, vec3 nrm, float dotNV ) {
@@ -288,7 +295,7 @@ if ( uSkinMix > 0.005 && uPaintMode < 1.5 ) {
   float ppfMask = uPaintMode < 0.5 ? 1.0 : carZoneMask;
   float carDistPpf = length( vViewPosition );
   float ppfFade = 1.0 / ( 1.0 + carDistPpf * 0.16 );
-  vec2 wuv = carWrapUv( vCarLocalPos, vCarLocalNormal );
+  vec2 wuv = carWrapUv( vCarLocalPos );
   if ( uSkinFinish > 2.5 ) {
     // Brushed metallic foil: anisotropic longitudinal grain modulation
     float brush = sin( wuv.y * 1900.0 + sin( wuv.x * 90.0 ) * 2.5 ) * 0.5 + 0.5;
@@ -336,7 +343,7 @@ const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
     float crownT = smoothstep( 0.22, 0.94, dotNV );
     vec3 coatColor = mix( uPaintCrevice, uPaintBase, mix( 0.48, 1.0, crownT ) );
     if ( uSkinMix > 0.005 ) {
-      vec3 skinTex = sampleCarSkin( vCarLocalPos, vCarLocalNormal );
+      vec3 skinTex = sampleCarSkin( vCarLocalPos );
       coatColor = mix( coatColor, skinTex * mix( 0.92, 1.08, crownT ), uSkinMix );
     }
     vec3 skinFlop = mix( coatColor * 1.12 + vec3( 0.02 ), mix( coatColor * 0.75 + uPaintFlop * 0.38, max( uPaintFlop * 0.58 + coatColor * 0.48, coatColor * 1.06 ), clamp( dot( coatColor, vec3( 0.33 ) ) + 0.25, 0.0, 1.0 ) ), uSkinIridescence * 0.85 );
@@ -362,7 +369,7 @@ const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
     float crownT = smoothstep( 0.22, 0.94, dotNV );
     vec3 coatColor = mix( uPaintCrevice, uPaintBase, mix( 0.48, 1.0, crownT ) );
     if ( uSkinMix > 0.005 ) {
-      vec3 skinTex = sampleCarSkin( vCarLocalPos, vCarLocalNormal );
+      vec3 skinTex = sampleCarSkin( vCarLocalPos );
       coatColor = mix( coatColor, skinTex * mix( 0.92, 1.08, crownT ), uSkinMix );
     }
     vec3 skinFlop = mix( coatColor * 1.12 + vec3( 0.02 ), mix( coatColor * 0.75 + uPaintFlop * 0.38, max( uPaintFlop * 0.58 + coatColor * 0.48, coatColor * 1.06 ), clamp( dot( coatColor, vec3( 0.33 ) ) + 0.25, 0.0, 1.0 ) ), uSkinIridescence * 0.85 );
@@ -387,6 +394,21 @@ const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
       * ( 1.0 - smoothstep( 0.35, 0.9, length( fwidth( vCarLocalPos ) ) * 180.0 ) );
     diffuseColor.rgb = max( diffuseColor.rgb * ( 1.0 + grain * 0.35 ), vec3( 0.0 ) );
   }
+}
+`;
+
+// A broad, cool sky reflection on the painted shell. Keep its hue from the
+// actual wrap, including on metallic panels with very little diffuse light.
+// This doesn't add scene lights or raise the exposure of the road and sky.
+const NIGHT_REFLECTION = /* glsl */ `
+if ( uNightFill > 0.0 && uPaintMode < 1.5 ) {
+  vec3 N = inverseTransformDirection( normal, viewMatrix );
+  float sky = smoothstep( -0.45, 0.85, N.y );
+  float edge = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 );
+  float panel = uPaintMode < 0.5 ? 1.0 : carZoneMask;
+  vec3 bounce = diffuseColor.rgb * mix( 0.15, 0.53, sky );
+  vec3 sheen = vec3( 0.62, 0.78, 1.0 ) * ( 0.012 + 0.05 * sky + 0.17 * edge );
+  reflectedLight.indirectSpecular += ( bounce + sheen ) * panel * uNightFill;
 }
 `;
 
@@ -421,6 +443,7 @@ export function patchCarPaint(material, options = {}) {
   const boundsSize = options.carBoundsSize ?? [2.10, 1.30, 4.70];
   const paintUniforms = {
     uPaintMode: { value: mode },
+    uNightFill: { value: 0 },
     uSaltline: {value:0},
     uSkinMap: { value: fallbackSkinTexture() },
     uSkinMix: { value: 0 },
@@ -461,11 +484,12 @@ export function patchCarPaint(material, options = {}) {
       .replace('#include <color_fragment>', FRAGMENT_COLOR_REPLACE)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAGMENT_ROUGH_AFTER}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${FRAGMENT_METAL_AFTER}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${NIGHT_REFLECTION}`)
       .replace('#include <lights_physical_fragment>', `${FRAGMENT_BEFORE_LIGHTING}\n#include <lights_physical_fragment>\n${FRAGMENT_CLEARCOAT_AFTER}`);
   };
   material.customProgramCacheKey = function customProgramCacheKey() {
     const prev = previousKey ? previousKey.call(this) : '';
-    return `${prev}|car-paint-skin-v3|${options.panelMask || 'atlas'}`;
+    return `${prev}|car-paint-skin-v4|${options.panelMask || 'atlas'}`;
   };
   material.needsUpdate = true;
   return material;

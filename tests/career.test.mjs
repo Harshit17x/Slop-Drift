@@ -196,10 +196,29 @@ check('tuning telemetry previews the next stage and stops at max',
   && maxedTel.switches.nitroOn === hasCarNitro(getCar('hatch'), { engine: 3, tires: 3, nitro: 3, chassis: 3 })
   && baseTel.bars.length === 4 && baseTel.bars.every((b) => b.now >= 0 && b.now <= 1));
 
+for (const car of CARS) {
+  const drive = resolveTuning(car.tuning).drivetrain;
+  const telemetry = computeDynoTelemetry(car);
+  let maxPower = 0;
+  for (let rpm = drive.idleRpm; rpm <= drive.redlineRpm; rpm++) {
+    const curve = drive.torqueCurve;
+    const hi = curve.findIndex(([at]) => at >= rpm);
+    let fraction = curve.at(-1)[1];
+    if (hi > 0) {
+      const [a, ta] = curve[hi - 1], [b, tb] = curve[hi];
+      fraction = ta + (tb - ta) * (rpm - a) / (b - a);
+    }
+    maxPower = Math.max(maxPower, fraction * drive.peakTorque * rpm / 7121);
+  }
+  check(car.id + ' peak HP matches full RPM sweep', telemetry.now.peakHp === Math.round(maxPower));
+}
+
 // --- cosmetics & smoke
 career = new Career({ storage: memoryStorage(), now });
 check('cannot pick a locked paint', career.setCosmetic('paint', 'midnight') === false && career.profile.cosmetics.paint === 'pearl');
+career.startTrialPaint('midnight');
 check('can pick a free paint', career.setCosmetic('paint', 'ember') === true && career.profile.cosmetics.paint === 'ember');
+check('an equipped paint replaces a trial wrap', career.activePaintId() === 'ember' && !career.trialPaint);
 check('custom number locked at level 1', career.setCosmetic('number', '9') === false);
 career.addXp(xpForLevel(6));
 check('custom number after level 6', career.setCosmetic('number', '9x9') === true && career.profile.cosmetics.number === '99');

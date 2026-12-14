@@ -31,17 +31,35 @@ function cabinMesh(template) {
 const loading = new Map();
 let rallyKitLoading = null;
 
+// Bound both the transfer and the decode. Each car owns a loading manager
+// so a stalled preview can't cancel an unrelated map or car download.
+async function loadTimedModel(load) {
+  const loader = createGLTFLoader();
+  loader.manager = new THREE.LoadingManager();
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Car model timed out'));
+      loader.manager.abort();
+    }, 12000);
+  });
+  try {
+    return await Promise.race([load(loader), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Load car models once (all of them, or just `ids`); concurrent calls share the download.
  * Failures fall back to the procedural car.
  * @param {string[]} [ids]
  */
 export function loadCarModels(ids) {
-  const loader = createGLTFLoader();
   const wanted = CARS.filter((car) => car.model && (!ids || ids.includes(car.id)));
   const tasks = wanted.map((car) => {
     if (!loading.has(car.id)) {
-      loading.set(car.id, loader.loadAsync(car.model)
+      loading.set(car.id, loadTimedModel(loader => loader.loadAsync(car.model))
         .then(({ scene }) => {
           const cabin = cabinMesh(scene);
           if (cabin && car.id !== 'supra') removeStaticWheel(cabin, car.id);
@@ -55,7 +73,7 @@ export function loadCarModels(ids) {
     return loading.get(car.id);
   });
   if (!ids || ids.includes('hatch')) {
-    rallyKitLoading ??= loadRallyKit(loader)
+    rallyKitLoading ??= loadTimedModel(loadRallyKit)
       .catch((error) => {
         rallyKitLoading = null;
         console.warn('[cars] rally kit failed to load', error);

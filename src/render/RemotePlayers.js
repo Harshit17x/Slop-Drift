@@ -48,6 +48,7 @@ export class RemotePlayers {
     this.nearScratch = [];
     this.neonLevel = 0.2;
     this.night = false;
+    this.headlamps = false;
     this.shadowsEnabled = true;
     this.requestedModels = new Set();
     this.modelRetryAt = new Map();
@@ -77,9 +78,13 @@ export class RemotePlayers {
   }
 
   /** Headlights for dusk/night drives on every remote car. */
-  setNight(on) {
+  setNight(on, twilight = false) {
     this.night = Boolean(on);
-    for (const entry of this.cars.values()) entry.car.setHeadlamps?.(this.night);
+    this.headlamps = this.night || twilight;
+    for (const entry of this.cars.values()) {
+      entry.car.setHeadlamps?.(this.headlamps);
+      entry.car.setNightFinish(this.night);
+    }
   }
 
   /** Number of remote cars currently managed. */
@@ -157,7 +162,7 @@ export class RemotePlayers {
         node.receiveShadow = this.shadowsEnabled;
       }
     });
-    car.setHeadlamps?.(this.night);
+    car.setHeadlamps?.(this.headlamps);
     const tag = new NameTag({ text: peer.name, detail: `LV ${peer.level}` });
     car.add(tag.sprite);
     this.group.add(car);
@@ -187,9 +192,10 @@ export class RemotePlayers {
       entry.look = key;
       entry.car.setPaint(getPaint(peer.paint));
       entry.car.setRimColor(rimOption(peer.rim));
+      entry.car.setNightFinish(this.night);
       if (peer.number) entry.car.setNumber(peer.number);
       entry.car.setUnderglow(getNeon(peer.neon)).setUnderglowLevel(this.neonLevel);
-      entry.car.setHeadlamps?.(this.night);
+      entry.car.setHeadlamps?.(this.headlamps);
     }
   }
 

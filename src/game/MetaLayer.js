@@ -249,7 +249,8 @@ export class MetaLayer {
     };
     hud.onCosmetic = (slot, value) => {
       if (career.setCosmetic(slot, value)) {
-        this.applyLook(this.game.car);
+        const preview = slot !== 'car' && hud.isGarageShowcaseActive() ? hud.selectedCarId() : null;
+        this.applyLook(this.game.car, preview);
         this.syncNetProfile();
         this.game.partyRace?.pushView?.();
       }

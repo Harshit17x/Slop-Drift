@@ -38,6 +38,24 @@ const _s = new THREE.Vector3();
 const _e = new THREE.Euler();
 const _ground = { normal: { x: 0, y: 1, z: 0 } };
 
+// GLB normals are normalized bytes. Accumulating tiny triangle cross products
+// in that attribute rounds them to zero, blacking out even the undented panels.
+function relightDent({ mesh, original, offsets }) {
+  const geometry = mesh.geometry;
+  const authored = original.attributes.normal;
+  if (!geometry.index || !authored) return;
+  if (!(geometry.attributes.normal.array instanceof Float32Array)) {
+    geometry.deleteAttribute('normal'); // computeVertexNormals will allocate floats
+  }
+  geometry.computeVertexNormals();
+  const normal = geometry.attributes.normal;
+  for (let i = 0; i < normal.count; i++) {
+    if (!offsets[i] || _v.fromBufferAttribute(normal, i).lengthSq() < 1e-8) {
+      normal.setXYZ(i, authored.getX(i), authored.getY(i), authored.getZ(i));
+    }
+  }
+}
+
 const smooth = (t) => t * t * (3 - 2 * t);
 // Position hash in [0, 1): vertices that share a position (UV seams) move together, so dents don't tear.
 const hash = (x, y, z, k) => { const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + k * 19.3) * 43758.5453; return h - Math.floor(h); };
@@ -323,8 +341,7 @@ export class CarDamage {
       }
       if (moved) {
         pos.needsUpdate = true;
-        // Re-light the dent; skipped on non-indexed meshes, where it would facet a smooth panel.
-        if (mesh.geometry.index && mesh.geometry.attributes.normal) mesh.geometry.computeVertexNormals();
+        relightDent(entry);
         mesh.geometry.computeBoundingSphere();
       }
     }

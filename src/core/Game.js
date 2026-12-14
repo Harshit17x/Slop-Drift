@@ -908,7 +908,7 @@ export class Game {
         this.hud.syncGarageLightsButton?.();
       }
       this.remotePlayers?.setNeonLevel?.(neonLevel(timeOfDay));
-      this.remotePlayers?.setNight?.(isNight || timeOfDay === 'sunset' || timeOfDay === 'dawn');
+      this.remotePlayers?.setNight?.(isNight, timeOfDay === 'sunset' || timeOfDay === 'dawn');
     }
     this.vehicle?.setAssists?.(this.settings);
     this.input?.setManualShift?.(this.settings.transmission === 'manual');
@@ -1272,7 +1272,8 @@ export class Game {
     const ready = hasCarModel(car.id);
     const changed = this.carId !== car.id;
     if (changed) this.warmToken = (this.warmToken || 0) + 1;
-    if (this.carModelLoading && this.carModelLoading !== car.id) {
+    if (changed || ready) {
+      this.carRequest = null;
       this.carModelLoading = null;
       this.hud.setCarLoading?.(false);
     }
@@ -1280,17 +1281,22 @@ export class Game {
       const request = {};
       this.carRequest = request;
       this.carModelLoading = car.id;
-      this.hud.setCarLoading?.(true);
+      this.hud.setCarLoading?.(true, car);
+      const current = () => !this.disposed && this.carRequest === request && this.carId === car.id;
       loadCarModels([car.id]).then(() => {
-        if (this.disposed || this.carRequest !== request || this.carModelLoading !== car.id) return;
+        if (!current()) return;
+        // Keep a failed preview retryable. Driving still has the playable fallback.
+        if (!hasCarModel(car.id)) return;
+        this.buildCarVisual();
+        this.meta?.paintCar(this.car, car.id);
+      }).catch(error => {
+        if (current()) console.warn('[garage] car preview failed', error);
+      }).finally(() => {
+        if (!current()) return;
+        this.carRequest = null;
         this.carModelLoading = null;
-        this.hud.setCarLoading?.(false);
-        if (this.carId !== car.id) return;
-        // A failed download can still use the playable procedural fallback.
-        if (hasCarModel(car.id) || this.car.model.userData.visualCarId !== car.id) {
-          this.buildCarVisual();
-          this.meta?.paintCar(this.car, car.id);
-        }
+        const loaded = this.car.carId === car.id && this.car.model.userData.visualReady;
+        this.hud.setCarLoading?.(false, loaded ? null : car);
       });
     }
     if (changed) {
@@ -1398,7 +1404,9 @@ export class Game {
   dropCarVisuals() {
     for (const visual of this.carVisuals?.values() || []) if (visual !== this.car) visual.dispose();
     this.carVisuals?.clear();
+    this.carRequest = null;
     this.carModelLoading = null;
+    this.hud.setCarLoading?.(false);
     this.warmToken = (this.warmToken || 0) + 1; // stop any build still queued for the old map
   }
 
@@ -1444,7 +1452,7 @@ export class Game {
     trimCarModels(keep);
   }
 
-  /** Download and warm one adjacent exterior per idle turn, including on Low. */
+  /** Fetch both neighbours immediately. Only build one exterior per idle turn. */
   warmGarageCars() {
     if (!this.hud.isGarageShowcaseActive?.()) return;
     const order = this.hud.carsByLock?.(this.hud.garage?.favorites || []) || CARS;
@@ -1469,11 +1477,8 @@ export class Game {
       if (looks.length) idle(bake);
     }
     const pending = ids.filter((id) => ![...this.carVisuals.values()].some((v) => v.carId === id));
-    const step = async () => {
-      if (!pending.length || !current()) return;
-      const id = pending.shift();
-      await loadCarModels([id]);
-      if (!current()) return;
+    const build = async (id) => {
+      if (!current() || this.contextLost) return;
       if (hasCarModel(id) && this.carId !== id) {
         // The first synthesis of a new engine's harmonics also costs a frame on a phone.
         const car = getCar(id);
@@ -1490,10 +1495,12 @@ export class Game {
           if (current() && this.carVisuals.get(key) === visual) this.warmCarTextures(visual, current, idle);
         }
       }
-      if (pending.length && current()) schedule();
     };
-    const schedule = () => idle(() => step().catch(error => console.warn('[garage] preview unavailable', error)));
-    if (pending.length) schedule();
+    for (const id of pending) {
+      loadCarModels([id]).then(() => {
+        if (current()) idle(() => build(id).catch(error => console.warn('[garage] preview unavailable', error)));
+      });
+    }
   }
 
   /** compileAsync prepares materials but doesn't upload their images. Spread the
@@ -2567,12 +2574,22 @@ export class Game {
         if (!this.garageOrbit.dragging) this.garageOrbit.yaw += dt * 0.09;
         const baseYaw = Math.atan2(state.forward.x, -state.forward.z);
         const aspect = this.cameraRig.camera.aspect;
+        // Fit a rotating car between the arrows, lighting controls and tuning tray.
+        // The visible vertical span at the focus is 2 * radius * tan(fov / 2).
+        const frame = this.hud.garageTray === 'upgrades' && this.hud.garageFrame;
+        const extraHeight = Math.max(0, this.vehicle.tuning.inertiaBox.height - 1.3);
+        const span = frame && Math.max(6.4, 5.15 / frame.width, (2.08 + extraHeight) / frame.height);
+        const fov = aspect <= 1 ? 52 : 44;
         this.cameraRig.showcase(dt, state.position, {
           baseYaw,
           yawOffset: this.garageOrbit.yaw,
           pitchOffset: this.garageOrbit.pitch,
           // Leave room between the lighting row, car arrows and the bottom tray.
-          ...(aspect <= 1 ? { radius: Math.max(7.5, 6.35 / aspect), shiftRight: 0, shiftUp: 0.42, fov: 52 }
+          ...(frame ? {
+            radius: span / (2 * Math.tan(fov * Math.PI / 360)), fov,
+            shiftRight: frame.x * span, shiftUp: frame.y * span - .24 + extraHeight / 2,
+            pitchOffset: this.garageOrbit.pitch - .06,
+          } : aspect <= 1 ? { radius: Math.max(7.5, 6.35 / aspect), shiftRight: 0, shiftUp: 0.42, fov: 52 }
             : this.car.model.bonnet && !this.shortScreen ? { radius: 7.98, shiftRight: 1.94, shiftUp: -.748, pitchOffset: this.garageOrbit.pitch - .065 }
             : this.shortScreen ? { radius: 8.6, shiftRight: 1.12 * aspect, shiftUp: -0.62, fov: 44 } : {}),
         });

@@ -1303,6 +1303,7 @@ export class Hud {
         }
         case 'car-prev': this.stepCar(-1); break;
         case 'car-next': this.stepCar(1); break;
+        case 'car-retry': this.onPreviewCar(this.selectedCarId()); break;
         case 'car-select': this.selectCarInGarage(target.dataset.car); break;
         case 'car-buy-early': this.onBuyCarEarly(this.selectedCarId()); break;
         case 'car-test-drive': this.onTestDriveCar(this.selectedCarId()); break;
@@ -1526,7 +1527,9 @@ export class Hud {
         const slot = target?.closest?.('[data-upg-slot]')?.dataset?.upgSlot || null;
         if (slot !== this.hoveredUpgradeSlot) {
           this.hoveredUpgradeSlot = slot;
-          this.renderGarageShowcase();
+          const car = getCar(this.selectedCarId());
+          const entry = this.garageCarEntry(car.id);
+          this.renderGarageUpgrades(car, entry?.upgrades || this.garage?.carUpgrades?.[car.id], entry?.unlocked ?? true);
         }
       };
       upgList.addEventListener('pointerover', (e) => setPreviewSlot(e.target));
@@ -1780,6 +1783,27 @@ export class Hud {
     this.awardsObserver?.observe(this.q('.sdh-awards'));
     this.trayObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.pageTray());
     this.el.querySelectorAll('[data-slot-grid]').forEach(grid => this.trayObserver?.observe(grid));
+    // Measure the clear area only on layout changes, never in the render loop.
+    const stage = this.q('[data-garage-stage]');
+    const lights = stage.querySelector('.sdh-garage-lighting');
+    const hint = stage.querySelector('.sdh-stage-hint');
+    this.stageObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      const box = stage.getBoundingClientRect();
+      if (!box.height || this.inspectEngine) return;
+      const view = this.el.getBoundingClientRect();
+      const left = stage.querySelector('.is-prev').getBoundingClientRect().right;
+      const right = stage.querySelector('.is-next').getBoundingClientRect().left;
+      const top = Math.max(box.top, lights.getBoundingClientRect().bottom);
+      const bottom = hint.getBoundingClientRect().top || box.bottom;
+      if (right <= left || bottom <= top || !view.height) return;
+      // Coordinates relative to the canvas centre, in units of viewport height.
+      this.garageFrame = {
+        x: ((right + left) / 2 - view.left - view.width / 2) / view.height,
+        y: ((bottom + top) / 2 - view.top - view.height / 2) / view.height,
+        width: (right - left) / view.height, height: (bottom - top) / view.height,
+      };
+    });
+    for (const el of [stage, lights, hint, this.el]) this.stageObserver?.observe(el);
     this.onWindowResize = () => {
       this.pageTray();
       this.syncHubOffset();
@@ -4278,6 +4302,7 @@ export class Hud {
     const tray = GARAGE_TRAYS.includes(mode) ? mode : 'paint';
     const changed = tray !== this.garageTray;
     if (changed && this.inspectEngine) this.setEngineView(false);
+    if (changed) this.hoveredUpgradeSlot = null;
     this.garageTray = tray;
     this.garageMode = tray === 'upgrades' ? 'upgrades' : 'customize';
     const isTuning = tray === 'upgrades';
@@ -4432,8 +4457,18 @@ export class Hud {
     }
   }
 
-  setCarLoading(loading) {
-    this.q('[data-garage-stage]')?.setAttribute('aria-busy', String(loading));
+  setCarLoading(loading, car = null) {
+    const stage = this.q('[data-garage-stage]');
+    if (!stage) return;
+    stage.setAttribute('aria-busy', String(loading));
+    const status = stage.querySelector('.sdh-car-load');
+    status.hidden = !car;
+    if (!car) return;
+    const img = status.querySelector('img');
+    img.hidden = !car.thumbnail;
+    if (car.thumbnail) img.src = car.thumbnail;
+    status.querySelector('span').textContent = loading ? `Loading ${car.label}…` : `${car.label} unavailable`;
+    status.querySelector('button').hidden = loading;
   }
 
   setEngineView(open) {
@@ -4691,21 +4726,38 @@ export class Hud {
     const u = upgrades || { engine: 0, tires: 0, nitro: 0, chassis: 0 };
     const selectedSlot = UPGRADE_SLOTS.some((s) => s.id === this.selectedUpgradeSlot) ? this.selectedUpgradeSlot : 'engine';
     const previewSlot = this.hoveredUpgradeSlot || selectedSlot;
+    const detail = this.q('[data-g="upgradeDetail"]');
     const adReady = Boolean(this.garage?.adCredits?.ready && this.garage?.rewardedReady !== false);
     const earlyCost = CAR_UNLOCKS[car.id]?.earlyCost || 0;
 
     if (pinsEl && isTuning && carUnlocked) {
-      const tPins = computeDynoTelemetry(car, u, previewSlot);
-      const c = tPins.callouts;
+      const { now, next } = computeDynoTelemetry(car, u, previewSlot);
       const set = (key, text) => { const el = pinsEl.querySelector(`[data-tune="${key}"]`); if (el) el.textContent = text; };
-      set('grip', `${c.grip.toFixed(2)}${c.nextGrip > c.grip ? ` → ${c.nextGrip.toFixed(2)}` : ''}μ`);
-      set('lock', `LOCK ${c.lockDeg}°${c.nextLockDeg > c.lockDeg ? ` → ${c.nextLockDeg}°` : ''}`);
-      set('power', `${c.peakHp}${c.nextPeakHp > c.peakHp ? ` → ${c.nextPeakHp}` : ''} HP`);
-      set('torque', `${formatInt(c.peakTorqueNm)} NM · ${(c.redlineRpm / 1000).toFixed(1)}K RPM`);
-      pinsEl.querySelector('.sdh-tune-pin.is-left')?.classList.toggle('is-highlighted', previewSlot === 'tires' || previewSlot === 'chassis');
-      pinsEl.querySelector('.sdh-tune-pin.is-right')?.classList.toggle('is-highlighted', previewSlot === 'engine' || previewSlot === 'nitro');
+      const change = (stat, digits = 0) => {
+        const value = now[stat].toFixed(digits);
+        return next && next[stat] !== now[stat] ? `${value} → ${next[stat].toFixed(digits)}` : value;
+      };
+      const chassis = previewSlot === 'chassis';
+      const nitro = previewSlot === 'nitro';
+      set('left', chassis ? 'WEIGHT' : 'TYRE GRIP');
+      set('grip', chassis ? `${change('massKg')} KG` : `${change('grip', 2)}μ`);
+      set('lock', chassis ? `BRAKING ${change('brakeG', 1)}g` : `LOCK ${change('lockDeg')}°`);
+      set('right', nitro ? 'NITROUS' : 'PEAK POWER');
+      set('power', nitro ? `${change('nitroTank')} TANK` : `${change('peakHp')} HP`);
+      set('torque', nitro ? `BOOST ${change('nitroThrustPct')}%` : `${formatInt(now.peakTorqueNm)} NM · ${(now.redlineRpm / 1000).toFixed(1)}K RPM`);
+      for (const [side, slot] of [['left', chassis ? 'chassis' : 'tires'], ['right', nitro ? 'nitro' : 'engine']]) {
+        const pin = pinsEl.querySelector(`.sdh-tune-pin.is-${side}`);
+        pin.classList.toggle('is-highlighted', previewSlot === slot);
+        pin.dataset.slot = slot;
+        pin.title = UPGRADE_SLOTS.find(s => s.id === slot).summary;
+      }
     }
 
+    if (detail) {
+      const slot = UPGRADE_SLOTS.find(s => s.id === previewSlot);
+      const part = slot.stages[u[slot.id] || 0];
+      detail.textContent = !carUnlocked ? '' : part ? `${part.label} · ${part.effect}` : `${slot.label} · Maximum spec fitted`;
+    }
     if (!list) return;
     if (!carUnlocked) {
       list.innerHTML = `<div class="sdh-upgrade-locked">Unlock <b>${esc(car.label)}</b> first (${formatInt(earlyCost)} CR) to install parts.</div>`;
@@ -4726,8 +4778,16 @@ export class Hud {
       btn.hidden = !(adReady && needsMoreCr);
     }
 
-    const renderKey = `${car.id}|${UPGRADE_SLOTS.map((s) => u[s.id] || 0).join(',')}|${credits}|${driverLv}|${selectedSlot}`;
-    if (list._renderKey === renderKey) return;
+    const renderKey = `${car.id}|${UPGRADE_SLOTS.map((s) => u[s.id] || 0).join(',')}|${credits}|${driverLv}`;
+    if (list._renderKey === renderKey) {
+      // Keep keyboard focus on the same control when selecting a part.
+      for (const card of list.children) {
+        const selected = card.dataset.upgSlot === selectedSlot;
+        card.classList.toggle('is-selected', selected);
+        card.querySelector('.sdh-upg-select').setAttribute('aria-pressed', String(selected));
+      }
+      return;
+    }
     list._renderKey = renderKey;
 
     list.innerHTML = UPGRADE_SLOTS.map((slot) => {
@@ -4738,13 +4798,15 @@ export class Hud {
       const crBlocked = next && credits < next.cost;
       const disabled = maxed || lvBlocked || crBlocked;
       const isSelected = slot.id === selectedSlot;
-      const pips = [1, 2, 3].map((n) => `<i class="${stage >= n ? 'is-on' : ''}"></i>`).join('');
-      const btnLabel = maxed ? 'MAXED' : lvBlocked ? `LV ${next.level}` : crBlocked ? `NEED ${formatInt(next.cost)} CR` : `UPGRADE · ${formatInt(next.cost)} CR`;
+      const pips = slot.stages.map(({ stage: n }) => `<i class="${stage >= n ? 'is-on' : ''}"></i>`).join('');
+      const btnLabel = maxed ? 'MAXED' : lvBlocked ? `LV ${next.level}` : crBlocked ? `COST · ${formatInt(next.cost)} CR` : `UPGRADE · ${formatInt(next.cost)} CR`;
       const cardTitle = slot.id === 'nitro' ? 'NITROUS (N2O)'
         : slot.id === 'tires' ? 'TIRES & ANGLE'
           : slot.label.toUpperCase();
-      const stageTag = maxed ? 'STAGE 3 MAX' : `STAGE ${stage}/3`;
-      const effectText = next ? `${next.label} · ${next.effect}` : 'Maximum spec fitted';
+      const stageTag = `STAGE ${stage}/${MAX_UPGRADE_STAGE}`;
+      const effectText = next ? next.effect : 'Maximum spec fitted';
+      const part = next || slot.stages[stage - 1];
+      const priceHint = crBlocked && !lvBlocked ? ` · ${formatInt(next.cost - credits)} CR short` : '';
       return `
         <div class="sdh-upg-card${isSelected ? ' is-selected' : ''}${maxed ? ' is-max' : ''}${!disabled ? ' is-ready' : ''}" data-upg-slot="${esc(slot.id)}">
           <button type="button" class="sdh-upg-select" data-act="tune-focus" data-slot="${esc(slot.id)}" aria-pressed="${isSelected}">
@@ -4755,10 +4817,11 @@ export class Hud {
             <span class="sdh-upg-art">${tuningPartSvg(slot.id, stage)}</span>
             <span class="sdh-upg-foot">
               <small class="sdh-upg-stage sdh-num">${esc(stageTag)}</small>
+              <span class="sdh-upg-part">${esc(part.label)}</span>
               <span class="sdh-upg-effect">${esc(effectText)}</span>
             </span>
           </button>
-          <button type="button" class="sdh-upg-cost${!disabled ? ' is-buy' : ''}${crBlocked && !lvBlocked ? ' is-short' : ''}" data-act="buy-upgrade" data-slot="${esc(slot.id)}"${disabled ? ' disabled' : ''}>
+          <button type="button" class="sdh-upg-cost${!disabled ? ' is-buy' : ''}${crBlocked && !lvBlocked ? ' is-short' : ''}" data-act="buy-upgrade" data-slot="${esc(slot.id)}" aria-label="${esc(slot.label)} · ${esc(btnLabel + priceHint)}"${disabled ? ' disabled' : ''}>
             ${lvBlocked ? ICON.lock : ''}<span class="sdh-num">${esc(btnLabel)}</span>
           </button>
         </div>`;
@@ -5436,6 +5499,7 @@ export class Hud {
     this.el.removeEventListener('wheel', this.onStripWheel);
     this.overviewObserver?.disconnect();
     this.trayObserver?.disconnect();
+    this.stageObserver?.disconnect();
     this.awardsObserver?.disconnect();
     this.driftBg?.destroy();
     this.driftBg = null;

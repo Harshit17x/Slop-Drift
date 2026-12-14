@@ -5929,44 +5929,25 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 
-/* Desktop Tuning composition: wide 3D stage on left + floating top-left header + Dyno rack on right */
+/* Tuning keeps the performance readouts beside the stage and out of the orbit controls. */
 .sdh .sdh-garage-view.is-tuning .sdh-garage-main {
-  grid-template-columns: minmax(0, 1fr) minmax(18em, 21.5em);
-  gap: 0.9em;
+  grid-template-columns: minmax(0, 35%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
-.sdh .sdh-garage-view.is-tuning .sdh-garage-stage {
-  grid-column: 1;
-  grid-row: 1;
-  min-height: 15em;
-}
-.sdh .sdh-garage-view.is-tuning .sdh-garage-left {
-  grid-column: 1;
-  grid-row: 1;
-  z-index: 3;
-  align-self: start;
-  justify-self: start;
-  width: auto;
-  max-width: min(23em, 62%);
-  padding: 0.15em 0 0;
-  pointer-events: none;
-  overflow: visible;
-}
+.sdh .sdh-garage-view.is-tuning .sdh-garage-stage { min-height: 0; }
+.sdh .sdh-garage-view.is-tuning .sdh-garage-left { min-width: 0; padding: 0; }
+.sdh .sdh-garage-view.is-tuning .sdh-car-hero br { display: none; }
 .sdh .sdh-garage-view.is-tuning .sdh-garage-cta-stack button { pointer-events: auto; }
-.sdh .sdh-garage-view.is-tuning:not(.is-locked-car) .sdh-stat-list { display: none; }
+.sdh.sdh .sdh-garage-view.is-tuning :is(.sdh-stat-list, .sdh-garage-lockmark) { display: none; }
 .sdh .sdh-garage-view.is-tuning .sdh-car-hero { font-size: clamp(1.9em, 3.3vw, 2.9em); }
 .sdh .sdh-garage-view.is-tuning .sdh-garage-cta-stack { margin-top: 0.45em; }
 .sdh .sdh-garage-view.is-tuning .sdh-garage-cta-stack .sdh-btn { min-height: 2.25em; font-size: 0.92em; padding: 0.3em 0.9em; }
 
-/* 3D Car Blueprint Callout Pins (CAMBER / BOOST) */
-.sdh-tune-pins {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-}
+.sdh-tune-pins { display: flex; gap: .55em; margin-top: .35em; }
 .sdh-tune-pins[hidden] { display: none !important; }
 .sdh-tune-pin {
-  position: absolute;
+  flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: flex-end;
   gap: 0;
@@ -5981,15 +5962,14 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 }
 .sdh-tune-pin:hover,
 .sdh-tune-pin:focus-visible { transform: translateY(-2px); outline: none; }
-.sdh-tune-pin.is-left { left: clamp(3.6em, 9%, 6.5em); top: 56%; }
-.sdh-tune-pin.is-right { right: clamp(3.6em, 9%, 6.5em); top: 24%; align-items: flex-start; }
-
+.sdh-tune-pin.is-left { flex-grow: .9; }
 .sdh-tune-pin-box {
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 0.08em;
-  min-width: 7.4em;
-  padding: 0.42em 0.68em 0.36em;
+  min-width: 0;
+  padding: .45em .5em;
   border: 1px solid rgba(83, 236, 255, 0.38);
   border-left: 3px solid var(--marigold);
   background: linear-gradient(155deg, rgba(16, 20, 26, 0.92), rgba(9, 11, 15, 0.88));
@@ -6017,49 +5997,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
-.sdh-tune-leader {
-  position: relative;
-  width: 3.1em;
-  height: 2.2em;
-  pointer-events: none;
-}
-.sdh-tune-leader::before {
-  content: '';
-  position: absolute;
-  height: 1.5px;
-  background: linear-gradient(90deg, #53ecff, rgba(83, 236, 255, 0.5));
-}
-.sdh-tune-pin.is-left .sdh-tune-leader::before {
-  left: 0;
-  top: 0.65em;
-  width: 3em;
-  transform: rotate(28deg);
-  transform-origin: 0 50%;
-}
-.sdh-tune-pin.is-right .sdh-tune-leader::before {
-  right: 0;
-  top: 0.8em;
-  width: 3.1em;
-  transform: rotate(-32deg);
-  transform-origin: 100% 50%;
-}
-.sdh-tune-leader i {
-  position: absolute;
-  width: 0.56em;
-  height: 0.56em;
-  border-radius: 50%;
-  background: #53ecff;
-  border: 2px solid #0d1218;
-  box-shadow: 0 0 0 3px rgba(83, 236, 255, 0.35), 0 0 12px #53ecff;
-}
-.sdh-tune-pin.is-left .sdh-tune-leader i { right: 0; bottom: -0.1em; }
-.sdh-tune-pin.is-right .sdh-tune-leader i { left: -0.1em; bottom: -0.1em; }
-.sdh-tune-pin.is-highlighted .sdh-tune-leader i {
-  background: var(--marigold);
-  box-shadow: 0 0 0 3px rgba(242, 176, 30, 0.38), 0 0 12px var(--marigold);
-}
 
-/* Right-Hand Dyno Telemetry & Switchplate Rack */
 .sdh-tune-dyno {
   grid-column: 2;
   grid-row: 1;
@@ -6368,10 +6306,10 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   min-width: 0;
 }
 .sdh-upg-title {
-  font: italic 800 0.88em/1.05 var(--font-display);
-  letter-spacing: 0.04em;
+  font: italic 800 1.04em/1.4 var(--font-display);
+  letter-spacing: .02em;
   color: var(--chalk);
-  white-space: nowrap;
+  white-space: normal;
 }
 .sdh-upg-card.is-selected .sdh-upg-title { color: var(--marigold); }
 .sdh-upg-card .sdh-upg-pips {
@@ -6418,9 +6356,8 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   min-width: 0;
   font-size: 0.68em;
   color: rgba(244, 241, 232, 0.78);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.35;
 }
 
 .sdh-upg-cost {
@@ -6459,110 +6396,8 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   filter: grayscale(0.8);
 }
 
-/* Responsive layouts for Garage // Tuning across tablet, portrait, and landscape phones */
-@media (max-width: 1080px) {
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-main {
-    grid-template-columns: minmax(0, 1fr) minmax(16em, 18.5em);
-    gap: 0.65em;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-upgrades-list {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 0.55em;
-    overflow-x: auto;
-    padding: 0.15em 0.05em 0.3em;
-    -webkit-overflow-scrolling: touch;
-  }
-  .sdh .sdh-upg-card { flex: 0 0 clamp(11.5em, 32vw, 14.5em); }
-}
-
 @media (max-width: 760px), (max-aspect-ratio: 1/1) {
-  .sdh .sdh-garage-view.is-tuning {
-    overflow-y: auto;
-    overflow-x: hidden;
-    -webkit-overflow-scrolling: touch;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-main {
-    display: flex;
-    flex-direction: column;
-    gap: 0.55em;
-    flex: 0 0 auto;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-left {
-    position: static;
-    order: 1;
-    width: 100%;
-    max-width: 100%;
-    pointer-events: auto;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-stage {
-    order: 2;
-    min-height: 13em;
-    max-height: 30dvh;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-tune-dyno {
-    order: 3;
-    width: 100%;
-    max-height: none;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-gtray {
-    min-height: auto;
-    padding: 0.5em 0.65em;
-  }
-  .sdh .sdh-tune-pin.is-left { left: 2.8em; top: 58%; }
-  .sdh .sdh-tune-pin.is-right { right: 2.8em; top: 23%; }
-  .sdh .sdh-tune-pin-box {
-    min-width: 5.8em;
-    padding: 0.28em 0.45em;
-    font-size: 0.85em;
-  }
-  .sdh .sdh-tune-leader { width: 1.8em; height: 1.5em; }
-  .sdh .sdh-upg-card { flex: 0 0 clamp(10.8em, 44vw, 13.5em); }
-}
-
-@media (max-height: 540px) and (min-aspect-ratio: 1/1) {
-  .sdh .sdh-tune-banner { display: none !important; }
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-main {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(15.5em, 18.5em);
-    gap: 0.55em;
-    flex: 1 1 auto;
-    min-height: 0;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-left {
-    display: flex !important;
-    grid-column: 1;
-    grid-row: 1;
-    width: auto;
-    max-width: 18em;
-    overflow: visible;
-    pointer-events: none;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-stage {
-    grid-column: 1;
-    grid-row: 1;
-    min-height: 0;
-    max-height: none;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-tune-dyno {
-    grid-column: 2;
-    grid-row: 1;
-    max-height: 100%;
-  }
-  .sdh .sdh-dyno-body { padding: 0.35em 0.55em; gap: 0.26em; }
-  .sdh .sdh-dyno-svg { max-height: 4.5em; }
-  .sdh .sdh-dyno-controls { padding: 0.22em 0.3em; }
-  .sdh .sdh-dial-wrap { width: 1.8em; height: 1.8em; }
-  .sdh .sdh-dyno-equip { min-height: 2.15em; }
-  .sdh .sdh-garage-view.is-tuning .sdh-gtray {
-    min-height: auto;
-    padding: 0.32em 0.65em;
-    margin-top: 0.35em;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-upg-art { height: 2.1em; }
-  .sdh .sdh-garage-view.is-tuning .sdh-upg-select { padding: 0.32em 0.5em 0.22em; }
-  .sdh .sdh-tune-pin-box { font-size: 0.8em; min-width: 6em; }
-  .sdh .sdh-tune-leader { width: 2em; height: 1.5em; }
+  .sdh .sdh-garage-view.is-tuning .sdh-tune-dyno { width: 100%; max-height: none; }
 }
 
 /* Tuning: bars slide to new values (hover a part, buy a stage); the next-stage curve flows on the dyno. */
@@ -6575,30 +6410,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh-dyno-switch.is-info { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .sdh-dyno-svg path[stroke-dasharray] { animation: none; } }
 
-/* ==================================================================
-   LANDSCAPE PHONES (max-height 540, wider than tall): tuning side by side, nothing runs off screen.
-   The (max-width: 760px) tablet rules above also match 740px-wide phones held sideways and stacked
-   the tuning screen like portrait; these come later and win.
-   ================================================================== */
 @media (max-height: 540px) and (min-aspect-ratio: 1/1) {
-  .sdh .sdh-garage-view.is-tuning { overflow: hidden; }
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-main {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(14.5em, 16.5em);
-    gap: 0.5em;
-    flex: 1 1 auto;
-    min-height: 0;
-  }
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-left { position: absolute; order: 0; width: auto; max-width: 45%; }
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-stage { order: 0; grid-column: 1; grid-row: 1; min-height: 0; max-height: none; }
-  .sdh .sdh-garage-view.is-tuning .sdh-tune-dyno { order: 0; grid-column: 2; grid-row: 1; width: auto; max-height: 100%; font-size: 0.82em; }
-  .sdh .sdh-tune-pins, .sdh .sdh-tune-banner, .sdh .sdh-garage-view.is-tuning .sdh-garage-lighting { display: none !important; }
-  .sdh .sdh-dyno-svg { height: 4.6em; }
-  .sdh .sdh-dyno-body { gap: 0.3em; padding: 0.35em 0.5em 0.45em; }
-  .sdh .sdh-dyno-controls { gap: 0.25em; }
-  .sdh .sdh-garage-view.is-tuning .sdh-gtray { padding: 0.3em 0.5em; }
-  .sdh .sdh-upg-art { display: none; }
-  .sdh .sdh-upg-card { flex: 0 0 11em; }
   /* Paint / rims / neon: lighting tucks into the top-right corner instead of over the car. */
   .sdh .sdh-garage-view .sdh-garage-lighting { top: 0.3em; right: 0.5em; left: auto; bottom: auto; transform: none; }
   .sdh .sdh-garage-view .sdh-garage-lighting .sdh-light-btn { font-size: 0.68em; padding: 0.28em 0.5em 0.2em; }
@@ -6884,57 +6696,51 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh .sdh-forza-view .sdh-forza-canvas-wrap { display: flex; flex: 1 1 auto; min-height: 5em; }
 }
 
-/* ==================================================================
-   TUNING v3 (2026-12-02): no dyno side panel. The car gets the full width and each part card carries
-   a big shaded illustration, its next stage and an UPGRADE · price button.
-   ================================================================== */
-.sdh .sdh-garage-view.is-tuning .sdh-garage-main { grid-template-columns: minmax(0, 1fr); }
-.sdh .sdh-garage-view.is-tuning .sdh-gtray { min-height: 0; }
+/* The heading and price each get a full row. The illustration scales with
+   card width, leaving room for the complete part name and effect. */
+.sdh .sdh-garage-view.is-tuning .sdh-gtray {
+  min-height: 0; grid-template-columns: minmax(0, 1fr); gap: 0;
+  padding: .48em .85em; margin-top: .45em;
+}
+.sdh .sdh-garage-upgrades .sdh-ad-cr-btn { width: auto; margin: 0 0 0 auto; min-height: 2em; font-size: .86em; }
 .sdh .sdh-upg-select {
-  display: grid; grid-template-columns: 7.4em minmax(0, 1fr); grid-template-rows: auto auto 1fr;
-  column-gap: 0.75em; row-gap: 0.3em; padding: 0.6em 0.75em 2.9em; height: 100%;
+  display: grid; grid-template-columns: 28% minmax(0, 1fr); grid-template-rows: auto 1fr;
+  padding: .5em .65em; gap: .3em .55em; flex: 1; align-items: center;
 }
-.sdh .sdh-upg-art {
-  grid-column: 1; grid-row: 1 / span 3; align-self: center; height: 5.2em; margin: 0; border: 0;
-  background: radial-gradient(ellipse at 50% 55%, rgba(255, 255, 255, 0.1) 0%, transparent 70%);
-}
-.sdh .sdh-part-svg { height: 100%; width: 100%; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.7)); }
-.sdh .sdh-upg-cap { grid-column: 2; grid-row: 1; }
-.sdh .sdh-upg-title { font-size: 1em; }
-.sdh .sdh-upg-foot { grid-column: 2; grid-row: 2; flex-direction: column; align-items: flex-start; gap: 0.2em; padding-right: 0; }
-.sdh .sdh-upg-stage { font-size: 0.72em; }
-.sdh .sdh-upg-effect {
-  font-size: 0.76em; line-height: 1.3; white-space: normal;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.sdh .sdh-upg-cost { right: 0.75em; bottom: 0.6em; padding: 0.42em 0.95em 0.32em; font-size: 0.92em; }
-.sdh .sdh-upg-cost.is-short { border-color: rgba(242, 176, 30, 0.45); color: var(--marigold); background: rgba(25, 28, 34, 0.92); }
+.sdh .sdh-upg-cap { grid-column: 1 / -1; }
+.sdh .sdh-upg-art { height: 4.5em; min-width: 0; margin: 0; background: none; border: 0; }
+.sdh .sdh-part-svg { height: 100%; width: 100%; filter: drop-shadow(0 4px 6px #000a); transition: transform .25s var(--snap); }
 .sdh .sdh-upg-card:hover .sdh-part-svg { transform: scale(1.06) rotate(-2deg); }
-.sdh .sdh-part-svg { transition: transform 0.25s var(--snap); }
-.sdh-garage-upgrades .sdh-gtray-head .sdh-ad-cr-btn { margin-left: auto; min-height: 2em; font-size: 0.8em; }
-
-/* Tablets and phones (portrait): cards scroll sideways, picture on top. */
-@media (max-width: 760px), (max-aspect-ratio: 1/1) {
-  .sdh .sdh-upg-select { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; padding: 0.5em 0.6em 2.7em; }
-  .sdh .sdh-upg-art { grid-column: 1; grid-row: 2; height: 4.4em; }
-  .sdh .sdh-upg-cap { grid-column: 1; grid-row: 1; }
-  .sdh .sdh-upg-foot { grid-column: 1; grid-row: 3; }
-  .sdh .sdh-upg-cost { left: 0.6em; right: 0.6em; justify-content: center; }
-  .sdh .sdh-upg-card { flex: 0 0 clamp(11.5em, 46vw, 14em); }
+.sdh .sdh-upg-foot { flex-direction: column; align-items: flex-start; gap: .18em; padding: 0; line-height: 1.16; }
+.sdh-upg-part { font-weight: 600; }
+.sdh .sdh-upg-cost { position: static; justify-content: center; margin: auto .8em .5em; padding: .3em; min-height: 34px; font-size: 1.08em; }
+.sdh .sdh-upg-cost.is-short { border-color: #f2b01e88; color: var(--marigold); }
+.sdh .sdh-upg-card.is-max :is(.sdh-upg-stage,.sdh-upg-cost) { color: #75e594; }
+.sdh .sdh-upg-card.is-max .sdh-upg-pips i { background: #75e594; }
+.sdh .sdh-upg-cost:disabled { opacity: 1; }
+.sdh-upgrade-locked { grid-column: 1 / -1; }
+.sdh-upg-detail { display: none; }
+@media (min-width: 721px) and (min-height: 541px) and (aspect-ratio > 1/1) {
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-bottom { font-size: clamp(15px, min(1.3vw, 2.2vh), 21px); }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-inspect { gap: .35em; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-car-hero { font-size: clamp(25px, 3vw, 52px); }
+  .sdh .is-tuning .sdh-tune-pins { font-size: clamp(14px, 1.35vw, 21px); }
+  .sdh .is-tuning .sdh-tune-pin-box b { font-size: 1.24em; }
+  .sdh .is-tuning .sdh-tune-pin-sub { white-space: normal; }
+  .sdh .is-tuning .sdh-gtab { min-height: 44px; font-size: 1.5em; }
+  .sdh .is-tuning .sdh-garage-lighting { padding-inline: .3em; }
 }
-/* Phones held sideways: compact cards, small picture beside the text. */
-@media (max-height: 540px) and (min-aspect-ratio: 1/1) {
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-main { grid-template-columns: minmax(0, 1fr); }
-  .sdh .sdh-upg-art { display: grid; grid-column: 1; grid-row: 1 / span 2; height: 3em; }
-  .sdh .sdh-upg-select { grid-template-columns: 4.4em minmax(0, 1fr); grid-template-rows: auto auto; padding: 0.35em 0.5em 2.3em; column-gap: 0.45em; }
-  .sdh .sdh-upg-cap { grid-column: 2; grid-row: 1; }
-  .sdh .sdh-upg-foot { grid-column: 2; grid-row: 2; }
-  .sdh .sdh-upg-effect { -webkit-line-clamp: 1; font-size: 0.68em; }
-  .sdh .sdh-upg-title { font-size: 0.85em; }
-  /* The price sits beside the text, not over it: cards here are only one line tall. */
-  .sdh .sdh-upg-card { flex: 0 0 19.5em; flex-direction: row; align-items: center; }
-  .sdh .sdh-upg-select { flex: 1 1 auto; min-width: 0; padding: 0.35em 0.4em 0.35em 0.5em; }
-  .sdh .sdh-upg-cost { position: static; flex: none; margin-right: 0.5em; font-size: 0.74em; padding: 0.4em 0.6em 0.3em; }
+@media (max-height: 740px), (max-width: 1080px) {
+  .sdh .is-tuning .sdh-tune-banner { display: none; }
+  .sdh .is-tuning .sdh-garage-cta-stack { margin-top: .1em; }
+  .sdh .is-tuning .sdh-garage-lighting .sdh-light-btn { padding-inline: .58em; }
+}
+@media (max-width: 1080px) {
+  .sdh .sdh-upg-select { grid-template-columns: minmax(0, 1fr); }
+  .sdh .sdh-upg-art, .sdh .sdh-upg-card .sdh-upg-pips { display: none; }
+  .sdh .is-tuning .sdh-tune-pins { gap: .25em; }
+  .sdh .is-tuning .sdh-tune-pin-box { padding: .4em .25em; }
+  .sdh .is-tuning .sdh-tune-pin-box b { font-size: 1.1em; white-space: normal; }
 }
 
 /* ==================================================================
@@ -7765,7 +7571,12 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh .sdh-upg-select { grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto; padding: 4px; gap: 3px; }
   .sdh .sdh-upg-art, .sdh .sdh-upg-pips { display: none; }
   .sdh .sdh-upg-cap, .sdh .sdh-upg-foot { grid-column: 1; grid-row: auto; gap: 2px; }
-  .sdh .sdh-upg-cost { position: static; margin: 0; min-height: 32px; padding: 3px; justify-content: center; }
+  .sdh .sdh-upg-cost { margin: 0 5px 4px; min-height: 32px; padding: 3px; }
+  .sdh .sdh-upg-title { font-size: clamp(13px, 3.6vw, 17px); }
+  .sdh .sdh-upg-foot { font-size: max(14px, 1em); }
+  .sdh .sdh-garage-view.is-tuning .sdh-upg-art { display: none; }
+  .sdh .sdh-garage-view.is-tuning .sdh-upg-card .sdh-upg-pips { display: none; }
+  .sdh .sdh-garage-view.is-tuning .sdh-garage-lighting { padding-inline: 4px; }
 
   .sdh.sdh .sdh-forza-view:not([hidden]) { grid-template-rows: auto minmax(0, 1fr); }
   .sdh .sdh-forza-view .sdh-forza-side { display: block; padding: 0; }
@@ -7827,7 +7638,8 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh .sdh-home-foot .sdh-home-k { letter-spacing: .04em; }
   .sdh .sdh-home-view .sdh-home-foot > button { min-height: 0; padding: 5px 10px; }
   .sdh .sdh-home-view .sdh-home-foot { gap: 4px; }
-  .sdh .sdh-upg-effect { display: none; }
+  .sdh .sdh-upg-part, .sdh .sdh-upg-effect { display: none; }
+  .sdh .sdh-upg-detail:not(:empty) { display: block; text-align: center; font-size: 14px; line-height: 1.15; }
 }
 @media (max-height: 540px) and (min-aspect-ratio: 1/1) {
   .sdh .sdh-hub-brand { display: none; }
@@ -7879,10 +7691,14 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh .service-book .book-mix[open] .sdh-slider { margin-top: 3px; }
   .sdh .sdh-hub-tab { padding-inline: 2px; }
 }
-.sdh-garage-stage[aria-busy="true"]::after {
-  content: 'Loading…'; position: absolute; left: 50%; top: 55%; transform: translate(-50%,-50%);
-  background: #111b; color: var(--chalk); padding: 5px 12px; pointer-events: none;
+.sdh-car-load:not([hidden]) {
+  position: absolute; z-index: 4; inset: 55% auto auto 50%; transform: translate(-50%, -50%);
+  display: flex; align-items: center; gap: .55em; padding: .4em .65em; width: max-content;
+  max-width: calc(100% - 92px); color: var(--chalk); background: #101216f5;
+  border-left: 3px solid var(--marigold); font-weight: 700; line-height: 1.15;
 }
+.sdh-car-load img { width: clamp(50px, 8vw, 115px); aspect-ratio: 16 / 9; object-fit: contain; }
+.sdh-car-load button { background: var(--marigold); color: var(--ink); border: 0; padding: .45em .75em; cursor: pointer; }
 
 .sdh-award-pages { display: none; }
 @media (max-aspect-ratio: 1/1), (max-height: 540px), (max-width: 720px) {
@@ -7938,4 +7754,84 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh.sdh .sdh-garage-view.has-bonnet .sdh-stat-list { gap: .12em; margin-top: .15em; }
   .sdh.sdh .sdh-garage-view.has-bonnet .sdh-garage-cta-stack { margin-top: .2em; }
   .sdh.sdh .sdh-garage-view.has-bonnet .sdh-garage-bottom { font-size: .78em; }
+}
+
+/* On shallow screens share the bonus and part summary row. */
+@media (max-height: 540px), (max-height: 740px) and (max-aspect-ratio: 1/1) {
+  .sdh .sdh-garage-upgrades:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .sdh .sdh-garage-upgrades .sdh-gtray-head { grid-area: 1 / 2; }
+  .sdh .sdh-garage-upgrades .sdh-upg-detail { grid-area: 1 / 1; }
+  .sdh .sdh-garage-upgrades .sdh-upgrades-list { grid-column: 1 / -1; }
+  .sdh .sdh-garage-upgrades .sdh-ad-cr-btn { padding: 3px 7px; min-height: 30px; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-car-hero { font-size: clamp(20px, 4vw, 29px); }
+}
+@media (max-height: 540px) and (min-aspect-ratio: 1/1) {
+  .sdh .sdh-upg-title { font-size: clamp(13px, 2.35vw, 17px); }
+  .sdh .sdh-garage-view.is-tuning .sdh-garage-left { align-self: start; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-stage .sdh-garage-lighting { flex-wrap: wrap; justify-content: center; }
+}
+@media (max-width: 375px), (max-height: 400px) {
+  .sdh.sdh .sdh-garage-view.has-bonnet .sdh-garage-lighting .sdh-light-btn { padding-inline: 3px; font-size: 13px !important; }
+}
+
+/* A desktop service book fits between the hub bar and the bottom edge.
+   Keep the tabs and actions in place even under unusual zoom levels. */
+@media (min-width: 721px) and (min-height: 541px) and (aspect-ratio > 1/1) {
+  .sdh .sdh-panel.service-book {
+    font-size: clamp(15px, min(1.4vw, 2.3vh), 20px);
+    width: min(1180px, 96vw); max-height: 820px;
+    left: 50%; transform: translateX(-50%); margin-block: auto;
+    top: 1.5vh; bottom: 1.5vh; gap: .65em; padding: .7em 1.15em .55em;
+    overflow: visible;
+  }
+  .sdh .sdh-panel.service-book.is-hub-docked { top: calc(var(--hub-top-h) + 1.3vh); }
+  .sdh .service-book .book-head { padding: 0 0 .4em; }
+  .sdh .service-book .book-head h2 { font-size: 2.1em; }
+  .sdh .service-book .book-head .sdh-icon { width: 2.45em; height: 2.45em; }
+  .sdh .service-book .book-layout {
+    flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(7em, 16%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr); gap: .85em; align-items: stretch;
+  }
+  .sdh .service-book .book-tabs { align-content: start; gap: .55em; }
+  .sdh .service-book .sdh-form { min-width: 0; min-height: 0; padding: 0; }
+  .sdh .service-book .book-page {
+    flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start; gap: .45em 1.35em; padding: .8em 1.1em; overflow: auto;
+  }
+  .sdh .service-book .book-page h3 { grid-column: 1 / -1; font-size: 1.6em; padding: 0 0 .25em; }
+  .sdh .service-book .book-page .sdh-field { margin: 0; gap: .25em; padding: .3em 0 .55em; line-height: 1.18; }
+  .sdh .service-book .book-page .sdh-toggle { gap: .75em; }
+  .sdh .service-book .sdh-toggle > span { gap: .2em; }
+  .sdh .service-book .sdh-field-hint, .sdh .service-book .sdh-toggle small {
+    font-size: max(14px, .9em); line-height: 1.2; margin: 0;
+  }
+  .sdh .service-book .sdh-field legend { margin-bottom: .2em; font-size: 1.05em; }
+  .sdh .service-book .sdh-seg { gap: .22em; margin-top: auto; }
+  .sdh .service-book .sdh-seg span { padding: .35em .05em; }
+  .sdh .service-book .sdh-seg:has(input[name$="-quality"]) { grid-template-columns: 1fr 1fr 1.35fr 1fr 1fr; }
+  .sdh .service-book .sdh-accents { gap: .5em; }
+  .sdh .service-book .sdh-accents span { width: 1.9em; height: 1.9em; }
+  .sdh .service-book .book-instrument { display: none; }
+  .sdh .service-book .book-page:is([data-sheet="Driving"],[data-sheet="Graphics"]) {
+    grid-template-rows: auto repeat(3, minmax(min-content, 1fr));
+  }
+  .sdh .service-book .book-radio { grid-row: span 2; grid-template-columns: 1fr; align-self: start; }
+  .sdh .service-book .book-tape { justify-self: center; width: min(100%, 28vh); }
+  .sdh .service-book .book-fader input { height: clamp(78px, 12vh, 130px); }
+  .sdh .service-book .book-mix summary { padding-block: .46em; }
+  .sdh .service-book .book-mix[open] .sdh-slider { margin-top: .2em; }
+  .sdh .service-book .book-page :is(.sdh-legend,.sdh-settings-credits) { grid-column: 1 / -1; margin: 0; }
+  .sdh .service-book .sdh-legend-keys { gap: .35em 1em; }
+  .sdh .service-book .sdh-legend-keys > span { white-space: normal; overflow: visible; line-height: 1.18; }
+  .sdh .service-book kbd { flex: none; }
+  .sdh .service-book .sdh-panel-foot { position: static; flex: none; padding: .55em .5em 0; }
+  .sdh .sdh-panel.service-book .sdh-panel-foot .sdh-btn { min-height: 2.4em; padding: .4em 1em; justify-content: center; }
+}
+@media (min-width: 721px) and (min-height: 541px) and (max-height: 690px) and (aspect-ratio > 1/1) {
+  .sdh .sdh-panel.service-book { padding: .45em .9em; gap: .45em; }
+  .sdh .service-book .book-head { display: none; }
+  .sdh .service-book .book-page { gap: .25em 1em; padding: .55em .8em; }
+  .sdh .service-book .book-page .sdh-field { padding: .15em 0 .32em; }
+  .sdh .service-book .sdh-legend-keys { gap: .2em .6em; }
+  .sdh .service-book .sdh-panel-foot { padding-top: .35em; }
 }

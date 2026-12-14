@@ -662,6 +662,18 @@ export class ProceduralCar extends THREE.Group {
     return true;
   }
 
+  /** Only the current car's finishes change. Cached previews retain independent uniforms. */
+  setNightFinish(night) {
+    for (const panel of this.paintMaterials || [this.bodyMaterial]) {
+      const uniforms = panel.userData.carPaintUniforms;
+      if (uniforms) uniforms.uNightFill.value = night ? 1 : 0;
+    }
+    // A little sky bounce on alloy spokes, which are almost entirely metallic.
+    for (const rim of this.rimMaterials || [this.rimMaterial]) {
+      rim.emissive.copy(rim.color).multiplyScalar(night ? 0.105 : 0);
+    }
+  }
+
   /** Paint finish: { color, metalness?, roughness?, clearcoat?, clearcoatRoughness?, creviceColor?, flopColor?, flake?, blend? } (an entry of PAINT_OPTIONS). */
   setPaint(paint) {
     this.setColor(paint.color);

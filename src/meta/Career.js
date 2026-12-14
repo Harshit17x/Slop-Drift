@@ -979,6 +979,7 @@ export class Career {
     } else {
       const def = UNLOCKS.find((entry) => entry.slot === slot && entry.value === value);
       if (!def || !this.isUnlocked(def)) return false;
+      if (slot === 'paint') this.clearTrialPaint();
       this.profile.cosmetics[slot] = value;
     }
     this.save();

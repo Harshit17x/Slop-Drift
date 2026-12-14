@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as T from 'three';
+import { getPaint } from '../src/config.js';
 import { CARS } from '../src/vehicle/cars.js';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { CarVisual } from '../src/render/CarVisual.js';
@@ -35,6 +36,43 @@ for (const car of CARS) {
   const damage = new CarDamage({ scene: new T.Scene() });
   damage.attach(visual);
   assert.ok(!damage.meshes.some(({mesh}) => driver.getObjectById(mesh.id)));
+
+  // Use the actual compressed shell. Small triangles used to quantize
+  // accumulated normals to zero all over the car on the first hit.
+  visual.setLook({ paint: getPaint('ember') });
+  const paint = visual.model.bodyMaterial;
+  const u = paint.userData.carPaintUniforms;
+  visual.setNight(true);
+  assert.equal(u.uNightFill.value, 1);
+  visual.setHeadlights(false);
+  assert.equal(u.uNightFill.value, 1);
+  const shell = damage.meshes.find(({ mesh }) => mesh.material === paint && mesh.geometry.attributes.position.count > 1000);
+  assert.ok(shell, car.id);
+  const original = shell.mesh.geometry;
+  visual.model.updateWorldMatrix(true, true);
+  const point = new T.Vector3().fromBufferAttribute(original.attributes.position, 0).applyMatrix4(shell.mesh.matrixWorld);
+  for (let hit = 0; hit < 2; hit++) {
+    damage.hit({ impact: 9, impactPoint: point, impactNormal: new T.Vector3(0, 0, 1), velocity: new T.Vector3() });
+    assert.ok(Number.isFinite(shell.mesh.geometry.boundingSphere.radius));
+    assert.ok(shell.offsets.some(x => x > 0));
+    assert.equal(shell.original, original);
+    const n = shell.mesh.geometry.attributes.normal;
+    const originalN = original.attributes.normal;
+    const v = new T.Vector3();
+    for (let i = 0; i < n.count; i++) {
+      if (shell.offsets[i]) continue;
+      v.fromBufferAttribute(n, i);
+      assert.ok(Math.abs(v.x - originalN.getX(i)) < 1e-6 && Math.abs(v.y - originalN.getY(i)) < 1e-6
+        && Math.abs(v.z - originalN.getZ(i)) < 1e-6, car.id + ' untouched panel normal ' + i);
+    }
+    assert.equal(shell.mesh.material, paint);
+    assert.equal(u._wantedSkinUrl, getPaint('ember').skinUrl);
+  }
+  damage.repair();
+  assert.equal(shell.mesh.geometry, original);
+  damage.dispose();
+  visual.setNight(false);
+  assert.equal(u.uNightFill.value, 0);
 
   const state = { ...vehicle.getState(), steerAngle:.15, gear:2 };
   const step = n => { for (let i=0;i<n;i++) visual.sync(state,dt); };

@@ -126,7 +126,10 @@ export class CarVisual {
    */
   setLook({ paint, rim, rimColor, number, neon } = {}) {
     if (paint) this.model.setPaint(paint);
-    if (rim || rimColor !== undefined) this.model.setRimColor(rim || rimColor);
+    if (rim || rimColor !== undefined) {
+      this.model.setRimColor(rim || rimColor);
+      if (this.night) this.model.setNightFinish(true);
+    }
     if (number) this.model.setNumber(number);
     if (neon !== undefined) this.model.setUnderglow(neon);
   }
@@ -167,6 +170,7 @@ export class CarVisual {
   /** Tail lamps stay lit at night even with the headlights switched off. */
   setNight(night) {
     this.night = Boolean(night);
+    this.model.setNightFinish(this.night);
   }
 
   /**

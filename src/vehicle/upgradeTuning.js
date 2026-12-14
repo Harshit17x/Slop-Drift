@@ -184,7 +184,7 @@ export function effectiveClassInfo(car, upgrades = null) {
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const round1 = (v) => Math.round(v * 10) / 10;
 const GRAVITY = 9.81;
-/** Metric horsepower from N·m and rpm: kW = T·rpm / 9549, hp = kW · 1.341. */
+/** Mechanical horsepower from N·m and rpm: kW = T·rpm / 9549, hp = kW · 1.341. */
 const toHp = (nm, rpm) => (nm * rpm) / 7121;
 
 /** The engine's torque (N·m) at `rpm`, from the car's own curve (same lookup as Drivetrain.torqueAt). */
@@ -205,9 +205,24 @@ function torqueAt(dt, rpm) {
 function measure(car, upgrades) {
   const t = resolveTuning(applyCarUpgrades(car, upgrades));
   const dt = t.drivetrain;
-  const rpms = Array.from({ length: 10 }, (_, i) => Math.round(dt.idleRpm + ((dt.redlineRpm - dt.idleRpm) * i) / 9));
-  const torque = rpms.map((rpm) => Math.round(torqueAt(dt, rpm)));
-  const hp = rpms.map((rpm, i) => Math.round(toHp(torque[i], rpm)));
+  // Torque is linear between knots so power is quadratic. Include its
+  // interior peaks instead of estimating peak HP from ten display samples.
+  const rpms = [dt.idleRpm];
+  for (const [end] of dt.torqueCurve) {
+    const a = rpms.at(-1);
+    const b = Math.min(end, dt.redlineRpm);
+    if (b <= a) continue;
+    const startTorque = torqueAt(dt, a);
+    const slope = (torqueAt(dt, b) - startTorque) / (b - a);
+    if (slope < 0) {
+      const peak = Math.round((a - startTorque / slope) / 2);
+      if (peak > a && peak < b) rpms.push(peak);
+    }
+    rpms.push(b);
+  }
+  if (rpms.at(-1) < dt.redlineRpm) rpms.push(dt.redlineRpm);
+  const torque = rpms.map(rpm => Math.round(torqueAt(dt, rpm)));
+  const hp = rpms.map(rpm => Math.round(toHp(torqueAt(dt, rpm), rpm)));
   const nitroFitted = hasCarNitro(car, upgrades);
   const nitro = effectiveNitroStats(car?.nitro, upgrades);
   const peakHp = Math.max(...hp);
