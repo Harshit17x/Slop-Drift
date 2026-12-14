@@ -365,7 +365,7 @@ test('adaptive hardware quality detection, underglow slot caps, and idle Effects
     }),
     'Low',
   );
-  assert.equal(QUALITY_PRESETS.Low.underglowCars, 0);
+  assert.equal(QUALITY_PRESETS.Low.underglowCars, 1);
   assert.equal(QUALITY_PRESETS.Low.wildlife, false);
   assert.equal(QUALITY_PRESETS.High.underglowCars, 6);
 

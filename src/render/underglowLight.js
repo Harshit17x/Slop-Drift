@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shapeHeadlightBeams } from './headlightBeam.js';
 
 // Neon underglow as real light, not a painted decal.
 //
@@ -9,7 +10,7 @@ import * as THREE from 'three';
 // look of a real kit: a bright seam right under the sills that fades smoothly into a soft, even halo
 // following the car's outline, with no rectangle edge and no hotspots.
 //
-// The shading is added to every MeshStandardMaterial through onBeforeCompile with shared uniforms,
+// The shading is added to standard and Lambert materials through onBeforeCompile with shared uniforms,
 // so the number of glowing cars can change every frame without recompiling a shader.
 
 /** Cars that can glow at once (the local car plus the nearest remote ones). */
@@ -58,10 +59,12 @@ uniform vec3 uGlowB[ GLOW_CARS * 4 ];
 float glowLine( vec3 P, vec3 N, vec3 A, vec3 B ) {
   vec3 l0 = A - P;
   vec3 l1 = B - P;
-  float d0 = length( l0 );
-  float d1 = length( l1 );
-  float facing = dot( N, l0 ) / ( 2.0 * d0 ) + dot( N, l1 ) / ( 2.0 * d1 );
-  return 2.0 * max( facing, 0.0 ) / ( d0 * d1 + dot( l0, l1 ) + 0.004 );
+  // Finite emitter width keeps the result continuous even when the suspension
+  // brings a strip into contact with raised paving.
+  float d0 = sqrt( dot( l0, l0 ) + 0.01 );
+  float d1 = sqrt( dot( l1, l1 ) + 0.01 );
+  float facing = dot( N, l0 ) / d0 + dot( N, l1 ) / d1;
+  return length( B - A ) * max( facing, 0.0 ) / ( d0 * d1 + dot( l0, l1 ) );
 }
 
 vec3 underglowIrradiance( vec3 P, vec3 N ) {
@@ -73,12 +76,16 @@ vec3 underglowIrradiance( vec3 P, vec3 N ) {
     float dist2 = dot( offset, offset );
     if ( dist2 > radius * radius ) continue;
     // The strips sit under the floor and point down and out: the body itself blocks anything above them.
-    float below = 1.0 - smoothstep( -0.03, 0.1, dot( uGlowUp[ i ], offset ) );
+    float below = 1.0 - smoothstep( 0.0, 0.18, dot( uGlowUp[ i ], offset ) );
+    if ( below <= 0.0 ) continue;
+    // A diffusing cover spreads each strip as if it were a little further from
+    // the road. Move the sample down in chassis space, including on banked turns.
+    vec3 samplePoint = P - 0.14 * uGlowUp[ i ];
     // Fade to exactly zero at the cut-off radius (the inverse-square tail is already tiny there).
     float window = 1.0 - smoothstep( radius * 0.55, radius, sqrt( dist2 ) );
     float sum = 0.0;
-    for ( int s = 0; s < 4; s ++ ) sum += glowLine( P, N, uGlowA[ i * 4 + s ], uGlowB[ i * 4 + s ] );
-    E += uGlowColor[ i ] * ( sum * below * window );
+    for ( int s = 0; s < 4; s ++ ) sum += glowLine( samplePoint, N, uGlowA[ i * 4 + s ], uGlowB[ i * 4 + s ] );
+    E += uGlowColor[ i ] * ( sum * below * window / ( 1.0 + 0.055 * sum ) );
   }
   return E;
 }
@@ -93,9 +100,10 @@ const FRAGMENT_LIGHT = /* glsl */ `
 #endif
 `;
 
-/** Make a MeshStandardMaterial receive underglow light. Safe to call more than once. */
+/** Apply the car lighting to a standard or Lambert surface. Safe to call more than once. */
 export function patchUnderglow(material) {
-  if (!material?.isMeshStandardMaterial || material.userData.underglow || material.userData.noUnderglow) return material;
+  if (!material?.isMeshStandardMaterial && !material?.isMeshLambertMaterial) return material;
+  if (material.userData.underglow || material.userData.noUnderglow) return material;
   material.userData.underglow = true;
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey;
@@ -108,18 +116,18 @@ export function patchUnderglow(material) {
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX_MAIN}`);
     // After lights_fragment_end and anything a material appends to it (the terrain shades the sun
     // there), so the neon is never darkened by sun shadow or terrain occlusion.
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = shapeHeadlightBeams(shader.fragmentShader)
       .replace('#include <common>', `#include <common>\n${FRAGMENT_PARS}`)
       .replace('#include <aomap_fragment>', `${FRAGMENT_LIGHT}\n#include <aomap_fragment>`);
   };
   material.customProgramCacheKey = function customProgramCacheKey() {
-    return `${previousKey.call(this)}|underglow-v1`;
+    return `${previousKey.call(this)}|car-lights-v2`;
   };
   material.needsUpdate = true;
   return material;
 }
 
-/** Patch every standard material under `root` (the scene after the world is built). */
+/** Patch every supported material under `root` (the scene after the world is built). */
 export function patchUnderglowTree(root) {
   root.traverse((node) => {
     if (!node.material) return;

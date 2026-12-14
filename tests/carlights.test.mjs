@@ -2,6 +2,8 @@
 // Lamps are fitted where the model's lamp parts are; low beam dips, high beam reaches further; tails
 // light with the headlights or at night; brake lamps are about 5x the tails; reversing lamps light white.
 import * as THREE from 'three';
+import { patchUnderglow, underglowFrame } from '../src/render/underglowLight.js';
+import { getNeon, getQualityPreset } from '../src/config.js';
 import { CarLights } from '../src/render/CarLights.js';
 import { ModelCar } from '../src/render/ModelCar.js';
 import { ProceduralCar } from '../src/render/ProceduralCar.js';
@@ -50,14 +52,17 @@ run(idle);
 check('daytime, lamps off: beams dark, tails unlit', left.intensity === 0 && tail.emissiveIntensity < 0.3);
 lights.setHeadlights(1);
 run(idle);
-const low = { intensity: left.intensity, angle: left.angle, distance: left.distance, dip: left.position.y - left.target.position.y };
+const low = { lens: lens.emissiveIntensity, intensity: left.intensity, angle: left.angle, distance: left.distance, dip: left.position.y - left.target.position.y };
 check('low beam: on, aimed down', low.intensity > 0 && low.dip > 0.5, `dips ${low.dip.toFixed(2)} m over ${(left.position.z - left.target.position.z).toFixed(0)} m`);
 check('tails light with the headlights', tail.emissiveIntensity > 0.8);
 const tailOn = tail.emissiveIntensity;
 lights.setHeadlights(2);
 check('high beam: brighter, narrower, reaches further, near level', left.intensity > low.intensity && left.angle < low.angle
   && left.distance > low.distance && left.position.y - left.target.position.y < low.dip);
-check('lens glows brighter on high beam', lens.emissiveIntensity > 3);
+const lensHigh = lens.emissiveIntensity;
+check('high beam brightens the low lens without excessive emission',
+  low.lens > lens.userData.idleEmissive && lens.emissiveIntensity > low.lens && lens.emissiveIntensity < 2);
+check('headlamp halos stay local to the lens', lights.halos.head.every((s) => s.scale.x < 0.8 && s.material.opacity < 0.4));
 check('the switch cycles high -> off -> low', lights.cycle() === 0 && lights.cycle() === 1);
 
 run({ ...idle, braking: true });
@@ -85,6 +90,44 @@ lights.dispose();
 
     const defaultCar = new ProceduralCar();
     check('ProceduralCar preserves default underglow sideX = width/2 - 0.17', Math.abs(defaultCar.glowStrips[0][0].x + (1.8 / 2 - 0.17)) < 1e-6);
+    defaultCar.setUnderglow(getNeon('cyan')).setUnderglowLevel(1);
+    check('neon has no visible tube mesh', !defaultCar.getObjectByName('UnderglowStrips'));
+    for (const [surface, material, lib] of [
+      ['asphalt', new THREE.MeshStandardMaterial(), THREE.ShaderLib.standard],
+      ['pixel paving', new THREE.MeshLambertMaterial(), THREE.ShaderLib.lambert],
+    ]) {
+      const shader = { ...lib, uniforms: {} };
+      patchUnderglow(material).onBeforeCompile(shader);
+      check(surface + ' shades the headlight peak and the reflected neon',
+        shader.fragmentShader.includes('directLight.color *= cutoff * nearFade')
+        && shader.fragmentShader.includes('underglowIrradiance( vGlowWorld'));
+      const frame = () => {
+        underglowFrame.begin();
+        underglowFrame.push(defaultCar);
+        underglowFrame.end();
+      };
+      for (const tier of ['Low', 'Medium', 'High', 'Ultra']) {
+        underglowFrame.setMaxCars(getQualityPreset('Auto', tier).underglowCars);
+        defaultCar.setUnderglowLevel(1);
+        frame();
+        const u = shader.uniforms;
+        const start = u.uGlowA.value[0].clone();
+        const power = u.uGlowColor.value[0].b;
+        check(surface + ' receives local neon on ' + tier, u.uGlowCount.value === 1 && power > 0);
+        defaultCar.position.x += 1;
+        defaultCar.setBodyDynamics({ roll: 0.08, squat: -0.03 });
+        defaultCar.updateUnderglow(0.15, 0);
+        frame();
+        check(tier + ' glow moves and dims on liftoff', u.uGlowA.value[0].distanceTo(start) > 0.9
+          && u.uGlowUp.value[0].x < 0 && u.uGlowColor.value[0].b < power);
+        defaultCar.setBodyDynamics();
+        defaultCar.updateUnderglow(0.15, 1);
+        defaultCar.setUnderglowLevel(0);
+        frame();
+        check(tier + ' neon switch clears light', u.uGlowCount.value === 0);
+      }
+      material.dispose();
+    }
     defaultCar.dispose();
 
     const customCar = new ProceduralCar({
@@ -245,7 +288,7 @@ lights.dispose();
   sLights.setHeadlights(2);
   sRun({ braking: true, reversing: false, night: false });
   check('CarLights(strada) lights LED lenses, tailMaterial, and highStop',
-    sLights.beams[0].color.getHex() === 0xf1f5ff && stradaModel.lensMaterials[0].emissiveIntensity > 3
+    sLights.beams[0].color.getHex() === 0xf1f5ff && stradaModel.lensMaterials[0].emissiveIntensity === lensHigh
     && stradaModel.tailMaterial.emissiveIntensity > 4 && sLights.highStop.emissiveIntensity > 4);
   sRun({ braking: false, reversing: true, night: false });
   check('CarLights(strada) drives reverseLampMaterial on reverse',

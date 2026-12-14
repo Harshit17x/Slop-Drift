@@ -473,13 +473,6 @@ export class ModelCar extends ProceduralCar {
     return this;
   }
 
-  /** Headlamp lenses glow with the headlights. */
-  setHeadlamps(on) {
-    for (const mat of this.lensMaterials) {
-      mat.emissiveIntensity = on ? 2.2 : (mat.userData.idleEmissive ?? 0.15);
-    }
-  }
-
   /** Wheel pivots rest at the model's own axle height. */
   setSuspension(key, compression = 0) {
     const pivot = this.wheelPivots.get(key);
@@ -491,8 +484,6 @@ export class ModelCar extends ProceduralCar {
     // The template's geometry and textures are shared by every instance: only drop this car's copies.
     new Set(this.ownMaterials).forEach((material) => material.dispose());
     this.ownGeometries.forEach((geometry) => geometry.dispose());
-    this.glowTube?.dispose();
-    this.glowTubes?.geometry.dispose();
     this.materials.length = 0;
   }
 }

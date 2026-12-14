@@ -650,7 +650,7 @@ export class Game {
     }
     this.net = new NetClient({ host, profile });
     this.remotePlayers = new RemotePlayers({ scene: this.scene, net: this.net, wheelLayout: this.vehicle.wheelLayout });
-    this.remotePlayers.setNeonLevel(neonLevel(this.settings.timeOfDay));
+    this.remotePlayers.setNeonLevel(neonLevel(this.atmosphere?.timeOfDay || this.settings.timeOfDay));
     this.meta.attachNetwork({ net: this.net, leaderboard: this.leaderboard });
     this.netExtras = { braking: false, boosting: false, drifting: false };
     // Race with friends via code (private party rooms).
@@ -836,7 +836,8 @@ export class Game {
       }
     }
     const isNight = Boolean(this.atmosphere?.isNight);
-    const timeOfDay = this.atmosphere?.timeOfDay;
+    // Some maps override the saved hour (Tokyo, for example, always runs at night).
+    const timeOfDay = this.atmosphere?.timeOfDay || this.settings.timeOfDay;
     if (this.map?.looks) this.syncPaperTimeOfDay?.();
     this.roads?.setNight?.(isNight);
     this.landmarks?.setNight?.(isNight, timeOfDay === 'sunset' || timeOfDay === 'dawn');
@@ -853,7 +854,7 @@ export class Game {
       // At night the low beams come on by themselves; the driver can still pick high beam (H).
       this.car.setHeadlights(this.headlightsWanted || (isNight ? 1 : 0));
       this.car.setNight(isNight);
-      this.car.setNeon({ level: neonLevel(this.settings.timeOfDay) });
+      this.car.setNeon({ level: neonLevel(timeOfDay) });
       this.applyCarReflections(this.car);
     }
     this.liveBloom?.setNight?.(isNight);
@@ -862,7 +863,7 @@ export class Game {
       this.hud.headlightsOn = Boolean(this.car?.headlightsOn);
       this.hud.syncGarageLightsButton?.();
     }
-    this.remotePlayers?.setNeonLevel?.(neonLevel(this.settings.timeOfDay));
+    this.remotePlayers?.setNeonLevel?.(neonLevel(timeOfDay));
     this.remotePlayers?.setNight?.(isNight || timeOfDay === 'sunset' || timeOfDay === 'dawn');
     this.vehicle?.setAssists?.(this.settings);
     this.input?.setManualShift?.(this.settings.transmission === 'manual');

@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { computeCarPaintBounds, PAINT_MODES, patchCarPaint, setCarPaintUniforms } from './carPaintShader.js';
+import { LOW } from './headlightBeam.js';
 import { patchUnderglow } from './underglowLight.js';
 import { rallyLivery, rallyPart, textureRallySurface, tyreCoat } from './RallyKit.js';
 import { SURFACE } from '../config.js';
 import { frontWheelAngle } from '../vehicle/steering.js';
 
 /** Underglow light output per metre of LED strip at full (night) level. */
-const UNDERGLOW_POWER = 10;
+const UNDERGLOW_POWER = 3.2;
 const _glowColorA = new THREE.Color();
 const _glowColorB = new THREE.Color();
 
@@ -545,11 +546,7 @@ export class ProceduralCar extends THREE.Group {
     });
   }
 
-  /**
-   * Neon underglow: four LED strips tucked under the sills and bumpers. The strips themselves are
-   * thin emissive tubes; the light they throw on the road, verges and tyres is real shading (see
-   * underglowLight.js), fed from writeUnderglow every frame. Off until setUnderglow.
-   */
+  // Hidden emitters. Only their light on nearby surfaces is visible.
   buildUnderglow() {
     const { width, wheelbase } = this.dimensions;
     const layout = this.options.wheelLayout?.length === 4 ? this.options.wheelLayout : null;
@@ -557,7 +554,6 @@ export class ProceduralCar extends THREE.Group {
     const rearAxleZ = layout ? layout[2].z : wheelbase / 2;
     this.underglow = { option: null, level: 0, grounded: 1, hue: 0, phase: 0 };
     this.glowColor = new THREE.Color();
-    this.glowTube = new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false });
     // Strip end points in chassis space: between the wheel arches on each side, and across both bumpers.
     const ug = this.options.underglow;
     const y = this.options.underglowY ?? 0.07;
@@ -574,21 +570,15 @@ export class ProceduralCar extends THREE.Group {
       [new THREE.Vector3(-frontHalf, y, front), new THREE.Vector3(frontHalf, y, front)],
       [new THREE.Vector3(-rearHalf, y, rear), new THREE.Vector3(rearHalf, y, rear)],
     ];
-    const tubes = this.glowStrips.map(([a, b]) => {
-      const length = a.distanceTo(b);
-      const g = new THREE.CapsuleGeometry(0.012, length, 3, 6);
-      g.rotateZ(Math.PI / 2); // along x
-      if (Math.abs(b.z - a.z) > Math.abs(b.x - a.x)) g.rotateY(Math.PI / 2);
-      g.translate((a.x + b.x) / 2, y, (a.z + b.z) / 2);
-      return g;
-    });
-    this.glowTubes = new THREE.Mesh(mergeGeometries(tubes), this.glowTube);
-    tubes.forEach((g) => g.dispose());
-    this.glowTubes.name = 'UnderglowStrips';
-    this.glowTubes.visible = false;
-    this.chassis.add(this.glowTubes);
     this.glowCentre = new THREE.Vector3(0, y, 0);
     this.glowCentreWorld = new THREE.Vector3();
+  }
+
+  // Remote cars and the title preview only need the lens emission.
+  setHeadlamps(on) {
+    for (const mat of this.lensMaterials) {
+      mat.emissiveIntensity = on ? LOW.lens : (mat.userData.idleEmissive ?? 0.15);
+    }
   }
 
   /** Underglow colour: { color, cycle?, altColor?, pulse?, strobe? } (an entry of NEON_OPTIONS), or null / color null for off. */
@@ -597,14 +587,12 @@ export class ProceduralCar extends THREE.Group {
     this.underglow.option = on ? option : null;
     this.underglow.phase = 0;
     if (on && !option.cycle) this.glowColor.setHex(option.color);
-    this.applyUnderglow();
     return this;
   }
 
   /** How strongly it shows: 1 at night, low in daylight, 0 switched off. */
   setUnderglowLevel(level) {
     this.underglow.level = Math.max(0, Math.min(1, level));
-    this.applyUnderglow();
     return this;
   }
 
@@ -625,7 +613,6 @@ export class ProceduralCar extends THREE.Group {
     if (opt.cycle) {
       glow.hue = (glow.hue + dt * 0.12) % 1;
       this.glowColor.setHSL(glow.hue, 1, 0.5);
-      this.applyUnderglow();
       return;
     }
     if (opt.altColor != null || opt.pulse || opt.strobe) {
@@ -646,14 +633,7 @@ export class ProceduralCar extends THREE.Group {
         const gain = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(glow.phase * Math.PI * 2));
         this.glowColor.multiplyScalar(gain);
       }
-      this.applyUnderglow();
     }
-  }
-
-  applyUnderglow() {
-    const on = this.underglowOn;
-    this.glowTubes.visible = on;
-    if (on) this.glowTube.color.copy(this.glowColor).multiplyScalar(0.6 + 2.4 * this.underglow.level);
   }
 
   /**
@@ -808,7 +788,6 @@ export class ProceduralCar extends THREE.Group {
     geometries.forEach((geometry) => geometry.dispose());
     new Set(this.materials).forEach((material) => material.dispose());
     this.numberMaterial?.map?.dispose();
-    this.glowTube?.dispose();
     this.textures.forEach((texture) => texture.dispose());
     this.materials.length = 0;
   }

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { neonLevel } from '../config.js';
 import { saveStore } from '../platform/saveStore.js';
 import {ApexService,boxFor} from './apexSport.js';
 import {daylight} from './apexDaylight.js';
@@ -124,7 +125,11 @@ export class ApexMeeting{
     this.lightBlended=false;
     g.terrain.setSun(a.sunDirection,a.sunColor,a.ambientColor);
     if(a.isNight)g.water.setSun(a.sunDirection,a.sunColor,a.ambientColor);else g.water.setSun();
-    g.car.setHeadlights(a.isNight||g.headlightsWanted);
+    g.car.setHeadlights(g.headlightsWanted || (a.isNight ? 1 : 0));
+    g.car.setNight(a.isNight);
+    g.car.setNeon({level:neonLevel(a.timeOfDay)});
+    g.remotePlayers?.setNeonLevel(neonLevel(a.timeOfDay));
+    g.remotePlayers?.setNight(a.isNight || a.timeOfDay==='sunset' || a.timeOfDay==='dawn');
   }
   mode(){
     const cup=this.format.value==='cup',route=cup?['international','gp','loop'][this.cup.round]:this.format.value==='school'?'academy':this.layout.value;

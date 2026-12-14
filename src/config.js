@@ -201,7 +201,7 @@ export function getSkin(id) { return getPaint(id); }
 export const QUALITY_PRESETS = Object.freeze({
   // Low still renders sharp: 1.25 is native on the common 1.25x Chromebook panel, and MSAA stays on (jagged edges read
   // as "pixelated"); only a software renderer goes without it (createRenderer, isSoftwareRenderer).
-  Low: Object.freeze({ pixelRatio: 1.25, shadowMapSize: 0, terrainLod: 0.6, trees: 0.35, effects: 0.45, bloom: false, clouds: false, anisotropy: 1, underglowCars: 0, wildlife: false, farClip: 3800, antialias: true }),
+  Low: Object.freeze({ pixelRatio: 1.25, shadowMapSize: 0, terrainLod: 0.6, trees: 0.35, effects: 0.45, bloom: false, clouds: false, anisotropy: 1, underglowCars: 1, wildlife: false, farClip: 3800, antialias: true }),
   Medium: Object.freeze({ pixelRatio: 1.25, shadowMapSize: 1024, terrainLod: 0.85, trees: 0.65, effects: 0.75, bloom: false, clouds: true, anisotropy: 4, underglowCars: 2, wildlife: true, farClip: 5200, antialias: true }),
   High: Object.freeze({ pixelRatio: 1.5, shadowMapSize: 2048, terrainLod: 1, trees: 1, effects: 1, bloom: true, clouds: true, anisotropy: 8, underglowCars: 6, wildlife: true, farClip: 7200, antialias: true }),
   Ultra: Object.freeze({ pixelRatio: 2, shadowMapSize: 4096, terrainLod: 1.3, trees: 1.4, effects: 1.3, bloom: true, clouds: true, anisotropy: 8, underglowCars: 6, wildlife: true, farClip: 9000, antialias: true }),

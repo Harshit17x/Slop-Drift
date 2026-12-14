@@ -412,7 +412,7 @@ function buildBeamCone() {
       varying float vDist;
       void main() {
         float fade = pow(1.0 - vDist, 1.85) * smoothstep(0.0, 0.14, vDist);
-        gl_FragColor = vec4(uColor, fade * 0.18);
+        gl_FragColor = vec4(uColor, fade * 0.045);
       }
     `,
   });
@@ -575,7 +575,7 @@ export class TitleFx {
 
     // Headlight SpotLights + volumetric light beam cones
     for (const side of [-1, 1]) {
-      const spot = new THREE.SpotLight(0xfff0d2, 220, 48, THREE.MathUtils.degToRad(26), 0.65, 1.4);
+      const spot = new THREE.SpotLight(0xfff0d2, 52, 48, THREE.MathUtils.degToRad(26), 0.65, 1.4);
       spot.position.set(side * 0.62, 0.68, -2.05);
       spot.target.position.set(side * 1.1, 0.1, -26);
       spot.castShadow = false;

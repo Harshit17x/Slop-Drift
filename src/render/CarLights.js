@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HIGH, LOW } from './headlightBeam.js';
 
 // Working car lights, fitted to whatever model the car uses. Behaviour follows UN ECE practice:
 // - Rear position (tail) lamps run with the headlights at about 4-12 cd; stop lamps are much brighter
@@ -14,9 +15,6 @@ const HEAD = Object.freeze({
 });
 // Per car: the lamp technology its era and class would carry.
 const LAMP_TECH = Object.freeze({ hatch: 'halogen', tokyo: 'halogen', gt: 'led', thar: 'led', raijin: 'led', strada: 'led' });
-
-const LOW = Object.freeze({ intensity: 9000, distance: 110, angle: 34, penumbra: 0.62, drop: 0.75, reach: 34, spread: 0.7, lens: 2.6 });
-const HIGH = Object.freeze({ intensity: 26000, distance: 240, angle: 20, penumbra: 0.4, drop: 0.15, reach: 70, spread: 0.25, lens: 3.6 });
 
 // Lens emissive levels (relative brightness under bloom). Brake ~5x tail, as on the road.
 const TAIL_OFF = 0.18;
@@ -171,7 +169,7 @@ export class CarLights {
       return s;
     };
     this.halos = {
-      head: this.front.map((p) => sprite(this.headColor, p.x, p.y, p.z - 0.06, 0.9)),
+      head: this.front.map((p) => sprite(this.headColor, p.x, p.y, p.z - 0.06, 0.56)),
       tail: this.rear.map((p) => sprite(0xff1a12, p.x, p.y, p.z + 0.06, 0.75)),
       reverse: this.rear.map((p) => sprite(0xf4f6ff, p.x * 0.6, p.y - 0.1, p.z + 0.06, 0.5)),
     };
@@ -308,8 +306,8 @@ export class CarLights {
     for (const s of this.halos.high || []) s.material.opacity = 0.9 * this.braking;
     for (const s of this.halos.reverse) s.material.opacity = 0.85 * this.reversing;
     for (const s of this.halos.head) {
-      s.material.opacity = on ? (this.mode === 2 ? 0.95 : 0.6) : 0;
-      s.scale.setScalar(this.mode === 2 ? 1.25 : 0.9);
+      s.material.opacity = on ? (this.mode === 2 ? 0.36 : 0.22) : 0;
+      s.scale.setScalar(this.mode === 2 ? 0.76 : 0.56);
     }
   }
 

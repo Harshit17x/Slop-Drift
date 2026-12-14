@@ -97,7 +97,6 @@ export class CarVisual {
       if (child !== this.cockpit && child !== this.model.bodyMesh && child !== this.nitroJets) child.visible = !on;
     }
     for (const pivot of this.model.wheelPivots.values()) pivot.visible = !on;
-    this.model.applyUnderglow(); // the loop above would have shown the tubes even when switched off
   }
 
   setColor(color) {
