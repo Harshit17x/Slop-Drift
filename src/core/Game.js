@@ -56,6 +56,7 @@ import { CrazyGamesPlatform } from '../platform/CrazyGames.js';
 
 // Parks the car (menu, countdown). Handbrake only: holding the brake pedal at a standstill would
 // select reverse, and the race would then start in R.
+const REV_PREVIEW = Object.freeze({ revPreview: true });
 const HOLD = Object.freeze({ throttle: 0, brake: 0, steer: 0, handbrake: true, boost: false, shift: 0 });
 
 /**
@@ -148,6 +149,9 @@ export class Game {
     this.headlightsWanted = 0; // 0 off, 1 low beam, 2 high beam (H)
     this.debugVisible = false;
     this.garageOrbit = { yaw: 0, pitch: 0.08, dragging: false };
+    this.garageRev = null;
+    this.engineFocus = new THREE.Vector3();
+    this.engineOrbit = { yaw: -.42, pitch: .62, dragging: false };
     /** Home: the car turns in place under a fixed camera; drag adds to the spin. */
     this.homeSpin = { yaw: 0, dragging: false };
     this.lastTime = 0;
@@ -760,11 +764,23 @@ export class Game {
       if (tab !== 'garage') this.meta?.applyLook?.(this.car);
       this.cameraRig?.startBlend();
     };
+    hud.onGarageRev = () => {
+      if (this.state !== 'menu' || !hud.inspectEngine || !this.car.model.bonnet || this.car.carId !== this.carId) return;
+      this.audio.unlock();
+      this.syncEngineProfile();
+      const { idleRpm, redlineRpm } = getCar(this.carId).tuning.drivetrain;
+      this.garageRev = { time: 0, throttle: 0, rpm: this.garageRev?.rpm ?? idleRpm, idleRpm,
+        rpmMax: redlineRpm, gear: 'N', speed: 0 };
+    };
     hud.onGarageOrbit = (dx, dy, dragging) => {
-      this.garageOrbit.dragging = Boolean(dragging);
-      if (dx || dy) {
-        this.garageOrbit.yaw -= dx * 0.008;
-        this.garageOrbit.pitch = clamp(this.garageOrbit.pitch + dy * 0.005, -0.08, 0.45);
+      const orbit = hud.inspectEngine ? this.engineOrbit : this.garageOrbit;
+      orbit.dragging = Boolean(dragging);
+      if (hud.inspectEngine) {
+        orbit.yaw = clamp(orbit.yaw - dx * .007, -1.85, .49);
+        orbit.pitch = clamp(orbit.pitch + dy * .005, .32, .96);
+      } else {
+        orbit.yaw -= dx * .008;
+        orbit.pitch = clamp(orbit.pitch + dy * .005, -.08, .45);
       }
     };
     hud.onHomeSpin = (dx, dragging) => {
@@ -1214,12 +1230,29 @@ export class Game {
     return true;
   }
 
-  // Engine oscillators only play during driving. Skip the audio graph updates
-  // for locked previews and intermediate cars while paging through the garage.
+  // Only load the synth profile for driving or an explicit garage rev.
   syncEngineProfile() {
     if (this.audioCarId === this.carId) return;
     this.audio.setProfile(getCar(this.carId).sound || null);
     this.audioCarId = this.carId;
+  }
+
+  // Run a short, unloaded throttle blip on the audio graph without applying
+  // torque to the parked vehicle or altering its gearbox or race telemetry.
+  updateGarageRev(dt, inspecting) {
+    const rev = this.garageRev;
+    if (!rev) return;
+    if (!inspecting || rev.time >= 2.8) {
+      if (this.state === 'menu') this.audio.silence();
+      this.garageRev = null;
+      return;
+    }
+    rev.time += dt;
+    rev.throttle = rev.time < .12 || rev.time > 1.03 ? 0 : .94;
+    const target = rev.idleRpm + rev.throttle * (rev.rpmMax - rev.idleRpm);
+    rev.rpm = THREE.MathUtils.damp(rev.rpm, target, rev.throttle ? 3.8 : 2.1, dt);
+    this.car.model.spinFan(dt, rev.rpm);
+    this.audio.update(dt, rev, REV_PREVIEW);
   }
 
   /** Apply stock + garage upgrade tuning for the currently equipped car. */
@@ -1297,6 +1330,9 @@ export class Game {
     }
     next.setQuality(getQualityPreset(this.settings.quality, this.autoQuality));
     if (fresh) this.prewarmShaders(next.group);
+    old.model?.setBonnet?.(0);
+    this.bonnetAngle = 0;
+    this.wasInspecting = false;
     this.car = next;
     this.scene.add(next.group);
     next.setHeadlights(old.headlightMode);
@@ -2123,7 +2159,7 @@ export class Game {
     }
     if (this.state !== 'running' && this.state !== 'countdown') return;
     if (input.camera) this.cameraRig.cycle();
-    if (input.signal && this.car.lights?.gt) {
+    if (input.signal && (this.car.lights?.gt || this.car.lights?.aux)) {
       this.car.lights.toggleSignal(input.signal);
       const signal = this.car.lights.signal;
       this.hud.toast(signal === 2 ? 'Hazards' : signal < 0 ? 'Left signal' : signal > 0 ? 'Right signal' : 'Signals off', 'info');
@@ -2484,6 +2520,8 @@ export class Game {
         this.state === 'running' ? { drift: this._lastDrift, boosting: this.boosting } : null,
       );
     }
+    if (this.garageRev) this.updateGarageRev(dt, this.state === 'menu' && this.hud.inspectEngine
+      && this.hud.isGarageShowcaseActive() && !this.hud.settingsOpen && this.car.model.bonnet);
     // The loading screen is opaque: drawing the world under it only costs frames. The live title is the exception.
     if (this.hud.loadingActive && !this.hud.titleLive) return;
     if (this.hud.settingsOpen && (this.pendingQuality || this.qualityTimer)) return;
@@ -2491,15 +2529,40 @@ export class Game {
     if (this.state === 'menu' && this.hud.coversWorld?.()) return;
 
     // The camera starts outside during a blend. Keep the wheels and shell in view until it reaches the cabin.
-    const enteringGT = this.car.carId === 'gt' && !this.cameraRig.needsSnap && this.cameraRig.blendTime < 0.72;
-    this.car.setInteriorView(this.cameraRig.mode === 'cockpit' && !enteringGT && (this.state === 'running' || this.state === 'countdown' || paused));
+    const enteringCabin = (this.car.carId === 'gt' || this.car.carId === 'supra') && !this.cameraRig.needsSnap && this.cameraRig.blendTime < 0.72;
+    this.car.setInteriorView(this.cameraRig.mode === 'cockpit' && !enteringCabin && (this.state === 'running' || this.state === 'countdown' || paused));
     this.car.sync(state, paused ? 0 : dt, this.nitro / Math.max(1, this.nitroCapacity || 1),
       this.world.apex?.wetness ?? (this.map?.id === 'jungle' ? 1 : 0), this.apexMeeting?.service?.phase === 'service');
+    if (this.state !== 'menu' && this.hud.inspectEngine) this.hud.setEngineView(false);
+    const engineOpen = this.state === 'menu' && this.hud.inspectEngine && this.hud.isGarageShowcaseActive?.()
+      && this.car.model.bonnet;
+    if (this.car.model.bonnet) {
+      const target = engineOpen ? 1 : 0;
+      if (!!engineOpen !== this.wasInspecting) {
+        if (this.state === 'menu') this.cameraRig.startBlend();
+        this.wasInspecting = !!engineOpen;
+      }
+      const current = this.bonnetAngle || 0;
+      if (current !== target) {
+        this.bonnetAngle = this.state === 'menu' ? current + clamp(target - current, -dt * 2, dt * 2) : 0;
+        this.car.model.setBonnet(THREE.MathUtils.smoothstep(this.bonnetAngle, 0, 1));
+      }
+    } else this.bonnetAngle = 0;
     if (this.state === 'menu') {
       if (this.hud.isHomeActive?.()) {
         if (!this.homeSpin.dragging) this.homeSpin.yaw += dt * 0.35;
         this.car.spinInPlace?.(this.homeSpin.yaw);
         this.cameraRig.home(dt, state);
+      } else if (engineOpen) {
+        const aspect = this.cameraRig.camera.aspect;
+        this.engineFocus.copy(state.position).addScaledVector(state.forward, 1.39);
+        this.cameraRig.showcase(dt, this.engineFocus, {
+          baseYaw: Math.atan2(state.forward.x, -state.forward.z),
+          yawOffset: this.engineOrbit.yaw, pitchOffset: this.engineOrbit.pitch,
+          radius: aspect <= 1 ? Math.max(3.2, 2.53 / aspect) : 3.1,
+          fov: 40, shiftRight: 0, shiftUp: aspect <= 1 ? .12 : .09,
+          maxElevation: 1.12,
+        });
       } else if (this.hud.isGarageShowcaseActive?.()) {
         if (!this.garageOrbit.dragging) this.garageOrbit.yaw += dt * 0.09;
         const baseYaw = Math.atan2(state.forward.x, -state.forward.z);
@@ -2510,6 +2573,7 @@ export class Game {
           pitchOffset: this.garageOrbit.pitch,
           // Leave room between the lighting row, car arrows and the bottom tray.
           ...(aspect <= 1 ? { radius: Math.max(7.5, 6.35 / aspect), shiftRight: 0, shiftUp: 0.42, fov: 52 }
+            : this.car.model.bonnet && !this.shortScreen ? { radius: 7.98, shiftRight: 1.94, shiftUp: -.748, pitchOffset: this.garageOrbit.pitch - .065 }
             : this.shortScreen ? { radius: 8.6, shiftRight: 1.12 * aspect, shiftUp: -0.62, fov: 44 } : {}),
         });
       } else {

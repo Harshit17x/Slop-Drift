@@ -7915,3 +7915,27 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh .sdh-checkin-card .sdh-eyebrow { display: none; }
   .sdh .sdh-checkin-card .sdh-btn { min-height: 36px; padding: 4px; }
 }
+
+/* Let the engine fill the stage while the bonnet is up. Keep the light switches
+   and the close button reachable even on narrow landscape displays. */
+.sdh .sdh-garage-view.has-bonnet .sdh-garage-lockmark { display: none; }
+.sdh.sdh .sdh-garage-view.is-engine-open :is(.sdh-garage-bottom, .sdh-garage-left, .sdh-stage-hint,
+    .sdh-stage-arrow, .sdh-garage-count, .sdh-tune-banner, .sdh-tune-pins) { display: none !important; }
+.sdh.sdh .sdh-garage-view.is-engine-open .sdh-garage-main {
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+}
+.sdh.sdh .sdh-garage-view.is-engine-open .sdh-garage-stage { grid-area: 1 / 1; height: 100%; }
+@media (max-width: 560px) {
+  .sdh.sdh .sdh-garage-view.has-bonnet .sdh-garage-stage .sdh-garage-lighting {
+    max-width: 100%; flex-wrap: wrap; justify-content: center;
+  }
+  .sdh.sdh .sdh-garage-view.has-bonnet .sdh-garage-lighting .sdh-light-btn { padding-inline: 5px; }
+}
+@media (min-width: 1000px) and (max-height: 820px) {
+  .sdh.sdh .sdh-garage-view.has-bonnet .sdh-garage-inspect { gap: .23em; }
+  .sdh.sdh .sdh-garage-view.has-bonnet .sdh-car-hero { font-size: 2em; }
+  .sdh.sdh .sdh-garage-view.has-bonnet .sdh-car-hero br { display: none; }
+  .sdh.sdh .sdh-garage-view.has-bonnet .sdh-stat-list { gap: .12em; margin-top: .15em; }
+  .sdh.sdh .sdh-garage-view.has-bonnet .sdh-garage-cta-stack { margin-top: .2em; }
+  .sdh.sdh .sdh-garage-view.has-bonnet .sdh-garage-bottom { font-size: .78em; }
+}

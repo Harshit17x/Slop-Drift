@@ -796,7 +796,7 @@ test('AudioEngine: per-car profiles drive the synth layer without per-frame node
     assert((await audio.unlock()) === true, 'unlocked');
     const g = audio._g;
     assert(audio._synthOn && g.oscLow.wave && g.oscHigh.wave, 'gt waves loaded on unlock');
-    for (const id of ['hatch', 'gt', 'thar', 'tokyo', 'strada']) {
+    for (const id of ['hatch', 'gt', 'thar', 'tokyo', 'strada', 'supra']) {
       const sound = carSound(id);
       audio.setProfile(sound);
       assert(audio._synthOn, `${id} synth on`);
@@ -810,6 +810,22 @@ test('AudioEngine: per-car profiles drive the synth layer without per-frame node
       near(g.synthPeak.frequency.value, sound.synth.exhaust[0], 1e-9, `${id} pipe resonance`);
       assert(g.onBus.gain.value <= sound.synth.sample + 1e-9, `${id} recorded loops scaled to their share`);
       assert(g.synthLevel.gain.value > 0, `${id} synth audible`);
+      if (id === 'supra') {
+        const events = [];
+        const pop = audio._crackle.bind(audio);
+        audio._crackle = (...args) => { events.push(args); pop(...args); };
+        for (const throttle of [1, .9, .56, .31, .19, .11, 0]) {
+          audio._update(1/60, { ...calm, gear: 3, rpm: 5400, throttle, turboLoad: .86 }, {});
+        }
+        assert(events.some(([,brap,delay]) => brap && delay > 0), 'filtered throttle lift triggers a burst');
+        near(audio._spool, .86, 1e-9, 'whistle follows both simulated turbos');
+        events.length = 0;
+        for (const throttle of [1, 0]) {
+          audio._update(1/60, { ...calm, gear: 'N', rpm: 5900, throttle }, { revPreview: true });
+        }
+        assert(events.some(([,brap,delay]) => brap && delay > 0), 'garage rev pops on release');
+        audio._crackle = pop;
+      }
       if (id === 'strada') {
         audio.update(1 / 60, { ...calm, gear: 'R', rpm: 1100, speed: 4 });
         assert(g.engineAmp.gain.immediate === 0 && g.turboGain.gain.immediate === 0, 'electric reverse silences the V8 and turbo');

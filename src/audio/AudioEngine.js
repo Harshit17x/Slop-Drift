@@ -261,6 +261,7 @@ export class AudioEngine {
     p.n2o = { ...DEFAULT_N2O, ...(p.n2o || {}) };
     if (!Array.isArray(p.turboFreq) || p.turboFreq.length !== 2) p.turboFreq = DEFAULT_PROFILE.turboFreq;
     this._profile = p;
+    this._liftWindow = this._liftBoost = this._overrun = this._spool = 0;
     try {
       this._synth = synthWaves(p.synth);
     } catch {
@@ -502,6 +503,7 @@ export class AudioEngine {
   _resetDrive() {
     this._load = 0;
     this._prevThrottle = 0;
+    this._liftWindow = this._liftBoost = 0;
     this._prevBoost = false;
     this._prevGear = null;
     this._shiftFrame = false;
@@ -981,16 +983,35 @@ export class AudioEngine {
 
     // The loops fire 4 times a revolution; scale so the pitch matches this car's firing frequency.
     this._engine(rpmA * this._profile.fires / 4, rpmA, rpmN, load, boosting, idleness, now);
-    this._forced(rpm, rpmN, load, throttle, speed, dt, now);
+    // The pedal is filtered in Vehicle. Remember the last loaded frame so
+    // easing off across several frames still vents the compressor once.
+    const burst = this._profile.overrunBurst;
+    if (burst && throttle > .62) {
+      this._liftWindow = .34;
+      this._liftBoost = this._spool;
+    } else this._liftWindow = Math.max(0, this._liftWindow - dt);
+    const lifted = burst && this._liftWindow > 0 && throttle < .18;
+    if (lifted) {
+      this._liftWindow = 0;
+      if (this._liftBoost > .32) this._blowOff(this._liftBoost, false);
+    }
+    this._forced(rpm, rpmN, load, throttle, speed, dt, now, state.turboLoad);
 
     // ---- overrun: crackle and burble when the throttle is shut at high rpm
-    if (!electricOnly && this._prevThrottle > 0.6 && throttle < 0.15 && rpmN > 0.45) {
+    if (burst) {
+      const canPop = gear > 0 || options.revPreview;
+      if (lifted && canPop && rpmN > .48 && !this._cut) {
+        this._overrun = .48 + .52 * rpmN;
+        this._crackle(.52 + .38 * rpmN, rpmN > .74, .025);
+      }
+      if (throttle > .3 || !canPop) this._overrun = 0;
+    } else if (!electricOnly && this._prevThrottle > 0.6 && throttle < 0.15 && rpmN > 0.45) {
       this._overrun = 0.5 + 0.5 * rpmN;
       if (Math.random() < 0.7) this._crackle(0.5 + 0.3 * rpmN, rpmN > 0.65 && Math.random() < 0.35);
     }
-    this._overrun *= Math.exp(-dt / 1.1);
+    this._overrun *= Math.exp(-dt / (burst ? .52 : 1.1));
     if (!electricOnly && throttle < 0.15 && rpmN > 0.3 && !limiting && this._cut <= 0) {
-      const rate = (0.8 + 8 * this._overrun) * rpmN;
+      const rate = (burst ? 11 * this._overrun : .8 + 8 * this._overrun) * rpmN;
       if (Math.random() < rate * dt) this._crackle((0.15 + 0.3 * Math.random()) * (0.6 + this._overrun));
     }
 
@@ -1095,7 +1116,7 @@ export class AudioEngine {
    * Engine-driven extras: diesel clatter ticking at the firing rate (loudest at idle), the turbo (spool,
    * whistle, compressor whoosh, what a lift at boost sounds like, anti-lag bangs) and straight-cut gear whine.
    */
-  _forced(rpm, rpmN, load, throttle, speed, dt, now) {
+  _forced(rpm, rpmN, load, throttle, speed, dt, now, turboLoad) {
     const g = this._g;
     const p = this._profile;
     if (p.clatter) {
@@ -1107,8 +1128,9 @@ export class AudioEngine {
       const target = spoolTarget(rpm, load, p.spoolRpm, p.antiLag);
       const tc = target > this._spool ? Math.max(0.05, p.spoolLag) : p.antiLag ? 0.6 : 0.22;
       // A lift at boost: blow-off valve, compressor surge or wastegate chuff (sampled before the spool drops).
-      if (this._prevThrottle > 0.55 && throttle < 0.2 && this._spool > 0.35) this._blowOff(this._spool, false);
-      this._spool += (target - this._spool) * (1 - Math.exp(-dt / tc));
+      if (!p.overrunBurst && this._prevThrottle > 0.55 && throttle < 0.2 && this._spool > 0.35) this._blowOff(this._spool, false);
+      if (Number.isFinite(turboLoad)) this._spool = saturate(turboLoad);
+      else this._spool += (target - this._spool) * (1 - Math.exp(-dt / tc));
       const s = this._spool;
       g.turboOsc.frequency.setTargetAtTime(p.turboFreq[0] + (p.turboFreq[1] - p.turboFreq[0]) * s, now, 0.05);
       this._bed(g.turboGain.gain, p.turbo * 0.03 * s * s, 0.05, now);
@@ -1311,7 +1333,20 @@ export class AudioEngine {
   _crackle(intensity, brap = false, delay = 0) {
     intensity *= this._profile.crackle;
     if (intensity <= 0) return; // diesels do not pop
-    if (!this._canPlay() || !bank.sfx || !this._cooldown('crackle', brap ? 0.12 : 0.045)) return;
+    if (!this._canPlay() || !this._cooldown('crackle', brap ? 0.12 : 0.045)) return;
+    if (this._profile.overrunBurst) {
+      // The low tailpipe pulse and sharp first reflection also work while
+      // the shared sample bank is loading or the browser lacks AAC support.
+      const level = saturate(intensity);
+      this._safe(() => {
+        this._tone({ type: 'sine', freq: 168, freqEnd: 54, dur: .095, attack: .002, vol: .36 * level, when: delay });
+        this._noise({ filter: 'lowpass', freq: 2800, freqEnd: 290, q: .8, dur: .059, attack: .001,
+          vol: .46 * level, when: delay });
+        if (brap) this._noise({ filter: 'bandpass', freq: 1200, freqEnd: 390, q: 1.1,
+          dur: .068, attack: .002, vol: .35 * level, when: delay + .081 });
+      });
+    }
+    if (!bank.sfx) return;
     let name;
     if (brap) name = BRAPS[Math.floor(Math.random() * BRAPS.length)];
     else {
@@ -1354,7 +1389,7 @@ export class AudioEngine {
     }
   }
 
-  /** Enveloped oscillator one-shot (UI cues only). */
+  /** Enveloped oscillator for short cues and exhaust pulses. */
   _tone({ freq, freqEnd, dur, vol, type = 'sine', when = 0, attack = 0.006, target = this._g.sfxBus }) {
     const ctx = this.ctx;
     const t = ctx.currentTime + when;

@@ -12,6 +12,7 @@ const FIT = {
   gt:     [-.335, .77, -.13, -.14, .15,  1.004, .209, .95],
   thar:   [ .414,1.20, -.125,-.31, .18,  1.505, .35, 1.085],
   tokyo:  [-.36,  .87, -.195,-.40, .162, 1.08, .224, 1],
+  supra:  [-.367, .743, -.183, -.22, .169, 1.043, .253, .98],
   raijin: [-.38,  .90, -.27,  .36, .18,  1.106, .36, 1],
   strada: [-.36,  .74, -.33,  .34, .165, .959, .274, .96],
 };
@@ -142,7 +143,7 @@ export class ExteriorDriver extends T.Group {
     const [x,y,z,tilt,r,hy,hz,size] = FIT[id] ?? FIT.hatch;
     this.motion = new DriverMotion(id==='gt' || id==='strada');
     this.radius = r;
-    this.sequential = id==='hatch' || id==='tokyo';
+    this.sequential = id==='hatch' || id==='tokyo' || id==='supra';
     const fabric = new T.MeshStandardMaterial({vertexColors:true,roughness:.82});
     const shell = new T.MeshStandardMaterial({vertexColors:true,roughness:.28});
     const smoke = new T.MeshStandardMaterial({color:0x172331,roughness:.17,metalness:.53});

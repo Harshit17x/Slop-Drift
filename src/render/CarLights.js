@@ -14,7 +14,7 @@ const HEAD = Object.freeze({
   led: 0xf1f5ff,
 });
 // Per car: the lamp technology its era and class would carry.
-const LAMP_TECH = Object.freeze({ hatch: 'halogen', tokyo: 'halogen', gt: 'led', thar: 'led', raijin: 'led', strada: 'led' });
+const LAMP_TECH = Object.freeze({ supra: 'halogen', hatch: 'halogen', tokyo: 'halogen', gt: 'led', thar: 'led', raijin: 'led', strada: 'led' });
 
 // Lens emissive levels (relative brightness under bloom). Brake ~5x tail, as on the road.
 const TAIL_OFF = 0.18;
@@ -114,6 +114,7 @@ export class CarLights {
     this.reversing = 0;
     this.disposables = [];
     this.gt = model.gtLamps;
+    this.aux = model.auxLamps;
     this.signal = 0; // -1 left, +1 right, 2 hazards
     this.blinkTime = 0;
     this.rainOn = false;
@@ -297,7 +298,7 @@ export class CarLights {
    * @param {number} dt
    */
   update({ braking, reversing, night, wetness = 0 }, dt) {
-    if (this.gt) {
+    if (this.gt || this.aux) {
       this.rainOn = wetness > 0.14;
       if (this.signal) this.blinkTime = (this.blinkTime + dt) % 0.68;
     }
@@ -321,6 +322,12 @@ export class CarLights {
     const level = tail + (BRAKE - tail) * this.braking;
     for (const m of this.tails) m.emissiveIntensity = level;
     this.highStop.emissiveIntensity = BRAKE * 1.1 * this.braking;
+    if (this.aux) {
+      const flash = this.blinkTime < .34 ? 3.8 : 0;
+      this.aux.left.emissiveIntensity = this.signal === -1 || this.signal === 2 ? flash : 0;
+      this.aux.right.emissiveIntensity = this.signal > 0 ? flash : 0;
+      this.aux.main.emissiveIntensity = this.mode === 2 ? HIGH.lens : 0;
+    }
     if (this.gt) {
       const g = this.gt;
       g.Main.emissiveIntensity = this.mode === 2 ? 3.4 : 0;

@@ -586,6 +586,8 @@ export class Hud {
     this.onHomeSpin = noop;
     this.onGaragePreviewTime = noop;
     this.onGaragePreviewLights = noop;
+    this.inspectEngine = false;
+    this.onGarageRev = noop;
     // Party callbacks are assigned by the game and always invoked with `?.`.
     this.onPartyCreate = null;
     this.onPartyJoin = null;
@@ -1280,6 +1282,11 @@ export class Hud {
         case 'garage-mode': target.classList.remove('has-new'); this.setGarageMode(target.dataset.gmode); break;
         case 'garage-toggle-custom': this.stepGarageTray(1); break;
         case 'garage-time': this.onGaragePreviewTime(target.dataset.time); break;
+        case 'garage-rev': this.onGarageRev(); break;
+        case 'garage-engine': {
+          this.setEngineView(!this.inspectEngine);
+          break;
+        }
         case 'garage-lights': {
           const on = Boolean(this.onGaragePreviewLights());
           this.headlightsOn = on;
@@ -1901,6 +1908,7 @@ export class Hud {
   setHubTab(tab) {
     const id = HUB_TABS.some((t) => t.id === tab) ? tab : 'home';
     const from = this.sub && this.screen === 'menu' ? this.sub : this.hubTab;
+    if (id !== 'garage' && this.inspectEngine) this.setEngineView(false);
     if (from !== id || id === 'home') this.playTabTransition(id, from);
     // The gear opens over the garage. Keep even a locked test-drive preview
     // in place when adjusting its lighting or the graphics preset.
@@ -4269,6 +4277,7 @@ export class Hud {
   setGarageMode(mode) {
     const tray = GARAGE_TRAYS.includes(mode) ? mode : 'paint';
     const changed = tray !== this.garageTray;
+    if (changed && this.inspectEngine) this.setEngineView(false);
     this.garageTray = tray;
     this.garageMode = tray === 'upgrades' ? 'upgrades' : 'customize';
     const isTuning = tray === 'upgrades';
@@ -4427,6 +4436,18 @@ export class Hud {
     this.q('[data-garage-stage]')?.setAttribute('aria-busy', String(loading));
   }
 
+  setEngineView(open) {
+    const button = this.q('[data-act="garage-engine"]');
+    if (!button) return;
+    this.inspectEngine = Boolean(open && getCar(this.selectedCarId()).bonnet);
+    this.q('.sdh-garage-view')?.classList.toggle('is-engine-open', this.inspectEngine);
+    this.q('[data-act="garage-rev"]').hidden = !this.inspectEngine;
+    button.textContent = this.inspectEngine ? 'CLOSE HOOD' : 'ENGINE';
+    button.classList.toggle('is-on', this.inspectEngine);
+    button.setAttribute('aria-pressed', String(this.inspectEngine));
+    button.title = this.inspectEngine ? 'Close hood' : 'Open hood and inspect engine';
+  }
+
   syncGarageLightsButton() {
     const btn = this.q('[data-act="garage-lights"]');
     const on = Boolean(this.headlightsOn);
@@ -4443,6 +4464,10 @@ export class Hud {
       // A different car: its name and stat bars sweep in (Hud.replayAnim, hud.css .is-swap).
       if (this.shownCarId) this.replayAnim(this.q('.sdh-garage-view'));
       this.shownCarId = car.id;
+      const engine = this.q('[data-act="garage-engine"]');
+      if (engine) engine.hidden = !car.bonnet;
+      this.q('.sdh-garage-view')?.classList.toggle('has-bonnet', Boolean(car.bonnet));
+      this.setEngineView(false);
     }
     const entry = this.garageCarEntry(car.id);
     const carUpgrades = entry?.upgrades || this.garage?.carUpgrades?.[car.id] || null;

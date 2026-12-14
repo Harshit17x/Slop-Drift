@@ -179,6 +179,7 @@ export function levelForXp(xp) {
 export const CAR_UNLOCKS = Object.freeze({
   hatch: Object.freeze({ level: 1, earlyCost: 0 }),
   thar: Object.freeze({ level: 3, earlyCost: 1200 }),
+  supra: Object.freeze({ level: 5, earlyCost: 3000 }),
   tokyo: Object.freeze({ level: 7, earlyCost: 4500 }),
   raijin: Object.freeze({ level: 11, earlyCost: 9500 }),
   strada: Object.freeze({ level: 13, earlyCost: 12500 }),

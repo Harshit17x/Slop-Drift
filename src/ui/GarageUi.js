@@ -564,7 +564,9 @@ export function garageHubMarkup() {
               </span>
             </button>
           </div>
-          <div class="sdh-garage-lighting" role="group" aria-label="Preview lighting">
+          <div class="sdh-garage-lighting" role="group" aria-label="Car preview">
+            <button type="button" class="sdh-light-btn" data-act="garage-rev" title="Rev the engine and hear the exhaust" hidden>REV</button>
+            <button type="button" class="sdh-light-btn" data-act="garage-engine" aria-pressed="false" title="Open hood and inspect engine" hidden>ENGINE</button>
             <button type="button" class="sdh-light-btn" data-act="garage-time" data-time="dawn">DAWN</button>
             <button type="button" class="sdh-light-btn" data-act="garage-time" data-time="day">DAY</button>
             <button type="button" class="sdh-light-btn" data-act="garage-time" data-time="sunset">DUSK</button>

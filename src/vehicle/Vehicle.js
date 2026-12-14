@@ -1255,7 +1255,8 @@ export class Vehicle {
     s.boosting = this.boosting;
     const dtr = this.drivetrain;
     s.rpm = dtr.rpm;
-    s.revLimit = dtr.t.raceSequential ? dtr.limiter : undefined;
+    s.turboLoad = dtr.t.sequentialTurbos ? dtr.turboLoad : undefined;
+    s.revLimit = dtr.t.raceSequential || dtr.t.manualClutch ? dtr.limiter : undefined;
     s.shiftRpm = dtr.t.upshiftRpm;
     s.rpmMax = this.tuning.drivetrain.redlineRpm;
     s.gear = dtr.gear === -1 ? 'R' : dtr.gear === 0 ? 'N' : dtr.gear;

@@ -728,6 +728,77 @@ export const CARS = Object.freeze([
       },
     },
   }),
+  // US A80 Turbo. Stock full-load engine ratings and Getrag V160 ratios.
+  // https://97supraturbo.com/wp-content/uploads/2018/05/New-MKiV-Features.pdf
+  // https://www.toyota-supra.info/supra/mk4/service-specs/
+  // Street exhaust, clutch, turbo response, damper and tyre values are game tuning.
+  Object.freeze({
+    id: 'supra',
+    label: 'Supra Mk4',
+    titleLines: Object.freeze(['SUPRA', 'MK4']),
+    blurb: 'Roll into the twin turbos, then lift above 4,000 rpm to hear the exhaust crackle. Six gears and rear-wheel drive.',
+    classCode: 'A232', classRank: 232, classBand: 'a',
+    origin: 'JPN', category: 'STREET GT', drivetrain: 'RWD', gearboxLabel: '6-SPD MT',
+    thumbnail: HAS_URL ? new URL('../assets/ui/car-supra.webp', import.meta.url).href : null,
+    ratings: Object.freeze({ acceleration: 7.9, topSpeed: 8.4, handling: 8.1, control: 7.7 }),
+    specs: Object.freeze({
+      massKg: 1563, displacementCc: 2997, peakPowerKw: 239, peakTorqueNm: 427, redlineRpm: 6800,
+      gears: 6, layoutLabel: 'RWD · 2JZ-GTE', aeroLabel: 'Hoop spoiler', nitro: false,
+    }),
+    model: HAS_URL ? new URL('../assets/cars/supra.glb', import.meta.url).href : null,
+    cockpit: 'supra', nitro: false, bonnet: 'Bonnet',
+    rearSurfaces: Object.freeze({ stop: [.838, 2.242] }),
+    exhaustTips: Object.freeze([[-.56, .213, 2.34]]),
+    underglowY: .074,
+    underglow: { sideX: .816, runStartZ: -.826, runEndZ: .826, frontZ: -2.14, rearZ: 2.13, frontHalfWidth: .56, rearHalfWidth: .52 },
+    finish: {
+      A80_Paint: { role: 'paint', paintMode: 'solid', color: 0xffffff, metalness: .32, roughness: .18,
+        clearcoat: .93, clearcoatRoughness: .075, envMapIntensity: 1.08, flake: .14 },
+      A80_Alloy: { role: 'rim', metalness: .84, roughness: .21, clearcoat: .4 },
+      A80_Glass: { color: 0x22333e, metalness: .17, roughness: .088, clearcoat: .85, transparent: true, opacity: .52 },
+      A80_Cover: { metalness: .12, roughness: .07, transparent: true, opacity: .17, clearcoat: .85 },
+      A80_Tyre: { roughness: .84, grainStrength: .1 },
+      A80_Leather: { roughness: .72, grainStrength: .09 },
+      A80_Dipped: { role: 'lens', metalness: .54, roughness: .13, emissive: 0xfff0d7, emissiveIntensity: .05 },
+      A80_Main: { role: 'main', metalness: .55, roughness: .13, emissive: 0xfff1dc, emissiveIntensity: 0 },
+      A80_Left: { role: 'left', roughness: .17, clearcoat: .68, emissive: 0xff6608, emissiveIntensity: 0 },
+      A80_Right: { role: 'right', roughness: .17, clearcoat: .68, emissive: 0xff6608, emissiveIntensity: 0 },
+      A80_Tail: { role: 'tail', roughness: .16, clearcoat: .76, emissive: 0xff0806, emissiveIntensity: .04 },
+      A80_Reverse: { role: 'reverse', roughness: .18, clearcoat: .7, emissive: 0xfff6e6, emissiveIntensity: 0 },
+    },
+    sound: {
+      fires: 3, idleRpm: 780, tone: .92, intake: 1.48, intakeFreq: [660, 2150], drive: .91, body: 1.21,
+      turbo: 1.12, turboFreq: [1700, 5630], spoolRpm: [1450, 4150], spoolLag: .28, bov: 'flutter', whoosh: 1.06,
+      shiftCut: .23, cutGain: .29, clunk: .44, crackle: 1.34, cracklePitch: .83, overrunBurst: true,
+      // 1-5-3-6-2-4, equal combustion intervals. Small manifold path differences at the tailpipe.
+      synth: { firing: [0,120,240,360,480,600], stagger: [0,3,-2,5,-3,2], amps: [1,.92,.98,.9,.96,.93],
+        highStagger: .55, pulse: [.034,.014], level: 1.1, sample: .41, exhaust: [211,1.28,5],
+        lowpass: [810,8450], drive: .55, rough: .27, jitter: 4 },
+    },
+    tuning: {
+      mass: 1563, com: { y: .465, z: -.076 }, inertiaBox: { width: 1.81, length: 4.52, height: 1.275 },
+      geometry: { frontAxleZ: -1.265, rearAxleZ: 1.265, halfTrack: .767, frontHalfTrack: .76,
+        frontWheelRadius: .322, wheelRadius: .318, wheelCenterY: .318 },
+      drivetrain: {
+        awd: false, frontDriveShare: 0, axleTorqueBias: 2.65, peakTorque: 427,
+        idleRpm: 780, launchRpm: 3350, redlineRpm: 6800, limiterRpm: 6900, upshiftRpm: 6480,
+        downshiftRpmCoast: 1520, downshiftRpmPower: 3300, engineBrakeBase: 14, engineInertia: .21,
+        gearRatios: [3.827, 2.36, 1.685, 1.312, 1, .793], reverseRatio: 3.28, finalDrive: 3.133, shiftTime: .23,
+        manualClutch: true, sequentialTurbos: { primary: [1400, 2650], secondary: [3350, 4200], rise: [.19, .31], decay: .21 },
+        torqueCurve: [[0,.38],[1100,.49],[1900,.641],[2750,.86],[3500,.91],[4000,1],[4800,.99],
+          [5400,.97],[5600,.954],[6000,.884],[6500,.792],[6900,.68]],
+      },
+      suspension: { staticLength: .236, travel: .103, springFront: 46100, springRear: 42500,
+        bumpFront: 2880, reboundFront: 5060, bumpRear: 2650, reboundRear: 4680,
+        rollCentreFront: .058, rollCentreRear: .103, antiRollFront: 15300, antiRollRear: 8300 },
+      steering: { maxLockDeg: 38, mechanicalLockDeg: 44, rate: 4.1, returnRate: 6.6 },
+      tire: { mu: 1.11, rearGrip: 1.018, peakSlipDeg: 9.3, relaxationLength: .34, slideRatio: .873, falloff: 1.08 },
+      brakes: { maxForce: 19300, frontBias: .627 },
+      aero: { dragArea: .64, liftArea: .18, downforceFront: .32 },
+      body: { contactPoints: scalePoints(BASE_TUNING.body.contactPoints, .99, .93, 1.05),
+        collisionSpheres: scalePoints(BASE_TUNING.body.collisionSpheres, 1, .94, 1.06) },
+    },
+  }),
 ]);
 
 export function getCar(id) {

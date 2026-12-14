@@ -23,7 +23,7 @@ const RIG_WHEEL_NODES = {
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const templates = new Map();
 function cabinMesh(template) {
-  return template.getObjectByName('ROXX_cabin') || template.getObjectByName('GT3R_ExteriorCabin')
+  return template.getObjectByName('A80_ExteriorCabin') || template.getObjectByName('ROXX_cabin') || template.getObjectByName('GT3R_ExteriorCabin')
     || template.getObjectByName('Tokyo_ExteriorCabin') || template.getObjectByName('RJ_ExteriorCabin')
     || template.getObjectByName('Strada_ExteriorCabin');
 }
@@ -44,7 +44,7 @@ export function loadCarModels(ids) {
       loading.set(car.id, loader.loadAsync(car.model)
         .then(({ scene }) => {
           const cabin = cabinMesh(scene);
-          if (cabin) removeStaticWheel(cabin, car.id);
+          if (cabin && car.id !== 'supra') removeStaticWheel(cabin, car.id);
           templates.set(car.id, scene);
         })
         .catch((error) => {
@@ -269,6 +269,9 @@ export class ModelCar extends ProceduralCar {
           this.paintSlot = this.paintSlot || copy;
           this.paintMaterials.push(copy);
         }
+        if (['main', 'left', 'right'].includes(copy.userData.role)) {
+          (this.auxLamps ??= {})[copy.userData.role] = copy;
+        }
         if (copy.userData.role === 'tail') this.tailMaterial = copy;
         if (copy.userData.role === 'reverse') this.reverseLampMaterial = copy;
         if (copy.userData.role === 'rim') {
@@ -309,6 +312,12 @@ export class ModelCar extends ProceduralCar {
       body.position.set(0, 0, 0);
       this.chassis.add(body);
       this.bodyMesh = body;
+      if (car.bonnet) {
+        this.bonnet = body.getObjectByName(car.bonnet);
+        this.engineBay = body.getObjectByName('A80_Engine');
+        this.coolingFan = this.engineBay?.getObjectByName('A80_Fan');
+        this.setBonnet(0);
+      }
       // Exterior cabin sits behind the glass. CarVisual swaps it for the animated driver layout.
       const exteriorCabin = cabinMesh(template);
       if (exteriorCabin) this.chassis.add(instance(exteriorCabin));
@@ -417,6 +426,19 @@ export class ModelCar extends ProceduralCar {
     }
     this.wheelCentreY = this.wheelPivots.get('frontLeft').position.y;
     return this;
+  }
+
+  spinFan(dt, rpm) {
+    if (!this.coolingFan) return;
+    // Limit fan speed through the viscous coupling.
+    const speed = Math.min(910, .63 * rpm);
+    this.coolingFan.rotation.z -= speed * dt * Math.PI / 30;
+  }
+
+  setBonnet(fraction) {
+    if (!this.bonnet || !this.engineBay) return;
+    this.bonnet.rotation.x = 1.14 * THREE.MathUtils.clamp(fraction, 0, 1);
+    this.engineBay.visible = fraction > 0;
   }
 
   setPaint(paint) {

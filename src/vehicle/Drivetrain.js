@@ -3,6 +3,14 @@
 
 const RPM_PER_RADS = 60 / (Math.PI * 2);
 
+function ramp(rpm, [lo, hi]) {
+  return Math.min(1, Math.max(0, (rpm - lo) / (hi - lo)));
+}
+
+function spool(dt, speed, goal, rise, decay) {
+  return speed + (goal - speed) * -Math.expm1(-dt / (goal > speed ? rise : decay));
+}
+
 export class Drivetrain {
   constructor(tuning) {
     this.configure(tuning);
@@ -25,6 +33,7 @@ export class Drivetrain {
     this.clutchEngaged = false;
     this.driveForce = 0;
     this.frontMotorDemand = 0;
+    this.primary = this.secondary = this.turboLoad = 0;
   }
 
   ratio(gear) {
@@ -61,6 +70,19 @@ export class Drivetrain {
     return Math.max(0, along) * this.ratio(gear) * this.t.finalDrive * RPM_PER_RADS;
   }
 
+  // The published torque curve already includes full boost. Subtract only the
+  // transient shortfall while the first turbo spools and the second joins it.
+  updateTurbos(dt, throttle) {
+    const t = this.t.sequentialTurbos;
+    const rpm = this.engineRpm;
+    const first = ramp(rpm, t.primary), second = ramp(rpm, t.secondary);
+    const load = this.shiftTimer > 0 || this.limiter || !this.gear ? 0 : throttle;
+    this.primary = spool(dt, this.primary, first * load, t.rise[0], t.decay);
+    this.secondary = spool(dt, this.secondary, second * load, t.rise[1], t.decay);
+    this.turboLoad = .62 * this.primary + .38 * this.secondary;
+    return 1 - .27 * Math.max(0, first - this.primary) - .145 * Math.max(0, second - this.secondary);
+  }
+
   // One direct-drive motor per front wheel. Each has its own low-speed force
   // limit and constant-power region, independent of the rear clutch and gears.
   frontMotorForce(speed) {
@@ -85,9 +107,10 @@ export class Drivetrain {
     this.shifted = false;
     if (this.shiftTimer > 0) this.shiftTimer = Math.max(0, this.shiftTimer - dt);
 
-    // Protect the sequential box against a downshift that would mechanically
+    const coupled = t.raceSequential || t.manualClutch;
+    // Protect the gearbox against a downshift that would mechanically
     // over-rev the engine, including when the driven tyres are spinning.
-    const lowerSafe = !t.raceSequential || this.gear <= 1 ||
+    const lowerSafe = !coupled || this.gear <= 1 ||
       this.wheelRpm(wheelOmega + spinOmega, this.gear - 1) < t.limiterRpm;
     if (auto) {
       if (this.gear >= 1 && this.shiftTimer <= 0) {
@@ -124,6 +147,7 @@ export class Drivetrain {
       rearW = h.powerW - 2 * h.frontMotorW * fade;
     }
     let force = 0;
+    if (!gear && t.sequentialTurbos) this.updateTurbos(dt, 0);
     if (gear === -1 && h) {
       this.clutchEngaged = false;
       this.limiter = false;
@@ -135,23 +159,24 @@ export class Drivetrain {
     } else {
       const wheelRpm = this.wheelRpm(wheelOmega + (gear === -1 ? -spinOmega : spinOmega), gear);
       const launch = t.idleRpm + throttle * (t.launchRpm - t.idleRpm);
-      // Slip the race clutch up to the requested launch speed in first or
+      // Slip the clutch up to the requested launch speed in first or
       // reverse. Locking at idle used to drop almost 3,500 rpm on take-off.
-      const coupling = t.raceSequential && Math.abs(gear) === 1 ? launch : t.idleRpm * 1.05;
+      const coupling = coupled && Math.abs(gear) === 1 ? launch : t.idleRpm * 1.05;
       this.clutchEngaged = wheelRpm >= Math.max(t.idleRpm * 1.05, coupling);
       this.engineRpm = Math.max(wheelRpm, this.clutchEngaged ? t.idleRpm : launch);
-      if (t.raceSequential) this.engineRpm = Math.min(t.limiterRpm, this.engineRpm);
-      if (this.engineRpm > t.limiterRpm || (t.raceSequential && this.engineRpm === t.limiterRpm)) this.limiter = true;
+      if (coupled) this.engineRpm = Math.min(t.limiterRpm, this.engineRpm);
+      if (this.engineRpm > t.limiterRpm || (coupled && this.engineRpm === t.limiterRpm)) this.limiter = true;
       else if (this.engineRpm < t.limiterRpm - 250) this.limiter = false;
 
       const k = ratio * t.finalDrive / this.wheelRadius;
       const shifting = this.shiftTimer > 0;
       const direction = gear === -1 ? -1 : 1;
+      const spool = t.sequentialTurbos ? this.updateTurbos(dt, throttle) : 1;
       if (!shifting && throttle > 0 && !this.limiter) {
         const engineTorque = this.torqueAt(this.engineRpm) * (t.torqueByGear?.[gear - 1] ?? 1);
-        // Ramp transmitted torque as the slipping carbon clutch takes up.
-        const bite = t.raceSequential && !this.clutchEngaged ? 0.6 + 0.4 * Math.min(1, wheelRpm / coupling) : 1;
-        force += engineTorque * bite * throttle * k * t.efficiency * direction * boostMultiplier;
+        // Ramp transmitted torque as the slipping clutch takes up.
+        const bite = coupled && !this.clutchEngaged ? 0.6 + 0.4 * Math.min(1, wheelRpm / coupling) : 1;
+        force += engineTorque * spool * bite * throttle * k * t.efficiency * direction * boostMultiplier;
         if (h) force += Math.min(h.rearMotorTorque, rearW * RPM_PER_RADS / this.engineRpm) * throttle * k * t.efficiency;
       }
       if (!shifting && this.clutchEngaged) {

@@ -438,12 +438,12 @@ export class CameraRig {
   /** Hero 3/4 garage framing: keeps the car cleanly on the right-center stage clear of left stats & bottom cards. */
   showcase(dt, focus, {
     baseYaw = 0, yawOffset = 0, pitchOffset = 0.08, radius = 5.5,
-    shiftRight = 0.92, shiftUp = -0.18, fov = 44,
+    shiftRight = 0.92, shiftUp = -0.18, fov = 44, maxElevation = .68,
   } = {}) {
     this.clock += dt;
     // Start 3/4 ahead and slightly to the right of the car's nose (-Z in chassis space).
     const angle = baseYaw + 0.68 + yawOffset;
-    const elev = clamp(0.16 + pitchOffset, 0.04, 0.68);
+    const elev = clamp(0.16 + pitchOffset, 0.04, maxElevation);
     const horiz = Math.cos(elev) * radius;
     position.set(
       focus.x + Math.sin(angle) * horiz,

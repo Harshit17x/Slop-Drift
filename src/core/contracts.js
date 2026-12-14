@@ -114,6 +114,7 @@
  * @property {boolean} handbrake
  * @property {boolean} boosting      Nitro is currently adding force.
  * @property {number} rpm
+ * @property {number} [turboLoad]   Normalized compressor output for staged turbos.
  * @property {number} rpmMax         Redline, for gauges.
  * @property {number} [shiftRpm]     Recommended upshift point for the installed tune.
  * @property {boolean} [revLimit]    Actual sequential ignition cut, before gauge smoothing.

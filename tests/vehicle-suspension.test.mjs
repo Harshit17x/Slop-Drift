@@ -72,6 +72,7 @@ function circle(radius, speed) {
 
 /** Real-world bands by type (see the references in the suspension notes of cars.js). */
 const BANDS = {
+  supra: { ride: [1.45, 2.05], roll: [1.4, 3.3] }, // street GT
   gt: { ride: [2.5, 4.0], roll: [0.3, 0.8] }, // GT3 race car, little aero at these speeds
   strada: { ride: [2.0, 3.2], roll: [0.6, 1.4] }, // mid-engine twin-turbo V8 supercar
   hatch: { ride: [1.4, 2.2], roll: [1.2, 2.5] }, // gravel rally car

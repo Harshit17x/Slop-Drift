@@ -24,6 +24,7 @@ const DEFAULT = [
   'src/assets/cars/raijin.glb',
   'src/assets/cars/tokyo.glb',
   'src/assets/cars/strada.glb',
+  'src/assets/cars/supra.glb',
   'src/assets/cars/rally-kit.glb',
   'src/assets/maps/apex-pylon.glb',
   'src/assets/maps/apex-grid-gt.glb',

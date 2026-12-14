@@ -153,8 +153,8 @@ export function drawGT3R(cabin, state, lights, service) {
 
 // Rear-facing camera feed. Render only in the driver's seat and reuse the
 // main view's shadow maps. Keep light count stable by clipping past the car.
-class RearView {
-  constructor(cabin) {
+export class RearView {
+  constructor(cabin, sideFace = mirrorFace) {
     this.target = new T.WebGLRenderTarget(576, 96);
     this.camera = new T.PerspectiveCamera(22, 6, 0.16, 360);
     this.wait = 0;
@@ -169,7 +169,7 @@ class RearView {
     const centre = new T.PlaneGeometry(0.184, 0.044).rotateX(-0.12).translate(0, 1.168, -0.246);
     cabin.updateMatrix();
     const toCabin = cabin.matrix.clone().invert();
-    const sides = [-1, 1].map(side => crop(mirrorFace(side, 0.004)
+    const sides = [-1, 1].map(side => crop(sideFace(side, 0.004)
       .applyMatrix4(toCabin), 0.5 - side * 0.27, 0.35));
     this.screen = cabin.mesh(mergeGeometries([crop(centre, 0.5, 2 / 3), ...sides]), mirror);
   }
