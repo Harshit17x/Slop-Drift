@@ -431,8 +431,14 @@ export class Atmosphere {
     this.probeScene = new THREE.Scene();
     this.probeScene.add(this.probeSky);
     this.probeCamera = new THREE.PerspectiveCamera(16, 1, 1, 2000);
-    this.probeTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType, depthBuffer: false });
-    this.probePixels = new Float32Array(4 * 4 * 4);
+    this.probeTarget = new THREE.WebGLRenderTarget(4, 4 * HORIZON_PROBES, { type: THREE.FloatType, depthBuffer: false });
+    this.probeTarget.scissorTest = true;
+    this.probePixels = new Float32Array(4 * 4 * 4 * HORIZON_PROBES);
+    this.horizonColors = new Map();
+    this.environments = new Map();
+    // Bake fewer sky texels on Low/Medium. Keep the same probe resolution for
+    // this map's lifetime so changing the preset never rebakes cached skies.
+    this.probeOptions = { size: quality?.shadowMapSize === 0 ? 64 : quality?.shadowMapSize <= 1024 ? 128 : 256 };
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.environmentTarget = null;
     this.cityPanorama=cityPanorama;
@@ -505,7 +511,7 @@ export class Atmosphere {
   applyClouds() {
     const uniforms = this.sky.material.uniforms;
     if(this.world?.apex)uniforms.cloudScale.value=.00065;
-    uniforms.cloudCoverage.value = this.cloudsEnabled ? this.preset.clouds : 0;
+    uniforms.cloudCoverage.value = this.cloudsEnabled && !this.world?.apex ? this.preset.clouds : 0;
     uniforms.cloudDensity.value = this.preset.cloudDensity;
   }
 
@@ -554,7 +560,9 @@ export class Atmosphere {
     } else if (this.world?.lunar || this.world?.config?.map === 'clay') {
       this.sky.visible = false;
       this.moon.visible = false;
-    } else if (!this.paperSky) this.measureHorizon(); // Paper's haze is art-directed: no read-back, no GPU stall
+    } else if (!this.paperSky && preset.fogColor === undefined && !['hollow', 'tokyo'].includes(this.world?.config?.map)) {
+      this.measureHorizon();
+    }
     if (preset.fogColor !== undefined) this.fogColor.setHex(preset.fogColor); // an art-directed haze, not the sky's
     this.fog.color.copy(this.fogColor);
     this.fog.density = preset.fogDensity;
@@ -566,6 +574,7 @@ export class Atmosphere {
       this.sky.visible=false;
       this.scene.background=new THREE.Color(0x030816);
       this.fog.color.setHex(0x172139); this.fog.density=.0011;
+      this.fogColor.copy(this.fog.color);
       this.hemisphere.intensity=1.45; this.sun.intensity=1.1;
       this.stars.visible=false;
     }
@@ -658,6 +667,9 @@ export class Atmosphere {
 
   /** Average sky colour just above the horizon, ignoring the glare around the sun. */
   measureHorizon() {
+    // The probe excludes clouds, so each hour has a fixed haze for this map.
+    const cached = this.horizonColors.get(this.timeOfDay);
+    if (cached) return this.fogColor.copy(cached);
     const preset = this.preset;
     const floor = scratchFloorColor.setHex(preset.fogFloor);
     const renderer = this.renderer;
@@ -669,13 +681,18 @@ export class Atmosphere {
         directionFrom(azimuth, 2.5, scratchFocus);
         this.probeCamera.position.set(0, 0, 0);
         this.probeCamera.lookAt(scratchFocus);
+        // Pack directions into one strip, synchronizing the GPU only once.
+        this.probeTarget.viewport.set(0, k * 4, 4, 4);
+        this.probeTarget.scissor.copy(this.probeTarget.viewport);
         renderer.setRenderTarget(this.probeTarget);
         renderer.render(this.probeScene, this.probeCamera);
-        renderer.readRenderTargetPixels(this.probeTarget, 0, 0, 4, 4, this.probePixels);
+      }
+      renderer.readRenderTargetPixels(this.probeTarget, 0, 0, 4, 4 * HORIZON_PROBES, this.probePixels);
+      for (let k = 0; k < HORIZON_PROBES; k += 1) {
         let r = 0;
         let g = 0;
         let b = 0;
-        for (let i = 0; i < 16; i += 1) {
+        for (let i = k * 16; i < (k + 1) * 16; i += 1) {
           r += this.probePixels[i * 4];
           g += this.probePixels[i * 4 + 1];
           b += this.probePixels[i * 4 + 2];
@@ -709,6 +726,7 @@ export class Atmosphere {
     this.fogColor.r = Math.max(this.fogColor.r, floor.r);
     this.fogColor.g = Math.max(this.fogColor.g, floor.g);
     this.fogColor.b = Math.max(this.fogColor.b, floor.b);
+    this.horizonColors.set(this.timeOfDay, this.fogColor.clone());
   }
 
   /** Prefiltered sky for reflections and ambient light on physically based materials. */
@@ -717,9 +735,21 @@ export class Atmosphere {
       this.buildPaperEnvironment();
       return;
     }
-    const previous = this.environmentTarget;
+    // Reuse the last two skies for day/night previews. Each target belongs to
+    // this map and is released on eviction or teardown.
+    const key = this.cityPanorama?.image ? 'panorama' : this.timeOfDay;
     try {
-      this.environmentTarget = this.cityPanorama?.image ? this.pmrem.fromEquirectangular(this.cityPanorama) : this.pmrem.fromScene(this.probeScene, 0, 1, 2000);
+      const cached = this.environments.get(key);
+      this.environmentTarget = cached || (key === 'panorama'
+        ? this.pmrem.fromEquirectangular(this.cityPanorama)
+        : this.pmrem.fromScene(this.probeScene, 0, 1, 2000, this.probeOptions));
+      this.environments.delete(key);
+      this.environments.set(key, this.environmentTarget);
+      if (this.environments.size > 2) {
+        const oldest = this.environments.keys().next().value;
+        this.environments.get(oldest).dispose();
+        this.environments.delete(oldest);
+      }
       this.scene.environment = this.environmentTarget.texture;
       this.baseEnvIntensity = this.cityPanorama ? 1.75 : this.preset.envIntensity * (this.world?.config.map === 'hollow' ? .46 : this.world?.bridge ? .48 : 1);
       this.scene.environmentIntensity = this.baseEnvIntensity;
@@ -727,26 +757,31 @@ export class Atmosphere {
       this.environmentTarget = null;
       this.scene.environment = null;
     }
-    previous?.dispose();
   }
 
-  /**
-   * Paper Vale: the reflections and ambient image come from the paper sky itself, one prefiltered map per look,
-   * made the first time a look is shown and kept, so switching back and forth costs nothing.
-   */
-  buildPaperEnvironment() {
-    const key = this.timeOfDay;
-    let target = this.paperEnvironments.get(key);
-    if (!target) {
-      try {
-        const probe = this.paperSky.probeFor(key, { fogDisplay: this.paperFogDisplay, sunDir: this.paperSunDir, moonDir: this.paperMoonDir });
-        this.paperProbeScene.add(probe);
-        target = this.pmrem.fromScene(this.paperProbeScene, 0, 1, 2000);
-        this.paperEnvironments.set(key, target);
-      } catch {
-        target = null;
-      }
+  /** Bake a paper sky without changing the lighting on the active scene. The
+   * garage can prepare the other hours independently, one per idle turn. */
+  paperEnvironment(key) {
+    const cached = this.paperEnvironments.get(key);
+    if (cached) return cached;
+    const preset = resolveAtmospherePreset(key, 'paper');
+    const sun = preset.moon ? PAPER_SET_SUN : preset;
+    const sunDir = directionFrom(sun.azimuth, preset.moon ? sun.elevation : sun.skyElevation, new THREE.Vector3());
+    const fogDisplay = new THREE.Color();
+    displayFogColor(new THREE.Color(preset.fogColor), preset.exposure, fogDisplay);
+    try {
+      const probe = this.paperSky.probeFor(key, { fogDisplay, sunDir, moonDir: this.paperMoonDir });
+      this.paperProbeScene.add(probe);
+      const target = this.pmrem.fromScene(this.paperProbeScene, 0, 1, 2000, this.probeOptions);
+      this.paperEnvironments.set(key, target);
+      return target;
+    } catch {
+      return null;
     }
+  }
+
+  buildPaperEnvironment() {
+    const target = this.paperEnvironment(this.timeOfDay);
     this.environmentTarget = target;
     this.scene.environment = target ? target.texture : null;
     this.baseEnvIntensity = this.preset.envIntensity;
@@ -843,7 +878,9 @@ export class Atmosphere {
       this.paperEnvironments.clear();
       this.paperSky.dispose();
       this.paperSky = null;
-    } else this.environmentTarget?.dispose();
+    }
+    for (const target of this.environments.values()) target.dispose();
+    this.environments.clear();
     this.environmentTarget = null;
     this.pmrem.dispose();
     this.probeTarget.dispose();

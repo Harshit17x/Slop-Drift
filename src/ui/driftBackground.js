@@ -9,14 +9,15 @@ const MAX_DPR = 1.5;
  */
 export class DriftBackground {
   /** @param {HTMLCanvasElement} canvas */
-  constructor(canvas) {
+  constructor(canvas, lowPower = false) {
     this.canvas = canvas;
     this.worker = null;
     this.scene = null;
     this.running = false;
     this.handle = 0;
     this.started = false;
-    this.still = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    this.interval = globalThis.matchMedia?.('(pointer: coarse)').matches ? 30 : 0;
+    this.still = lowPower || Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   }
 
   size() {
@@ -39,7 +40,7 @@ export class DriftBackground {
         try {
           const offscreen = this.canvas.transferControlToOffscreen();
           this.worker = new Worker(new URL('./driftWorker.js', import.meta.url), { type: 'module' });
-          this.worker.postMessage({ type: 'init', canvas: offscreen, width, height, dpr, still: this.still }, [offscreen]);
+          this.worker.postMessage({ type: 'init', canvas: offscreen, width, height, dpr, still: this.still, interval: this.interval }, [offscreen]);
         } catch {
           this.worker = null;
         }
@@ -62,7 +63,7 @@ export class DriftBackground {
     const { width, height, dpr } = this.size();
     if (this.worker) this.worker.postMessage({ type: 'resize', width, height, dpr });
     else this.scene?.resize(width, height, dpr);
-    if (this.still && this.scene) this.settle();
+    if (this.still && this.scene) this.scene.settle();
   }
 
   setRunning(on) {
@@ -73,25 +74,20 @@ export class DriftBackground {
       return;
     }
     if (this.still) {
-      if (on) this.settle();
+      if (on) this.scene.settle();
       return;
     }
     if (on) {
+      let lastFrame = -Infinity;
       const tick = (now) => {
         if (!this.running) return;
-        this.scene.frame(now);
+        if (now - lastFrame >= this.interval) { this.scene.frame(now); lastFrame = now; }
         this.handle = requestAnimationFrame(tick);
       };
       this.handle = requestAnimationFrame(tick);
     } else {
       cancelAnimationFrame(this.handle);
     }
-  }
-
-  /** Reduced motion on the main thread: one settled frame. */
-  settle() {
-    const t0 = performance.now();
-    for (let t = 0; t < 3000; t += 16) this.scene.frame(t0 + t);
   }
 
   destroy() {

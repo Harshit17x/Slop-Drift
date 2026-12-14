@@ -664,3 +664,19 @@ test('Hud.applyScreen syncs banner only after panel is marked open and views upd
   assert.equal(openStateOnBannerCall, true, 'panel receives is-open before banner request fires');
   assert.equal(viewHiddenOnBannerCall, false, 'hub views update hidden state before banner request fires');
 });
+
+test('returning to the equipped car only previews it unless cancelling a trial', () => {
+  const calls = [];
+  const hud = Object.assign(Object.create(Hud.prototype), {
+    garage: { selected: { car: 'hatch' } },
+    garageCarEntry: id => ({ unlocked: id === 'hatch' }),
+    onPreviewCar: id => calls.push(['preview', id]),
+    onCosmetic: (slot, id) => calls.push([slot, id]),
+    renderGarageShowcase() {},
+  });
+  hud.selectCarInGarage('gt');
+  hud.selectCarInGarage('hatch');
+  hud.garage.trialCar = 'gt';
+  hud.selectCarInGarage('hatch');
+  assert.deepEqual(calls, [['preview', 'gt'], ['preview', 'hatch'], ['car', 'hatch']]);
+});

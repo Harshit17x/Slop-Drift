@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import {
-  CONFIG, MODES, MULTIPLAYER_COMING_SOON, SURFACE_PROPS, detectInitialQuality, getMode, isSoftwareRenderer, getQualityPreset, modesForWorld, neonLevel, nextAutoQuality,
+  CONFIG, MODES, MULTIPLAYER_COMING_SOON, SURFACE_PROPS, detectInitialQuality, getMode, getPaint, isSoftwareRenderer, getQualityPreset, modesForWorld, neonLevel, nextAutoQuality,
   hasSavedSettings, loadRecords, loadSettings, normalizeSettings, saveRecords, saveSettings,
 } from '../config.js';
 import { clamp } from './math.js';
+import { loadSkinTexture } from '../render/carPaintShader.js';
 import { nextFrame } from './yield.js';
 import { prefetchMap } from './prefetch.js';
 import { World } from '../world/World.js';
@@ -19,6 +20,7 @@ import { lapWindow, planShots, shotAt, shotCamera } from '../game/replayDirector
 import { Vehicle } from '../vehicle/Vehicle.js';
 import { DriftScorer } from '../vehicle/DriftScorer.js';
 import { OFF_TRACK_RESET, RaceSession } from '../game/RaceSession.js';
+import { synthWaves } from '../audio/engineSynth.js';
 import { AudioEngine } from '../audio/AudioEngine.js';
 import { Input } from '../input/Input.js';
 import { ControllerHaptics } from '../input/ControllerHaptics.js';
@@ -93,6 +95,13 @@ function carVisualKey(carId, layout) {
 }
 
 const IS_CRAZY_BUILD = typeof __CRAZYGAMES_BUILD__ !== 'undefined' && __CRAZYGAMES_BUILD__;
+
+function mapHour(map, world, hour) {
+  if (map?.id === 'tokyo') return 'night';
+  if (map?.id === 'sakura') return 'sunset';
+  if (map?.id === 'fujimi' || world?.apex || world?.lunar) return 'day';
+  return hour;
+}
 
 function syncMusicVolume(game, settings = game.settings) {
   game.audio?.setMusicVolume?.(game.state === 'running' ? settings.drivingMusicVolume : settings.musicVolume);
@@ -183,6 +192,7 @@ export class Game {
     this.createRenderer();
     this.career = new Career();
     this.hud = new Hud(this.root, { settings: this.settings, modes: MODES, records: this.records });
+    this.hud.lowPowerLoading = this.autoQuality === 'Low';
     this.hud.setStageMode?.('3d');
     this.hud.showLoading(0, 'Starting up');
     this.input = new Input({ root: this.root, touchRoot: this.hud.touchRoot });
@@ -215,8 +225,7 @@ export class Game {
       }
     };
 
-    // Pick starting Auto quality from hardware capabilities; refined further once WebGL initializes & samples FPS.
-    this.autoQuality = detectInitialQuality(null);
+    // Keep the GPU-aware Auto choice from createRenderer, including software renderers.
     this.autoSample = { time: 0, frames: 0 };
     this.renderScale = createRenderScale();
     this.contextLost = false;
@@ -226,6 +235,7 @@ export class Game {
     };
     // Start the map's downloads (scenery GLBs, code chunks, the car) now so they overlap the world build.
     prefetchMap(getMap(this.settings.map), this.startCarId());
+    loadSkinTexture(getPaint(this.career.activePaintId?.() || this.career.profile.cosmetics.paint).skinUrl);
     await this.loadWorld(this.settings.map, progress);
     // The SDK has had the whole world build to start; give it a little longer, and also attach whenever init settles later.
     await Promise.race([platformReady, new Promise((resolve) => setTimeout(resolve, 2500))]);
@@ -278,6 +288,8 @@ export class Game {
     window.visualViewport?.addEventListener('resize', this.onResize);
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('visibilitychange', this.onVisibility);
+    this.hud.showLoading(0.99, 'Preparing graphics');
+    await this.prewarmShaders();
     this.hud.showLoading(1, 'Ready');
     await nextFrame();
     this.platform.loadingStop();
@@ -292,7 +304,6 @@ export class Game {
       this.cameraRig.blendTime = 1;
       this.cameraRig.snap();
     }
-    this.prewarmShaders();
     this.lastTime = performance.now();
     this.frameHandle = requestAnimationFrame(this.onFrame);
     this.freshStartAllowed = !partyBooted;
@@ -408,7 +419,7 @@ export class Game {
         if (this.scenery.towerReady) await this.scenery.towerReady;
         if (this.map.id === 'hollow') await this.scenery.loadCoupe(this.world);
       }],
-      ['Lighting the sky', () => { this.atmosphere = new Atmosphere({ scene: this.scene, renderer: this.renderer, world: this.world, quality: activeQuality,cityPanorama:this.scenery.panorama, ...(this.map.looks ? { timeOfDay: this.settings.timeOfDay } : {}) }); if (this.map.id === 'paper') this.prewarmPaperLooks(); }],
+      ['Lighting the sky', () => { this.atmosphere = new Atmosphere({ scene: this.scene, renderer: this.renderer, world: this.world, quality: activeQuality,cityPanorama:this.scenery.panorama, timeOfDay: mapHour(this.map, this.world, this.settings.timeOfDay) }); if (this.map.id === 'paper') this.prewarmPaperLooks(); }],
       // Only the equipped car's model (they are megabytes each); other cars load on demand when selected or seen online.
       ['Warming the engine', async () => {
         const startCarId = this.startCarId();
@@ -454,7 +465,6 @@ export class Game {
     this.buildCourseProps();
     if (!this.leaderboard) this.createNetwork();
     else this.partyRace?.setMap?.(this.map.id);
-    this.applyActiveVehicleTuning();
     this.applySettings(this.settings, { save: false });
     this.meta.refreshAll();
     this.refreshMapQuests();
@@ -545,7 +555,7 @@ export class Game {
         await this.finishMap();
         this.enterMenu();
         this.onResize();
-        this.prewarmShaders();
+        await this.prewarmShaders();
         this.hud.showLoading(1, 'Ready');
         await nextFrame();
         this.hud.hideLoading();
@@ -622,8 +632,14 @@ export class Game {
     this.drift = new DriftScorer();
     this.carId = getCar(initialCarId).id;
     this.carModelLoading = null;
-    this.audio.setProfile(getCar(this.carId).sound || null); // setCar() skips the car it starts with
-    this.car = new CarVisual({ wheelLayout: this.vehicle.wheelLayout, carId: this.carId });
+    this.hud.setCarLoading?.(false);
+    this.audio.setProfile(getCar(this.carId).sound || null);
+    this.audioCarId = this.carId;
+    this.applyActiveVehicleTuning();
+    const wheelLayout = this.vehicle.wheelLayout.map((w) => ({ ...w }));
+    this.car = new CarVisual({ wheelLayout, carId: this.carId });
+    this.carVisuals = new Map();
+    if (this.car.model.userData.visualReady) this.carVisuals.set(carVisualKey(this.carId, wheelLayout), this.car);
     this.scene.add(this.car.group);
     this.cameraRig = new CameraRig({ world: this.world });
     this.cameraRig.cockpitEye = this.car.cockpitEye;
@@ -792,6 +808,13 @@ export class Game {
   }
 
   restoreAfterSettings(source) {
+    if (this.qualityTimer || this.pendingQuality) this.applyQuality();
+    // hideSettings already restored the underlying panel. Don't force another
+    // layout, redraw an unrelated map or reset the driver's current selection.
+    if (this.hud.screen === source && !this.hud.sub) {
+      if (this.hud.isGarageShowcaseActive?.()) this.warmGarageCars();
+      return;
+    }
     if (source === 'pause' && this.state === 'paused') this.hud.showPause();
     else this.hud.showMenu();
   }
@@ -810,7 +833,8 @@ export class Game {
   // ---------------------------------------------------------------- settings
 
   applySettings(settings, { save = true } = {}) {
-    const prevTimeOfDay = this.settings?.timeOfDay;
+    const previous = this.settings;
+    const prevTimeOfDay = previous?.timeOfDay;
     this.settings = normalizeSettings(settings);
     if (save) {
       if (this.sharedTimeOfDay && this.settings.map !== this.map.id) {
@@ -827,44 +851,49 @@ export class Game {
       this.switchMap(this.settings.map);
       return;
     }
-    this.applyQuality();
-    if (this.atmosphere) {
-      // Paper Vale follows the player's choice (its Atmosphere shows dawn as dusk); stages never override it.
-      this.atmosphere.setTimeOfDay(this.map?.id === 'tokyo' ? 'night' : this.map?.id === 'sakura' ? 'sunset' : (this.map?.id === 'fujimi' || this.world?.apex) ? 'day' : this.settings.timeOfDay);
-      if (this.world?.apex && this.atmosphere.sky?.material?.uniforms?.cloudCoverage) {
-        this.atmosphere.sky.material.uniforms.cloudCoverage.value = 0;
+    // Map creation and cloud hydration apply everything. Live edits only touch the
+    // affected systems, keeping the current garage preview and manual lamp switch.
+    if (save && previous?.quality !== this.settings.quality && this.hud?.settingsOpen) {
+      this.queueQuality();
+    } else if (!save || previous?.quality !== this.settings.quality) {
+      this.applyQuality();
+    }
+    if (!save || prevTimeOfDay !== this.settings.timeOfDay) {
+      if (this.atmosphere) {
+        // Paper Vale follows the player's choice (its Atmosphere shows dawn as dusk); stages never override it.
+        this.atmosphere.setTimeOfDay(mapHour(this.map, this.world, this.settings.timeOfDay));
       }
-    }
-    const isNight = Boolean(this.atmosphere?.isNight);
-    // Some maps override the saved hour (Tokyo, for example, always runs at night).
-    const timeOfDay = this.atmosphere?.timeOfDay || this.settings.timeOfDay;
-    if (this.map?.looks) this.syncPaperTimeOfDay?.();
-    this.roads?.setNight?.(isNight);
-    this.landmarks?.setNight?.(isNight, timeOfDay === 'sunset' || timeOfDay === 'dawn');
-    if (this.atmosphere) {
-      this.terrain?.setSun?.(this.atmosphere.sunDirection, this.atmosphere.sunColor, this.atmosphere.ambientColor);
-      if (isNight) {
-        this.water?.setSun?.(this.atmosphere.sunDirection, this.atmosphere.sunColor, this.atmosphere.ambientColor);
-      } else {
-        this.water?.setSun?.();
+      const isNight = Boolean(this.atmosphere?.isNight);
+      // Some maps override the saved hour (Tokyo, for example, always runs at night).
+      const timeOfDay = this.atmosphere?.timeOfDay || this.settings.timeOfDay;
+      if (this.map?.looks) this.syncPaperTimeOfDay?.();
+      this.roads?.setNight?.(isNight);
+      this.landmarks?.setNight?.(isNight, timeOfDay === 'sunset' || timeOfDay === 'dawn');
+      if (this.atmosphere) {
+        this.terrain?.setSun?.(this.atmosphere.sunDirection, this.atmosphere.sunColor, this.atmosphere.ambientColor);
+        if (isNight) {
+          this.water?.setSun?.(this.atmosphere.sunDirection, this.atmosphere.sunColor, this.atmosphere.ambientColor);
+        } else {
+          this.water?.setSun?.();
+        }
       }
+      if (this.car) {
+        if (!save) this.meta?.applyLook(this.car);
+        // At night the low beams come on by themselves; the driver can still pick high beam (H).
+        this.car.setHeadlights(this.headlightsWanted || (isNight ? 1 : 0));
+        this.car.setNight(isNight);
+        this.car.setNeon({ level: neonLevel(timeOfDay) });
+        this.applyCarReflections(this.car);
+      }
+      this.liveBloom?.setNight?.(isNight);
+      this.tuneBloomForMap?.();
+      if (this.hud) {
+        this.hud.headlightsOn = Boolean(this.car?.headlightsOn);
+        this.hud.syncGarageLightsButton?.();
+      }
+      this.remotePlayers?.setNeonLevel?.(neonLevel(timeOfDay));
+      this.remotePlayers?.setNight?.(isNight || timeOfDay === 'sunset' || timeOfDay === 'dawn');
     }
-    if (this.car) {
-      this.meta?.applyLook(this.car);
-      // At night the low beams come on by themselves; the driver can still pick high beam (H).
-      this.car.setHeadlights(this.headlightsWanted || (isNight ? 1 : 0));
-      this.car.setNight(isNight);
-      this.car.setNeon({ level: neonLevel(timeOfDay) });
-      this.applyCarReflections(this.car);
-    }
-    this.liveBloom?.setNight?.(isNight);
-    this.tuneBloomForMap?.();
-    if (this.hud) {
-      this.hud.headlightsOn = Boolean(this.car?.headlightsOn);
-      this.hud.syncGarageLightsButton?.();
-    }
-    this.remotePlayers?.setNeonLevel?.(neonLevel(timeOfDay));
-    this.remotePlayers?.setNight?.(isNight || timeOfDay === 'sunset' || timeOfDay === 'dawn');
     this.vehicle?.setAssists?.(this.settings);
     this.input?.setManualShift?.(this.settings.transmission === 'manual');
     this.input?.setTouchSteer?.(this.settings.touchSteer);
@@ -875,8 +904,7 @@ export class Game {
     this.haptics?.setEnabled?.(this.settings.vibration);
     this.haptics?.setIntensity?.(this.settings.vibrationStrength);
     if (this.cameraRig) this.cameraRig.shakeEnabled = this.settings.cameraShake;
-    this.hud?.setSettings?.(this.settings);
-    this.onResize();
+    if (settings !== this.hud?.settings || !save) this.hud?.setSettings?.(this.settings);
   }
 
   /**
@@ -1086,7 +1114,15 @@ export class Game {
     this.hud.setDriving?.(true);
     track('run_start', { map: this.map.id, mode: modeId, car: this.carId });
     this.enterMobileLandscape();
-    this.meta?.applyLook?.(this.car);
+    this.startingRun = true;
+    try {
+      this.meta?.applyLook?.(this.car);
+    } finally {
+      this.startingRun = false;
+    }
+    this.warmToken = (this.warmToken || 0) + 1;
+    if (this.isLowQuality()) this.trimGarageCars([]);
+    this.syncEngineProfile();
     this.applyActiveVehicleTuning();
     this.partyRace?.onRunStart(modeId, options);
     this.audio.unlock();
@@ -1139,7 +1175,13 @@ export class Game {
     this.world.bridge?.reset();
     this.world.washout?.reset();
     this.roads.setRoute(this.mode.id === 'roam' ? null : route);
-    this.prewarmShaders(); // the start gates and banners were just built
+    // The world is already compiled. Only the route gates and a newly selected interior are new.
+    if (!this.car.cockpit) {
+      const cockpit = this.car.ensureCockpit();
+      this.car.setQuality(getQualityPreset(this.settings.quality, this.autoQuality));
+      this.prewarmShaders(cockpit);
+    }
+    if (this.roads.gates?.children.length) this.prewarmShaders(this.roads.gates);
     this.hud.setActiveRoad(this.world.lunar && mode.id === 'roam' ? null : route.roadId);
     this.hud.showRace();
     this.startHowTo();
@@ -1172,6 +1214,14 @@ export class Game {
     return true;
   }
 
+  // Engine oscillators only play during driving. Skip the audio graph updates
+  // for locked previews and intermediate cars while paging through the garage.
+  syncEngineProfile() {
+    if (this.audioCarId === this.carId) return;
+    this.audio.setProfile(getCar(this.carId).sound || null);
+    this.audioCarId = this.carId;
+  }
+
   /** Apply stock + garage upgrade tuning for the currently equipped car. */
   applyActiveVehicleTuning() {
     const car = getCar(this.carId);
@@ -1187,40 +1237,47 @@ export class Game {
   setCar(carId) {
     const car = getCar(carId);
     const ready = hasCarModel(car.id);
-    const visualOk = this.car?.model?.userData?.visualReady !== false && this.car?.carId === car.id;
-    if (car.id === this.carId) {
-      if (ready && !visualOk) {
-        this.buildCarVisual();
-      } else if (!ready && this.carModelLoading !== car.id) {
-        this.carModelLoading = car.id;
-        loadCarModels([car.id]).then(() => {
-          if (this.carModelLoading === car.id) this.carModelLoading = null;
-          if (this.carId === car.id && hasCarModel(car.id)) {
-            this.buildCarVisual();
-            this.meta?.applyLook(this.car, car.id);
-          }
-        });
-      }
-      return;
+    const changed = this.carId !== car.id;
+    if (changed) this.warmToken = (this.warmToken || 0) + 1;
+    if (this.carModelLoading && this.carModelLoading !== car.id) {
+      this.carModelLoading = null;
+      this.hud.setCarLoading?.(false);
     }
-    this.carId = car.id;
-    const pose = this.vehicle.getState();
-    this.applyActiveVehicleTuning();
-    // New ride height and wheelbase: put the car back down where it was.
-    this.vehicle.teleport({ position: pose.position, quaternion: pose.quaternion });
-    this.buildCarVisual();
-    this.audio.setProfile(car.sound || null);
-    // Picked before its model finished downloading: drive the stand-in, swap the body in when it lands.
-    if (!ready) {
+    if (!ready && this.carModelLoading !== car.id) {
+      const request = {};
+      this.carRequest = request;
       this.carModelLoading = car.id;
+      this.hud.setCarLoading?.(true);
       loadCarModels([car.id]).then(() => {
-        if (this.carModelLoading === car.id) this.carModelLoading = null;
-        if (this.carId === car.id && hasCarModel(car.id)) {
+        if (this.disposed || this.carRequest !== request || this.carModelLoading !== car.id) return;
+        this.carModelLoading = null;
+        this.hud.setCarLoading?.(false);
+        if (this.carId !== car.id) return;
+        // A failed download can still use the playable procedural fallback.
+        if (hasCarModel(car.id) || this.car.model.userData.visualCarId !== car.id) {
           this.buildCarVisual();
-          this.meta?.applyLook(this.car, car.id); // keep a locked car's garage preview, not the equipped car
+          this.meta?.paintCar(this.car, car.id);
         }
       });
     }
+    if (changed) {
+      this.carId = car.id;
+      const pose = this.vehicle.getState();
+      this.applyActiveVehicleTuning();
+      this.vehicle.teleport({ position: pose.position, quaternion: pose.quaternion });
+      if (this.state !== 'menu') this.syncEngineProfile();
+    }
+    if (ready && this.car.carId === car.id && this.car.model.userData.visualReady) {
+      if (changed && !this.startingRun) this.warmGarageCars();
+      return;
+    }
+    if (!ready) {
+      // Don't build and upload a throwaway hatch for each tap. Leave the previous
+      // exterior in place until the requested GLB arrives. Driving still gets a fallback.
+      if (this.hud.isGarageShowcaseActive?.() && !this.startingRun) return;
+      if (this.car.model.userData.visualCarId === car.id) return;
+    }
+    this.buildCarVisual();
   }
 
   /**
@@ -1235,10 +1292,11 @@ export class Game {
     let next = this.carVisuals.get(key);
     const fresh = !next;
     if (fresh) {
-      next = new CarVisual({ wheelLayout: layout, carId: this.carId });
-      // Low quality keeps memory down (see trimCarModels); a stand-in hatch shown while a model downloads is not kept.
-      if (!this.isLowQuality() && next.model.userData.visualReady !== false) this.carVisuals.set(key, next);
+      next = new CarVisual({ wheelLayout: layout, carId: this.carId, deferCockpit: this.state === 'menu' && !this.startingRun });
+      if (next.model.userData.visualReady) this.carVisuals.set(key, next);
     }
+    next.setQuality(getQualityPreset(this.settings.quality, this.autoQuality));
+    if (fresh) this.prewarmShaders(next.group);
     this.car = next;
     this.scene.add(next.group);
     next.setHeadlights(old.headlightMode);
@@ -1251,8 +1309,8 @@ export class Game {
     this.damage?.attach(next);
     this.cameraRig.cockpitEye = next.cockpitEye;
     this.applyCarReflections(next);
-    if (fresh) this.prewarmShaders(next.group); // only the new car: the world is already compiled
-    if (this.state === 'menu') this.warmGarageCars(); // the next ‹ › neighbours, while the player looks
+    if (!this.hud.isGarageShowcaseActive?.()) this.trimGarageCars();
+    if (this.state === 'menu' && !this.startingRun) this.warmGarageCars(); // the next ‹ › neighbours, while the player looks
   }
 
   /** Build a smooth outdoor sky-dome reflection probe once as a fallback when no scene environment exists yet. */
@@ -1304,6 +1362,7 @@ export class Game {
   dropCarVisuals() {
     for (const visual of this.carVisuals?.values() || []) if (visual !== this.car) visual.dispose();
     this.carVisuals?.clear();
+    this.carModelLoading = null;
     this.warmToken = (this.warmToken || 0) + 1; // stop any build still queued for the old map
   }
 
@@ -1334,66 +1393,123 @@ export class Game {
     return (this.settings.quality === 'Auto' ? this.autoQuality : this.settings.quality) === 'Low';
   }
 
-  /**
-   * Garage: get the cars either side of the one on show (the ‹ › arrows) downloaded and built while the player
-   * looks, one per idle slot, so a switch is a swap. Only the neighbours: building every car stalled the main
-   * thread 30-200 ms each. Called on opening the garage and after each switch.
-   */
-  warmGarageCars() {
-    if (this.isLowQuality() || !this.hud.isGarageShowcaseActive?.()) return;
-    this.carVisuals ??= new Map();
-    const order = this.hud.carsByLock?.(this.hud.garage?.favorites || []) || CARS;
-    const at = Math.max(0, order.findIndex((car) => car.id === this.carId));
-    const ids = [order[(at + 1) % order.length], order[(at - 1 + order.length) % order.length]]
-      .map((car) => car?.id).filter((id, k, all) => id && id !== this.carId && all.indexOf(id) === k);
-    if (!ids.length) return;
-    const token = (this.warmToken = (this.warmToken || 0) + 1);
-    const idle = (fn) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(fn, 250));
-    const world = this.world;
-    loadCarModels(ids).then(() => {
-      const scratch = new Vehicle({ world, assists: this.settings });
-      const step = () => {
-        // A newer switch, a map change or a race start makes this list stale.
-        if (token !== this.warmToken || this.disposed || this.world !== world || this.state !== 'menu') return;
-        const id = ids.shift();
-        if (!id) return;
-        if (hasCarModel(id)) {
-          const car = getCar(id);
-          scratch.setTuning(applyCarUpgrades(car, this.career?.carUpgrades?.(car.id)));
-          const layout = scratch.wheelLayout.map((w) => ({ ...w }));
-          const key = carVisualKey(car.id, layout);
-          if (!this.carVisuals.has(key)) {
-            const visual = new CarVisual({ wheelLayout: layout, carId: car.id });
-            this.carVisuals.set(key, visual);
-            this.prewarmShaders(visual.group);
-          }
-        }
-        idle(step);
-      };
-      idle(step);
-    }).catch(() => {});
+  /** Low-memory devices retain the current exterior and at most two adjacent cars. */
+  trimGarageCars(neighbours = null) {
+    if (!this.touchDevice && !this.isLowQuality() && this.autoQuality !== 'Low') return;
+    const keep = new Set([this.carId, this.car?.carId, this.carModelLoading, ...(neighbours || [])]);
+    for (const entry of this.remotePlayers?.cars?.values() || []) keep.add(entry.carId);
+    for (const [key, visual] of this.carVisuals || []) {
+      if (visual === this.car) continue;
+      if (neighbours ? !keep.has(visual.carId) : this.carVisuals.size > 3) {
+        this.carVisuals.delete(key);
+        visual.dispose();
+      } else keep.add(visual.carId);
+    }
+    trimCarModels(keep);
   }
 
-  /**
-   * Compile every shader now, hidden objects included (renderer.compile skips invisible ones), so
-   * nothing compiles mid-drive: the first drift smoke, spark shower, cockpit view or ghost car used to
-   * stall a frame for 50-300 ms. Also gives every standard material the neon underglow light.
-   */
-  /** Compile the shaders under `root` (default: the whole scene) against the scene's lights. */
+  /** Download and warm one adjacent exterior per idle turn, including on Low. */
+  warmGarageCars() {
+    if (!this.hud.isGarageShowcaseActive?.()) return;
+    const order = this.hud.carsByLock?.(this.hud.garage?.favorites || []) || CARS;
+    const at = Math.max(0, order.findIndex((car) => car.id === this.carId));
+    const ids = [...new Set([1, -1].map((dir) => order[(at + dir + order.length) % order.length]?.id))]
+      .filter((id) => id && id !== this.carId);
+    const token = (this.warmToken || 0) + 1;
+    this.warmToken = token;
+    const world = this.world;
+    const current = () => token === this.warmToken && !this.disposed && this.world === world
+      && this.state === 'menu' && this.hud.isGarageShowcaseActive?.();
+    const idle = (fn) => typeof requestIdleCallback === 'function'
+      ? requestIdleCallback(fn, { timeout: 1200 }) : setTimeout(fn, 180);
+    this.trimGarageCars(ids);
+    if (this.atmosphere?.paperSky && this.atmosphere.probeOptions.size <= 128) {
+      const looks = ['night', 'sunset', 'day'].filter(key => !this.atmosphere.paperEnvironments.has(key));
+      const bake = () => {
+        if (!current() || this.contextLost) return;
+        this.atmosphere.paperEnvironment(looks.shift());
+        if (looks.length) idle(bake);
+      };
+      if (looks.length) idle(bake);
+    }
+    const pending = ids.filter((id) => ![...this.carVisuals.values()].some((v) => v.carId === id));
+    const step = async () => {
+      if (!pending.length || !current()) return;
+      const id = pending.shift();
+      await loadCarModels([id]);
+      if (!current()) return;
+      if (hasCarModel(id) && this.carId !== id) {
+        // The first synthesis of a new engine's harmonics also costs a frame on a phone.
+        const car = getCar(id);
+        if (car.sound?.synth) idle(() => { if (current()) synthWaves(car.sound.synth); });
+        const tuning = applyCarUpgrades(car, this.career?.carUpgrades?.(id));
+        const { wheelLayout } = new Vehicle({ world, tuning });
+        const key = carVisualKey(id, wheelLayout);
+        if (!this.carVisuals.has(key)) {
+          const visual = new CarVisual({ wheelLayout, carId: id, deferCockpit: true });
+          visual.setQuality(getQualityPreset(this.settings.quality, this.autoQuality));
+          this.meta?.applyLook(visual, id);
+          this.carVisuals.set(key, visual);
+          await this.prewarmShaders(visual.group);
+          if (current() && this.carVisuals.get(key) === visual) this.warmCarTextures(visual, current, idle);
+        }
+      }
+      if (pending.length && current()) schedule();
+    };
+    const schedule = () => idle(() => step().catch(error => console.warn('[garage] preview unavailable', error)));
+    if (pending.length) schedule();
+  }
+
+  /** compileAsync prepares materials but doesn't upload their images. Spread the
+   * larger GLB maps over idle turns, skipping textures already used by this renderer. */
+  warmCarTextures(visual, current, idle) {
+    const textures = new Set();
+    for (const material of visual.model.ownMaterials || []) {
+      for (const value of Object.values(material)) {
+        if (value?.isTexture && value.image && value.version > 0) textures.add(value);
+      }
+    }
+    const queue = [...textures];
+    const upload = () => {
+      if (!current() || this.contextLost || this.car === visual) return;
+      this.renderer.initTexture(queue.shift());
+      if (queue.length) idle(upload);
+    };
+    if (queue.length) idle(upload);
+  }
+
+  /** Three traverses all materials, including hidden ones, but gathers visible lights
+   * from BOTH arguments. An off-scene preview replaces the active car, so count only
+   * the scene's lights. Otherwise we compile for two cars and stall on first draw. */
   prewarmShaders(root = this.scene) {
     patchUnderglowTree(root);
-    const hidden = [];
-    root.traverse((node) => {
-      if (!node.visible) {
-        hidden.push(node);
-        node.visible = true;
+    if (root === this.scene && this.settings.motionBlur) {
+      this.renderer.compileAsync(this.speedBlur.pass, this.speedBlur.camera).catch(() => {});
+    }
+    const visible = root.visible;
+    if (root !== this.scene && !root.parent) root.visible = false;
+    try {
+      return this.compilePrograms(root).catch(() => {});
+    } finally {
+      root.visible = visible;
+    }
+  }
+
+  // Three links programs at compile time but defers looking up shader uniforms until
+  // first use. Resolve new programs once ready, while the loading screen is up or the
+  // next car is still off stage. Skip programs released by a newer selection.
+  compilePrograms(root) {
+    const renderer = this.renderer;
+    const programs = renderer.info?.programs;
+    const start = programs?.length || 0;
+    const ready = renderer.compileAsync(root, this.cameraRig.camera, this.scene);
+    const added = programs?.slice(start) || [];
+    return ready.then(() => {
+      if (this.contextLost || this.disposed || renderer.info?.programs !== programs) return;
+      for (const program of added) {
+        if (programs.includes(program) && program.isReady?.()) program.getUniforms?.();
       }
     });
-    // Materials are gathered synchronously; the compile itself runs in parallel where the GPU allows.
-    if (this.settings.motionBlur) this.renderer.compileAsync(this.speedBlur.pass, this.speedBlur.camera).catch(() => {});
-    const done = this.renderer.compileAsync(root, this.cameraRig.camera, this.scene).catch(() => {});
-    for (const node of hidden) node.visible = false;
-    return done;
   }
 
   /**
@@ -2010,6 +2126,8 @@ export class Game {
     if (input.headlights) {
       // The lamp switch: off, dipped (low) beam, main (high) beam.
       this.headlightsWanted = this.car.cycleHeadlights();
+      this.hud.headlightsOn = this.car.headlightsOn;
+      this.hud.syncGarageLightsButton?.();
       this.hud.toast(['Headlights off', 'Low beam', 'High beam'][this.headlightsWanted], 'info');
       this.audio.ui();
     }
@@ -2325,7 +2443,7 @@ export class Game {
     const rawMs = now - this.lastTime;
     const dt = clamp(rawMs / 1000, 0, 0.1);
     this.lastTime = now;
-    if (this.usesDynamicResolution() && stepRenderScale(this.renderScale, rawMs, this.renderScaleMin)) this.applyPixelRatio();
+    if (this.state === 'running' && this.usesDynamicResolution() && stepRenderScale(this.renderScale, rawMs, this.renderScaleMin)) this.applyPixelRatio();
     if (dt > 0) this.fps += (1 / dt - this.fps) * 0.05;
 
     const input = this.input.update();
@@ -2363,6 +2481,7 @@ export class Game {
     }
     // The loading screen is opaque: drawing the world under it only costs frames. The live title is the exception.
     if (this.hud.loadingActive && !this.hud.titleLive) return;
+    if (this.hud.settingsOpen && (this.pendingQuality || this.qualityTimer)) return;
     // Same for Drive Now, whose region picture covers the whole view (it cost ~12 ms a frame for nothing).
     if (this.state === 'menu' && this.hud.coversWorld?.()) return;
 
@@ -2375,7 +2494,7 @@ export class Game {
         if (!this.homeSpin.dragging) this.homeSpin.yaw += dt * 0.35;
         this.car.spinInPlace?.(this.homeSpin.yaw);
         // Wide screens: car right of the menu. Portrait phones: centred between the menu and the cards, wider lens.
-        const tall = this.cameraRig.camera.aspect < 1;
+        const aspect = this.cameraRig.camera.aspect;
         this.cameraRig.showcase(dt, state.position, {
           baseYaw: Math.atan2(state.forward.x, -state.forward.z),
           yawOffset: -0.68,
@@ -2388,12 +2507,14 @@ export class Game {
       } else if (this.hud.isGarageShowcaseActive?.()) {
         if (!this.garageOrbit.dragging) this.garageOrbit.yaw += dt * 0.09;
         const baseYaw = Math.atan2(state.forward.x, -state.forward.z);
-        const tall = this.cameraRig.camera.aspect < 1;
+        const aspect = this.cameraRig.camera.aspect;
         this.cameraRig.showcase(dt, state.position, {
           baseYaw,
           yawOffset: this.garageOrbit.yaw,
           pitchOffset: this.garageOrbit.pitch,
-          ...(tall ? { radius: 9.5, shiftRight: 0, shiftUp: 0.2, fov: 52 } : {}),
+          // Leave room between the lighting row, car arrows and the bottom tray.
+          ...(aspect <= 1 ? { radius: Math.max(7.5, 6.35 / aspect), shiftRight: 0, shiftUp: 0.42, fov: 52 }
+            : this.shortScreen ? { radius: 8.6, shiftRight: 1.12 * aspect, shiftUp: -0.62, fov: 44 } : {}),
         });
       } else {
         this.cameraRig.orbit(dt, state.position, { radius: 11, height: 3.4, speed: 0.1 });
@@ -2504,8 +2625,45 @@ export class Game {
     }
   }
 
+  /** Show the chosen radio immediately. Collapse rapid taps before reallocating
+   * shadow maps and bloom targets. A change across Low also needs new programs.
+   * Compile them against the new light count before presenting the first frame. */
+  queueQuality() {
+    this.pendingQuality = null;
+    clearTimeout(this.qualityTimer);
+    this.qualityTimer = setTimeout(() => {
+      this.qualityTimer = null;
+      if (this.disposed || this.switching || this.contextLost) return;
+      const shadows = getQualityPreset(this.settings.quality, this.autoQuality).shadowMapSize > 0;
+      const sun = this.atmosphere?.sun;
+      if (!sun || shadows === this.renderer.shadowMap.enabled || !this.hud.settingsOpen) {
+        this.applyQuality();
+        return;
+      }
+      const old = sun.castShadow;
+      const enabled = this.renderer.shadowMap.enabled;
+      this.renderer.shadowMap.enabled = sun.castShadow = shadows;
+      try {
+        const pending = this.compilePrograms(this.scene);
+        this.pendingQuality = pending;
+        const finish = () => {
+          if (this.pendingQuality === pending && !this.disposed && !this.switching && !this.contextLost) this.applyQuality();
+        };
+        pending.then(finish, finish);
+      } catch {
+        // Let the regular render path compile if precompilation isn't available.
+        this.qualityTimer = setTimeout(() => this.applyQuality(), 0);
+      } finally {
+        sun.castShadow = old;
+        this.renderer.shadowMap.enabled = enabled;
+      }
+    }, 140);
+  }
+
   /** The graphics preset (settings.quality, or the level Auto resolved to) applied to every view. */
   applyQuality() {
+    clearTimeout(this.qualityTimer);
+    this.qualityTimer = this.pendingQuality = null;
     const quality = getQualityPreset(this.settings.quality, this.autoQuality);
     if (this.speedBlur?.uniforms?.economical) {
       this.speedBlur.uniforms.economical.value = quality.shadowMapSize === 0;
@@ -2528,10 +2686,7 @@ export class Game {
     this.remotePlayers?.setQuality?.(quality);
     // Fujimi's Mount Fuji stands 3.4 km out: keep it inside the far plane on Low too.
     this.cameraRig?.setQuality?.(this.map?.id === 'fujimi' ? { ...quality, farClip: Math.max(quality?.farClip ?? 0, 5200) } : quality);
-    if (!shadows || this.autoQuality === 'Low' || this.settings.quality === 'Low') {
-      const keep = new Set([this.carId, ...(this.remotePlayers?.cars ? Array.from(this.remotePlayers.cars.values(), (e) => e.carId) : [])]);
-      trimCarModels(keep);
-    }
+    this.trimGarageCars?.();
   }
 
   /** High/Ultra glow on lights and neon (render/LiveBloom.js). Loaded on first use; off on Low/Medium. */
@@ -2618,12 +2773,12 @@ export class Game {
     this.autoQuality = next;
     this.renderScale = createRenderScale();
     this.applyQuality();
-    this.onResize();
     this.hud.toast(`Graphics lowered to ${next} for smoother driving`, 'info');
   }
 
   onResize() {
     if (!this.renderer || !this.root) return;
+    this.shortScreen = this.root.clientHeight <= 540;
     if (this.pixelPass) {
       const { width, height } = this.root.getBoundingClientRect(); // CSS pixels may be fractional at browser zoom
       const tier = this.settings.quality === 'Auto' ? this.autoQuality : this.settings.quality;
@@ -2642,13 +2797,19 @@ export class Game {
     }
     const width = Math.max(1, this.root.clientWidth || window.innerWidth);
     const height = Math.max(1, this.root.clientHeight || window.innerHeight);
-    this.renderer.setSize(width, height, false);
+    // setPixelRatio already resizes the canvas. Writing the same dimensions again
+    // clears the backing store, including on duplicate visualViewport resize events.
+    const dpr = this.renderer.getPixelRatio();
+    if (this.canvas.width !== Math.floor(width * dpr) || this.canvas.height !== Math.floor(height * dpr)) {
+      this.renderer.setSize(width, height, false);
+    }
     this.liveBloom?.setSize();
     this.cameraRig?.resize(width, height);
   }
 
   dispose() {
     this.disposed = true;
+    clearTimeout(this.qualityTimer);
     cancelAnimationFrame(this.frameHandle);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('orientationchange', this.onResize);

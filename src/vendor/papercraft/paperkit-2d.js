@@ -99,7 +99,7 @@ function edgeNoise(r, period = 64) {
 export function paperSheet({ size = 512, color = '#f3ead9', seed = 7, fibres = 1, mottle = 0.07, grain = 0.045, tooth = 0.07, inclusions = 1, direction = 0.35 } = {}) {
   const r = rng(seed);
   const c = makeCanvas(size, size);
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = color;
   g.fillRect(0, 0, size, size);
   // mottling (cloudy density of the pulp) and grain, as a multiply on the base

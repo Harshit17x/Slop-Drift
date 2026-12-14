@@ -402,7 +402,10 @@ export class PaperScene {
     PAPER_LIGHT.leak.value.set(PR.PAL.leak);
     PAPER_LIGHT.transTint.value.set('#ffc890');
     const renderer = this.renderer || { capabilities: { getMaxAnisotropy: () => 4 } };
-    this.paper = paperTextures(renderer, { color: '#f4ecd8', seed: 7, unitsPerTile: 2.4, normalStrength: 2.2 });
+    this.paper = paperTextures(renderer, {
+      color: '#f4ecd8', seed: 7, unitsPerTile: 2.4, normalStrength: 2.2,
+      size: this.tier === 0 ? 256 : 512,
+    });
     this.track(this.paper.map);
     this.track(this.paper.normalMap);
 

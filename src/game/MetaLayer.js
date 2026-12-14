@@ -487,7 +487,15 @@ export class MetaLayer {
     if (car === this.game.car && this.game.setCar) {
       this.game.setCar(activeCarId);
       car = this.game.car;
+      // During a cold garage selection the previous body stays visible until the GLB arrives.
+      if (car?.model?.userData?.visualCarId && car.model.userData.visualCarId !== activeCarId) return;
     }
+    this.paintCar(car, overrideCarId);
+  }
+
+  paintCar(car, overrideCarId) {
+    const cosmetics = this.career.profile.cosmetics;
+    const activeCarId = overrideCarId || this.career.activeCarId?.() || cosmetics.car;
     // A locked car previewed in the garage stays matte grey-black (no rims colour, no neon) until it is yours.
     if (overrideCarId && !this.career.isCarUnlocked?.(overrideCarId) && this.career.trialCar !== overrideCarId) {
       car.setLook({ paint: LOCKED_PAINT, rimColor: 0x1b1c1e, number: cosmetics.number, neon: getNeon('off') });

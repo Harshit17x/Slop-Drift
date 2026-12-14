@@ -77,6 +77,7 @@ export const CARS = Object.freeze([
   }),
   Object.freeze({
     id: 'gt',
+    rearSurfaces: Object.freeze({ stop: [1.054303, 1.207070], reverse: [2.225319, 2.226764] }),
     label: 'Track GT3',
     titleLines: Object.freeze(['TRACK', 'GT3']),
     blurb: 'Best for circuit laps and late braking. Warm slicks and rear-wing downforce reward a clean racing line.',
@@ -175,6 +176,7 @@ export const CARS = Object.freeze([
   }),
   Object.freeze({
     id: 'thar',
+    rearSurfaces: Object.freeze({ reverse: [2.134889, 2.160141] }),
     label: 'Hill 4x4',
     titleLines: Object.freeze(['HILL', '4X4']),
     blurb: 'Best for muddy trails and rough climbs. Long suspension travel keeps the tyres working over uneven ground.',
@@ -564,6 +566,7 @@ export const CARS = Object.freeze([
   // Strada V8: rear V8 + MGU-K and two independent front motors.
   Object.freeze({
     id: 'strada',
+    rearSurfaces: Object.freeze({ stop: [0.852139, 1.947826] }),
     label: 'Strada V8',
     titleLines: Object.freeze(['STRADA', 'V8']),
     blurb: 'Two electric motors drive the front wheels. A third backs up the mid-mounted twin-turbo V8 at the rear.',

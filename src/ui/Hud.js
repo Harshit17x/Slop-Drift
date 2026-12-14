@@ -25,6 +25,7 @@ import {
   driveUnitSvg, eventCategoryBadge, forzaMapHubMarkup, garageHubMarkup,
   homeHubMarkup, hubHeaderMarkup, mapSubtitleMarkup, rimShowcaseSvg, sortCars, tuningPartSvg,
 } from './GarageUi.js';
+import { SIDE, TILES } from './garageTiles.js';
 import { DriftBackground } from './driftBackground.js';
 
 // CrazyGames shows its own privacy policy and discourages outbound links, so the legal footer is web-only.
@@ -514,6 +515,8 @@ export class Hud {
     this.checkInRewardedReady = true;
     this.selectedLockedPaint = null;
     this.wrapCategory = 'all';
+    this.trayStarts = {};
+    this.trayKeys = {};
     this.debugVisible = false;
     this.countdownText = '';
     this.track = null;
@@ -596,6 +599,7 @@ export class Hud {
 
     if (injectStyles) this.injectStyles();
     this.build();
+    this.loadGarageSheet();
     this.bind();
     this.setRecords(this.records);
     this.setSettings(this.settings);
@@ -618,6 +622,26 @@ export class Hud {
   set settingsOpen(open) {
     if (open) this.sub = 'settings';
     else if (this.sub === 'settings') this.sub = null;
+  }
+
+  // Keep a single copy across tray changes even in embedded browsers without
+  // an HTTP cache. The car itself still uses the original full-resolution art.
+  async loadGarageSheet() {
+    const url = new URL('../assets/ui/garage-swatches.webp', import.meta.url).href;
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(String(response.status));
+      const blob = await response.blob();
+      if (this.destroyed) return;
+      this.garageSheet = URL.createObjectURL(blob);
+      const sheet = new Image();
+      sheet.src = this.garageSheet;
+      await sheet.decode?.();
+    } catch {
+      if (this.garageSheet) URL.revokeObjectURL(this.garageSheet);
+      this.garageSheet = null;
+    }
+    if (!this.destroyed) this.el.style.setProperty('--garage-sheet', `url("${this.garageSheet || url}")`);
   }
 
   injectStyles() {
@@ -1262,6 +1286,13 @@ export class Hud {
           break;
         }
         case 'garage-quick-drive': this.onStart('roam'); break;
+        case 'tray-step': this.pageTray(Number(target.dataset.dir)); break;
+        case 'region-step': {
+          const select = this.q('[data-region-select]');
+          const index = (select.selectedIndex + Number(target.dataset.dir) + select.length) % select.length;
+          this.previewMap(select.options[index].value);
+          break;
+        }
         case 'car-prev': this.stepCar(-1); break;
         case 'car-next': this.stepCar(1); break;
         case 'car-select': this.selectCarInGarage(target.dataset.car); break;
@@ -1325,6 +1356,7 @@ export class Hud {
         case 'replay-exit': this.onReplayExit(); break;
         case 'replay-clip': this.cycleClipMode(); break;
         case 'achievements': this.openSub('achievements', 'menu'); break;
+        case 'award-step': this.pageAwards(Number(target.dataset.dir)); break;
         case 'award-tab': this.renderAwards(target.dataset.tab); break;
         case 'award-toggle': {
           // Tap a challenge: open its "how to earn it" line; one open at a time keeps the grid tidy.
@@ -1419,6 +1451,7 @@ export class Hud {
     };
     this.el.addEventListener('wheel', this.onStripWheel, { passive: false });
 
+    this.q('[data-region-select]').addEventListener('change', e => this.previewMap(e.target.value));
     this.form = this.q('.sdh-form');
     this.onFormInput = (event) => {
       if (event.target.type === 'range') {
@@ -1433,6 +1466,13 @@ export class Hud {
     this.form.addEventListener('input', this.onFormInput);
     // Every change applies at once (sliders on release), so there is no Apply step to forget.
     this.form.addEventListener('change', (event) => {
+      // Quality radios already show the new choice. Avoid re-reading every slider
+      // and rewriting all controls for each tap while the GPU catches up.
+      if (event.target.name === `${this.uid}-quality`) {
+        this.settings = normalizeSettings({ ...this.settings, quality: event.target.value });
+        this.onSettingsChange(this.settings);
+        return;
+      }
       const next = this.readSettings();
       this.changeSettings(next);
       if (event.target?.name === `${this.uid}-vibration` && event.target.checked) {
@@ -1728,7 +1768,12 @@ export class Hud {
     const hubTop = this.q('.sdh-hub-top');
     if (hubTop) this.overviewObserver?.observe(hubTop);
 
+    this.awardsObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.pageAwards());
+    this.awardsObserver?.observe(this.q('.sdh-awards'));
+    this.trayObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.pageTray());
+    this.el.querySelectorAll('[data-slot-grid]').forEach(grid => this.trayObserver?.observe(grid));
     this.onWindowResize = () => {
+      this.pageTray();
       this.syncHubOffset();
       this.drawOverviews();
     };
@@ -1856,6 +1901,13 @@ export class Hud {
     const id = HUB_TABS.some((t) => t.id === tab) ? tab : 'home';
     const from = this.sub && this.screen === 'menu' ? this.sub : this.hubTab;
     if (from !== id || id === 'home') this.playTabTransition(id, from);
+    // The gear opens over the garage. Keep even a locked test-drive preview
+    // in place when adjusting its lighting or the graphics preset.
+    if (id === 'settings' && from === 'garage') {
+      this.openSettings('menu');
+      this.onOpenSettings('menu');
+      return;
+    }
     if (id !== 'garage' && this.garage) {
       this.previewCarId = this.garage.trialCar || this.garage.selected?.car || 'hatch';
     }
@@ -1884,7 +1936,7 @@ export class Hud {
       this.drawOverviews();
     } else if (id === 'garage') {
       if (!this.garageTray) this.setGarageMode('paint');
-      this.renderGarageShowcase();
+      else this.renderGarageShowcase();
     } else if (id === 'home') {
       this.renderHome();
     }
@@ -2774,7 +2826,7 @@ export class Hud {
     // PaperRazzi's stage card shows the player's own look: redraw it when that changes (mid-race, on the way back to
     // the menu instead, so the in-race Day/Dusk/Night switch does no menu work).
     if (previousTimeOfDay !== undefined && previousTimeOfDay !== s.timeOfDay && MAPS[this.previewMapId || this.mapId]?.looks) {
-      if (this.screen === 'menu') this.renderMapStage();
+      if (this.screen === 'menu' && this.hubTab === 'map') this.renderMapStage();
       else this.mapStageStale = true;
     }
     this.renderSliderOutputs();
@@ -2932,7 +2984,7 @@ export class Hud {
     this.v.loadingPct.setKey(Math.round(p * 100), (k) => `${k}%`);
     el.setAttribute('aria-valuenow', String(Math.round(p * 100)));
     if (typeof Worker !== 'undefined' || typeof requestAnimationFrame !== 'undefined') {
-      this.driftBg ??= new DriftBackground(this.q('.sdh-drift-bg'));
+      this.driftBg ??= new DriftBackground(this.q('.sdh-drift-bg'), this.lowPowerLoading);
       this.driftBg.start();
     }
     if (label) this.v.loadingLabel.set(String(label));
@@ -3240,6 +3292,11 @@ export class Hud {
         </nav>
         <p class="sdh-award-tip">Tap a challenge to see how to earn it.</p>
         <div class="sdh-awards"></div>
+        <nav class="sdh-award-pages" aria-label="Challenge pages">
+          <button type="button" class="sdh-icon" data-act="award-step" data-dir="-1" aria-label="Previous challenges">${ICON.chevronLeft}</button>
+          <span aria-live="polite"></span>
+          <button type="button" class="sdh-icon" data-act="award-step" data-dir="1" aria-label="Next challenges">${ICON.chevronRight}</button>
+        </nav>
         ${IS_CRAZY_BUILD && IS_CG_ADS ? '<div class="sdh-banner-slot sdh-banner-slot-wide" id="sd-banner-awards" aria-label="Advertisement"></div>' : ''}
       </aside>`;
   }
@@ -3295,7 +3352,7 @@ export class Hud {
       const visible = canAutoOpen || status.claimedToday || status.day > 0;
       chip.hidden = !visible;
       chip.classList.toggle('is-claimed', !status.claimable);
-      if (chipText) chipText.textContent = status.claimable ? `DAY ${status.currentDay} READY` : `DAY ${status.currentDay}`;
+      if (chipText) chipText.innerHTML = `DAY ${Number(status.currentDay)}${status.claimable ? '<span> READY</span>' : ''}`;
       if (dot) dot.hidden = !status.claimable;
     }
     if (this.checkinOpen) this.renderCheckInModal();
@@ -3598,7 +3655,6 @@ export class Hud {
     this.previewMapId = mapId;
     this.replayAnim(this.q('.sdh-forza-view'));
     this.renderMapStage();
-    this.renderGarageShowcase();
   }
 
   setForzaView(view) {
@@ -3782,6 +3838,8 @@ export class Hud {
         ...(map.highlights || []).map((text) => `<li class="sdh-map-chip">${esc(text)}</li>`),
       ].join('');
     }
+    const picker = this.q('[data-region-select]');
+    if (picker) picker.value = map.id;
     let lockedMaps = 0;
     for (const tab of this.el.querySelectorAll('.sdh-forza-region')) {
       const id = tab.dataset.map;
@@ -3793,6 +3851,8 @@ export class Hud {
       const open = mapUnlocked || id === this.mapId;
       tab.style.order = id === this.mapId ? '1' : open ? '2' : String(100 + mapLv);
       if (!open) lockedMaps += 1;
+      const option = picker?.querySelector(`option[value="${id}"]`);
+      if (option) option.textContent = MAPS[id].label + (open ? '' : ` · Lv ${mapLv}`);
       const on = id === map.id;
       tab.setAttribute('aria-pressed', String(on));
       tab.classList.toggle('is-current', on);
@@ -4062,6 +4122,23 @@ export class Hud {
     this.renderAwards();
   }
 
+  pageAwards(delta = 0) {
+    const box = this.q('.sdh-awards');
+    if (!box?.clientHeight) return;
+    const nav = this.q('.sdh-award-pages');
+    const compact = getComputedStyle(nav).display !== 'none';
+    const cards = box.querySelectorAll('.sdh-award');
+    const columns = Math.max(1, Math.floor(box.clientWidth / 255));
+    const size = columns * Math.max(1, Math.floor((box.clientHeight - 40) / 60));
+    const pages = Math.max(1, Math.ceil(cards.length / size));
+    const page = (Math.min(pages - 1, Math.floor((this.awardStart || 0) / size)) + delta + pages) % pages;
+    this.awardStart = page * size;
+    box.style.setProperty('--award-columns', columns);
+    cards.forEach((card, i) => { card.hidden = compact && Math.floor(i / size) !== page; });
+    nav.querySelector('span').textContent = `${page + 1} / ${pages}`;
+    for (const btn of nav.querySelectorAll('button')) btn.disabled = pages <= 1;
+  }
+
   /** Show one challenge tab (AWARD_TABS). */
   renderAwards(tab = this.awardTab || 'todo') {
     this.awardTab = tab;
@@ -4074,6 +4151,8 @@ export class Hud {
     if (box) {
       box.innerHTML = awardsMarkup(this.achievements, tab);
       box.scrollTop = 0;
+      this.awardStart = 0;
+      this.pageAwards();
     }
   }
 
@@ -4097,6 +4176,11 @@ export class Hud {
         if (this.wrapCategory === 'METAL') return metalTags.has(it.finishTag);
         return it.finishTag === this.wrapCategory;
       });
+      // Car changes leave most of this DOM intact, especially the detailed rim SVGs.
+      const key = JSON.stringify([sel[slot], slot === 'paint' && this.garage.trialPaint,
+        list.map(it => [it.value, it.unlocked, it.requirement])]);
+      if (this.trayKeys[slot] === key) continue;
+      this.trayKeys[slot] = key;
       grid.innerHTML = list.map((it) => {
         const on = (slot === 'paint' ? (this.garage.trialPaint || sel[slot]) : sel[slot]) === it.value;
         const locked = !it.unlocked;
@@ -4116,12 +4200,8 @@ export class Hud {
         const flop = Number.isFinite(it.flopColor) ? hex(it.flopColor) : color;
         const crevice = Number.isFinite(it.creviceColor) ? hex(it.creviceColor) : color;
         const skinGrad = isSkin ? `;background-image:linear-gradient(125deg,${crevice} 0%,${color} 52%,${flop} 100%)` : '';
-        const bgAttr = isSkin && it.skinUrl ? ` data-skin-bg="${esc(it.skinUrl)}"` : hasRimImg ? ` data-rim-bg="${esc(it.rimUrl)}"` : '';
-        const immediateBg = isSkin && it.skinUrl && (this.garageTray === 'paint' || on)
-          ? `;background-image:url('${esc(it.skinUrl)}')`
-          : hasRimImg && (this.garageTray === 'rim' || on)
-            ? `;background-image:url('${esc(it.rimUrl)}')`
-            : skinGrad;
+        const tile = TILES[`${slot}:${it.value}`];
+        const art = tile === undefined ? '' : `<i class="sdh-swatch-art" aria-hidden="true" style="background-size:${SIDE * 100}% ${SIDE * 100}%;background-position:${(tile % SIDE) * 100 / (SIDE - 1)}% ${Math.floor(tile / SIDE) * 100 / (SIDE - 1)}%"></i>`;
         const rimSvg = isRim
           ? rimShowcaseSvg(it.spokeStyle, color, { className: hasRimImg ? 'sdh-rim-svg sdh-rim-svg-badge' : 'sdh-rim-svg sdh-rim-svg-full', centerLock: Boolean(it.centerLock) })
           : '';
@@ -4130,7 +4210,7 @@ export class Hud {
         return `
           <button type="button" class="sdh-cos${on ? ' is-selected' : ''}${locked ? ' is-locked' : ''}${previewSel ? ' is-preview-selected' : ''}" data-act="cosmetic" data-slot="${esc(slot)}" data-value="${esc(it.value)}"
             aria-pressed="${on}" aria-disabled="${locked}" title="${esc(it.label)}${locked ? ` · ${esc(it.requirement || 'Locked')}` : ''}">
-            <span class="sdh-cos-swatch${swatchKind}"${bgAttr} style="--c:${color}${neonVars}${immediateBg}">${rimSvg}${locked ? ICON.lock : ''}${tag}</span>
+            <span class="sdh-cos-swatch${swatchKind}" style="--c:${color}${neonVars}${skinGrad}">${art}${rimSvg}${locked ? ICON.lock : ''}${tag}</span>
             <span class="sdh-cos-label">${esc(it.label)}</span>
             <span class="sdh-cos-req">${this.garage.trialPaint === it.value ? 'Trial' : locked ? esc(it.requirement || 'Locked') : on ? 'Equipped' : ''}</span>
           </button>`;
@@ -4138,7 +4218,8 @@ export class Hud {
     }
     const activeRim = items.find((it) => it.slot === 'rim' && it.value === sel.rim) || items.find((it) => it.slot === 'rim');
     const rimHero = this.q('[data-g="rimShowcase"]');
-    if (rimHero && activeRim) {
+    if (rimHero && activeRim && rimHero.dataset.rim !== activeRim.value) {
+      rimHero.dataset.rim = activeRim.value;
       const heroHex = Number.isFinite(activeRim.color) ? hex(activeRim.color) : '#bfc4ca';
       rimHero.innerHTML = `${rimShowcaseSvg(activeRim.spokeStyle, heroHex, { className: 'sdh-rim-svg-hero', centerLock: Boolean(activeRim.centerLock) })}<span><b>${esc(activeRim.label)}</b>${activeRim.finishTag ? `<em class="sdh-rim-hero-tag">${esc(activeRim.finishTag)}</em>` : ''}</span>`;
     }
@@ -4154,7 +4235,8 @@ export class Hud {
     if (note) note.textContent = enabled ? 'Two digits, shown on the doors' : `Locked · ${custom?.requirement || 'not available'}`;
     this.q('.sdh-number-field')?.classList.toggle('is-locked', !enabled);
     this.renderGarageShowcase();
-    this.renderForzaMap();
+    if (this.hubTab === 'map') this.renderForzaMap();
+    this.pageTray();
     this.syncTitleBadges();
   }
 
@@ -4171,7 +4253,10 @@ export class Hud {
     this.previewCarId = carId;
     const entry = this.garageCarEntry(carId);
     const unlocked = entry ? entry.unlocked : true;
-    if (unlocked) {
+    // Returning to the equipped car from a locked preview requires no save,
+    // network update or catalogue rebuild. A trial still needs to be cleared.
+    const equipped = this.garage?.selected?.car === carId && !this.garage.trialCar;
+    if (unlocked && !equipped) {
       this.onCosmetic('car', carId);
     } else {
       this.onPreviewCar(carId);
@@ -4194,17 +4279,31 @@ export class Hud {
       btn.classList.toggle('is-on', on);
       btn.setAttribute('aria-selected', String(on));
     }
-    // Wrap and rim showcase thumbnails load only once their tray is actually opened.
-    if (tray === 'paint' || tray === 'rim') {
-      const attr = tray === 'paint' ? 'skinBg' : 'rimBg';
-      for (const swatch of this.el.querySelectorAll(tray === 'paint' ? '[data-skin-bg]' : '[data-rim-bg]')) {
-        const url = swatch.dataset[attr];
-        if (url) swatch.style.backgroundImage = `url('${url}')`;
-        delete swatch.dataset[attr];
-      }
-    }
+    this.pageTray();
     this.renderHubChrome(this.sub && this.screen === 'menu' ? this.sub : this.hubTab);
     if (this.garage) this.renderGarageShowcase();
+  }
+
+  /** Page whole cards on phones. Keep the first visible option in view on rotation. */
+  pageTray(delta = 0) {
+    const slot = this.garageTray;
+    if (!slot || slot === 'upgrades' || !this.isGarageShowcaseActive()) return;
+    const grid = this.q(`[data-slot-grid="${slot}"]`);
+    if (!grid?.clientWidth) return;
+    const steps = grid.parentElement.querySelectorAll('.sdh-tray-step');
+    const compact = getComputedStyle(steps[0]).display !== 'none';
+    const count = grid.children.length;
+    const size = compact ? Math.max(1, Math.floor(grid.clientWidth / 90)) : Math.max(count, 1);
+    const pages = Math.max(1, Math.ceil(count / size));
+    const index = this.trayStarts[slot] ?? Math.max(0, Array.from(grid.children).findIndex(b => b.classList.contains('is-selected')));
+    const page = (Math.min(pages - 1, Math.floor(index / size)) + delta + pages) % pages;
+    if (compact) this.trayStarts[slot] = page * size;
+    for (const [i, button] of Array.from(grid.children).entries()) {
+      button.hidden = compact && Math.floor(i / size) !== page;
+    }
+    for (const step of steps) step.disabled = pages <= 1;
+    grid.style.setProperty('--tray-columns', size);
+    grid.setAttribute('aria-label', `${slot} options, page ${page + 1} of ${pages}`);
   }
 
   stepGarageTray(delta) {
@@ -4215,6 +4314,7 @@ export class Hud {
 
   setWrapCategory(cat) {
     this.wrapCategory = cat || 'all';
+    this.trayStarts.paint = 0;
     for (const btn of this.el.querySelectorAll('[data-act="wrap-filter"]')) {
       btn.classList.toggle('is-on', (btn.dataset.wrapCat || 'all') === this.wrapCategory);
     }
@@ -4322,9 +4422,13 @@ export class Hud {
     }
   }
 
+  setCarLoading(loading) {
+    this.q('[data-garage-stage]')?.setAttribute('aria-busy', String(loading));
+  }
+
   syncGarageLightsButton() {
     const btn = this.q('[data-act="garage-lights"]');
-    const on = Boolean(this.headlightsOn || this.settings?.timeOfDay === 'night');
+    const on = Boolean(this.headlightsOn);
     if (btn) {
       btn.classList.toggle('is-on', on);
       btn.setAttribute('aria-pressed', String(on));
@@ -4362,7 +4466,7 @@ export class Hud {
     const titleEl = this.q('[data-g="title"]');
     if (titleEl) {
       const lines = car.titleLines || [car.label.toUpperCase()];
-      titleEl.innerHTML = lines.map((line) => esc(line)).join('<br>');
+      titleEl.innerHTML = lines.map((line) => esc(line)).join('<br> ');
     }
     const customTitle = this.q('[data-g="customTitle"]');
     if (customTitle) customTitle.textContent = `CUSTOMIZING · ${car.label.toUpperCase()}`;
@@ -4484,7 +4588,8 @@ export class Hud {
       }
     }
 
-    this.renderGarageUpgrades(car, carUpgrades, unlocked);
+    if (this.garageTray === 'upgrades') this.renderGarageUpgrades(car, carUpgrades, unlocked);
+    else for (const key of ['tuneBanner', 'tunePins']) this.q(`[data-g="${key}"]`).hidden = true;
 
     const duEl = this.q('[data-g="driveUnit"]');
     if (duEl) duEl.innerHTML = driveUnitSvg(car.drivetrain);
@@ -4494,7 +4599,7 @@ export class Hud {
     if (gbEl) gbEl.textContent = car.gearboxLabel || '6-SPD';
 
     const fallbackImg = this.q('.sdh-garage-fallback-img');
-    if (fallbackImg && car.thumbnail) {
+    if (fallbackImg && car.thumbnail && this.stageMode === 'image' && fallbackImg.src !== car.thumbnail) {
       fallbackImg.src = car.thumbnail;
       fallbackImg.alt = car.label;
     }
@@ -5293,6 +5398,8 @@ export class Hud {
   }
 
   destroy() {
+    this.destroyed = true;
+    if (this.garageSheet) URL.revokeObjectURL(this.garageSheet);
     clearInterval(this.checkinTick);
     window.removeEventListener('keydown', this.onKeyDown, true);
     window.removeEventListener('resize', this.onWindowResize);
@@ -5302,6 +5409,8 @@ export class Hud {
     this.el.removeEventListener('click', this.onClick);
     this.el.removeEventListener('wheel', this.onStripWheel);
     this.overviewObserver?.disconnect();
+    this.trayObserver?.disconnect();
+    this.awardsObserver?.disconnect();
     this.driftBg?.destroy();
     this.driftBg = null;
     for (const id of this.timers) clearTimeout(id);

@@ -3,12 +3,15 @@
 // the renderer never asks three.js for the removed PCFSoft shadows (that recompiled every shader on frame one).
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { Group } from 'three';
+import { Group, SpotLight } from 'three';
 import { WaterView } from '../src/render/WaterView.js';
 import { TerrainGrid } from '../src/world/TerrainGrid.js';
 import { createNoiseTexture, createPaperFibreTexture } from '../src/render/terrainMaterial.js';
 import { PIXEL_FLOOR, RENDER_SCALE, TOUCH_PIXEL_CAP, createRenderScale, pixelRatioBounds, stepRenderScale } from '../src/core/renderScale.js';
-import { QUALITY_PRESETS, isSoftwareRenderer } from '../src/config.js';
+import { Game } from '../src/core/Game.js';
+import { SIDE, TILES } from '../src/ui/garageTiles.js';
+import { RIM_OPTIONS } from '../src/meta/catalog.js';
+import { DEFAULT_SETTINGS, PAINT_OPTIONS, QUALITY_PRESETS, isSoftwareRenderer } from '../src/config.js';
 
 let failures = 0;
 let passes = 0;
@@ -92,6 +95,72 @@ check('a drop right after a step up doubles the wait', s.calmNeeded === RENDER_S
   };
   check('terrain noise keeps its seeded pattern', digest(createNoiseTexture(7)) === 'c4a4a931d18d3ebb348398a9207b0d4f81eca37ec1a26a335b940e5ab96f508b');
   check('paper fibre keeps its seeded pattern', digest(createPaperFibreTexture(11)) === 'bc6f75d7d7e8fbefd2fb057135ae460faa75a9e03de5e2adab7b0909bbe79625');
+}
+
+// Visible lights count towards shader variants even when a car is only being warmed.
+{
+  const scene = new Group();
+  const preview = new Group();
+  scene.add(new SpotLight(), new SpotLight());
+  preview.add(new SpotLight(), new SpotLight());
+  let count = 0;
+  const game = Object.assign(Object.create(Game.prototype), {
+    settings: {}, scene, cameraRig: {},
+    renderer: {
+      async compileAsync(root, camera, target) {
+        const visit = node => { if (node.isSpotLight) count++; };
+        target.traverseVisible(visit);
+        if (root !== target) root.traverseVisible(visit);
+      },
+    },
+  });
+  await game.prewarmShaders(preview);
+  check('preview compiles for one active pair of beams and restores visibility', count === 2 && preview.visible);
+}
+
+// Audio and input preferences shouldn't reallocate the WebGL canvas, reset lamps or change the preview.
+{
+  let work = 0;
+  const expensive = () => { work++; };
+  const game = Object.assign(Object.create(Game.prototype), {
+    settings: DEFAULT_SETTINGS, applyQuality: expensive, onResize: expensive,
+    meta: { applyLook: expensive }, atmosphere: { setTimeOfDay: expensive },
+  });
+  game.applySettings({ ...game.settings, muted: !game.settings.muted });
+  check('mute avoids graphics, car and atmosphere work', !work && game.settings.muted !== DEFAULT_SETTINGS.muted);
+  const applied = [];
+  game.hud = { settingsOpen: true };
+  game.renderer = { shadowMap: { enabled: true } };
+  game.applyQuality = () => applied.push(game.settings.quality);
+  for (const quality of ['High', 'Low', 'Ultra', 'Medium']) game.applySettings({ ...game.settings, quality });
+  await new Promise(resolve => setTimeout(resolve, 200));
+  check('rapid quality taps apply only the last preset', applied.join() === 'Medium');
+  game.hud = { screen: 'menu', showMenu: expensive };
+  game.restoreAfterSettings('menu');
+  check('Done avoids drawing the restored menu twice', !work);
+}
+
+{
+  const released = [];
+  const carVisuals = new Map(['gt', 'strada', 'hatch', 'tokyo'].map(carId =>
+    [carId, { carId, dispose() { released.push(carId); } }]));
+  const game = Object.assign(Object.create(Game.prototype), {
+    touchDevice: true, carVisuals, carId: 'hatch', car: carVisuals.get('hatch'),
+  });
+  game.trimGarageCars(['strada', 'tokyo']);
+  check('phone garage retains only current and adjacent cars', carVisuals.size === 3 && released.join() === 'gt');
+  game.trimGarageCars([]);
+  check('driving can release spare previews without disposing the current car', carVisuals.size === 1 && carVisuals.has('hatch'));
+}
+
+{
+  const keys = [...PAINT_OPTIONS.filter(p => p.skinUrl).map(p => 'paint:' + p.id),
+    ...RIM_OPTIONS.filter(r => r.imageUrl).map(r => 'rim:' + r.id)];
+  const tiles = keys.map(k => TILES[k]);
+  const sheet = readFileSync(new URL('../src/assets/ui/garage-swatches.webp', import.meta.url));
+  check('each paint and rim image has its own tile within the garage sheet',
+    tiles.every(i => Number.isInteger(i) && i >= 0 && i < SIDE ** 2) && new Set(tiles).size === keys.length);
+  check('garage thumbnails ship as a small WebP', sheet.toString('ascii', 8, 12) === 'WEBP' && sheet.length < 200 * 1024);
 }
 
 for (const file of ['src/core/Game.js', 'src/ui/TitleFx.js']) {

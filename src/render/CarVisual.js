@@ -24,7 +24,7 @@ export class CarVisual {
    * @param {{x:number,y:number,z:number}[]} options.wheelLayout  Vehicle.wheelLayout (rest wheel centres).
    * @param {string} [options.carId]  An id from src/vehicle/cars.js.
    */
-  constructor({ color = 0xe9eef5, wheelLayout, carId = 'hatch' }) {
+  constructor({ color = 0xe9eef5, wheelLayout, carId = 'hatch', deferCockpit = false }) {
     this.model = createCarModel(carId, { color, wheelLayout });
     this.group = this.model;
     this.carId = this.model.carDef ? carId : 'hatch';
@@ -65,9 +65,8 @@ export class CarVisual {
     // Model cars keep their real body in view from inside (its panels face away from the driver and are
     // not drawn, so the bonnet and mirrors show through the glass); the hatch gets a modelled bonnet.
     const style = getCar(this.carId).cockpit;
-    const procedural = !this.model.carDef;
-    this.cockpit = new Cockpit({ paint: procedural ? this.model.bodyMaterial : null, stripe: procedural ? this.model.stripeMaterial : null, style, stageKit: procedural });
-    this.model.chassis.add(this.cockpit);
+    this.cockpit = null;
+    if (!deferCockpit) this.ensureCockpit();
     this.interior = false;
     const eye = cockpitEye(style);
     /** Driver's eye in car space, for the cockpit camera. */
@@ -87,12 +86,22 @@ export class CarVisual {
     this.bodyPoseTarget = { roll: 0, pitch: 0, squat: 0 };
   }
 
+  /** Garage previews only need the exterior. Build the selected interior before driving. */
+  ensureCockpit() {
+    if (this.cockpit) return this.cockpit;
+    const style = getCar(this.carId).cockpit;
+    const procedural = !this.model.carDef;
+    this.cockpit = new Cockpit({ paint: procedural ? this.model.bodyMaterial : null, stripe: procedural ? this.model.stripeMaterial : null, style, stageKit: procedural });
+    this.model.chassis.add(this.cockpit);
+    return this.cockpit;
+  }
+
   /** Switch between the exterior car and the interior seen from the driver's seat. */
   setInteriorView(on) {
     on = Boolean(on);
     if (on === this.interior) return;
     this.interior = on;
-    this.cockpit.visible = on;
+    this.ensureCockpit().visible = on;
     for (const child of this.model.chassis.children) {
       if (child !== this.cockpit && child !== this.model.bodyMesh && child !== this.nitroJets) child.visible = !on;
     }
@@ -210,7 +219,7 @@ export class CarVisual {
   dispose() {
     this.nitroJets.dispose();
     this.lights.dispose();
-    this.cockpit.dispose();
+    this.cockpit?.dispose();
     this.contactShadow.geometry.dispose();
     this.contactShadow.material.map.dispose();
     this.contactShadow.material.dispose();

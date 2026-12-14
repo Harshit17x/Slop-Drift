@@ -272,7 +272,7 @@ export function createDriftScene(ctx) {
     return { x: p.x + (n.x - p.x) * k, y: p.y + (n.y - p.y) * k, heading: p.heading + wrap(n.heading - p.heading) * k, curvature: p.curvature };
   }
 
-  function frame(now) {
+  function frame(now, draw = true) {
     const dt = last ? Math.max(0, Math.min(0.05, (now - last) / 1000)) : 1 / 60;
     last = now;
     clock += dt;
@@ -335,6 +335,7 @@ export function createDriftScene(ctx) {
     const ease = 1 - Math.exp(-dt * 3.2);
     cam.x += (lookX - cam.x) * ease;
     cam.y += (lookY - cam.y) * ease;
+    if (!draw) return;
     const portrait = height > width;
     const anchorX = width * (portrait ? 0.5 : 0.76);
     const anchorY = height * (portrait ? 0.84 : 0.55);
@@ -406,5 +407,11 @@ export function createDriftScene(ctx) {
     }
   }
 
-  return { resize, frame };
+  // Fast-forward the physics and smoke without rasterising 187 discarded frames.
+  function settle() {
+    const t0 = performance.now();
+    for (let t = 0; t < 3000; t += 16) frame(t0 + t, t + 16 >= 3000);
+  }
+
+  return { resize, frame, settle };
 }

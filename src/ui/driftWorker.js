@@ -1,5 +1,5 @@
 // Runs the drift background (driftScene.js) off the main thread, so terrain generation and shader
-// compiles on the main thread never stall it. Messages: init {canvas, width, height, dpr, still},
+// compiles on the main thread never stall it. Messages: init {canvas, width, height, dpr, still, interval},
 // resize {width, height, dpr}, run {on}.
 import { createDriftScene } from './driftScene.js';
 
@@ -8,10 +8,8 @@ let running = false;
 let handle = 0;
 let still = false;
 
-function settle() {
-  const t0 = performance.now();
-  for (let t = 0; t < 3000; t += 16) scene.frame(t0 + t);
-}
+let interval = 0;
+let lastFrame = -Infinity;
 const raf = self.requestAnimationFrame
   ? (fn) => self.requestAnimationFrame(fn)
   : (fn) => setTimeout(() => fn(performance.now()), 16);
@@ -19,7 +17,7 @@ const cancel = self.cancelAnimationFrame ? (id) => self.cancelAnimationFrame(id)
 
 function tick(now) {
   if (!running) return;
-  scene.frame(now);
+  if (now - lastFrame >= interval) { scene.frame(now); lastFrame = now; }
   handle = raf(tick);
 }
 
@@ -28,13 +26,14 @@ self.onmessage = ({ data }) => {
     scene = createDriftScene(data.canvas.getContext('2d', { alpha: false }));
     scene.resize(data.width, data.height, data.dpr);
     still = Boolean(data.still);
+    interval = data.interval || 0;
     if (still) {
-      settle(); // reduced motion: one settled frame, no loop
+      scene.settle(); // reduced motion: one settled frame, no loop
       return;
     }
   } else if (data.type === 'resize' && scene) {
     scene.resize(data.width, data.height, data.dpr);
-    if (still) settle();
+    if (still) scene.settle();
     return;
   }
   if (data.type === 'run' || data.type === 'init') {

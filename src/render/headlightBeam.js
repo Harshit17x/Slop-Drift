@@ -26,5 +26,8 @@ const BEAM = /* glsl */ `
 export function shapeHeadlightBeams(fragment) {
   // Paper and clay may have expanded the lighting chunk already.
   return fragment.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin)
-    .replace(/getSpotLightInfo\([^;]+;/, `$&\n${BEAM}`);
+    // Three unrolls the spot loop. A uniform branch around each complete light saves the
+    // cost of the inactive beams (and brake/reverse spots) without changing the program.
+    .replace(/(getSpotLightInfo\([^;]+;)([\s\S]*?RE_Direct\s*\([^;]+;)/,
+      `if ( max3( spotLight.color ) > 0.0 ) {\n$1\n${BEAM}\n$2\n}`);
 }

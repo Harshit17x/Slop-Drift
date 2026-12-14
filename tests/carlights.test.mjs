@@ -50,6 +50,7 @@ const idle = { braking: false, reversing: false, night: false };
 
 run(idle);
 check('daytime, lamps off: beams dark, tails unlit', left.intensity === 0 && tail.emissiveIntensity < 0.3);
+check('off keeps both shader light slots with zero intensity', lights.beams.every(light => light.visible && light.intensity === 0));
 lights.setHeadlights(1);
 run(idle);
 const low = { lens: lens.emissiveIntensity, intensity: left.intensity, angle: left.angle, distance: left.distance, dip: left.position.y - left.target.position.y };
@@ -98,6 +99,7 @@ lights.dispose();
     ]) {
       const shader = { ...lib, uniforms: {} };
       patchUnderglow(material).onBeforeCompile(shader);
+      check(surface + ' skips unlit spotlights', shader.fragmentShader.includes('if ( max3( spotLight.color ) > 0.0 )'));
       check(surface + ' shades the headlight peak and the reflected neon',
         shader.fragmentShader.includes('directLight.color *= cutoff * nearFade')
         && shader.fragmentShader.includes('underglowIrradiance( vGlowWorld'));

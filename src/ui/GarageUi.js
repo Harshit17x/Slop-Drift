@@ -498,6 +498,12 @@ export function homeHubMarkup() {
  * PAINT / RIMS / NEON / UPGRADES tabs over a tray. Locked cars show in grey-black (MetaLayer.applyLook).
  */
 export function garageHubMarkup() {
+  const row = (slot) => `
+    <div class="sdh-gtray-row">
+      <button type="button" class="sdh-tray-step" data-act="tray-step" data-dir="-1" aria-label="Previous ${slot} options">${ICON.chevronLeft}</button>
+      <div class="sdh-cos-grid" data-slot-grid="${slot}"></div>
+      <button type="button" class="sdh-tray-step" data-act="tray-step" data-dir="1" aria-label="Next ${slot} options">${ICON.chevronRight}</button>
+    </div>`;
   const tab = (id, icon, label) => `
           <button type="button" class="sdh-gtab" data-act="garage-mode" data-gmode="${id}" role="tab" aria-selected="false">
             <span class="sdh-gtab-ico">${icon}</span><span>${label}</span>
@@ -594,20 +600,18 @@ export function garageHubMarkup() {
                 ${ICON.play}<span>Try Locked Wrap${typeof __CRAZYGAMES_BUILD__ !== 'undefined' && __CRAZYGAMES_BUILD__ ? ' (Ad)' : ''}</span>
               </button>
             </div>
-            <div class="sdh-gtray-row">
-              <div class="sdh-cos-grid" data-slot-grid="paint"></div>
-            </div>
+            ${row('paint')}
           </div>
           <div class="sdh-gtray-pane" data-gtray="rim" hidden>
             <div class="sdh-gtray-head">
               <span class="sdh-gtray-k">RIMS</span>
               <div class="sdh-rim-showcase" data-g="rimShowcase"></div>
             </div>
-            <div class="sdh-gtray-row"><div class="sdh-cos-grid" data-slot-grid="rim"></div></div>
+            ${row('rim')}
           </div>
           <div class="sdh-gtray-pane" data-gtray="neon" hidden>
             <div class="sdh-gtray-head"><span class="sdh-gtray-k">NEON UNDERGLOW</span><small class="sdh-group-hint">shines at night · G toggles</small></div>
-            <div class="sdh-gtray-row"><div class="sdh-cos-grid" data-slot-grid="neon"></div></div>
+            ${row('neon')}
           </div>
           <div class="sdh-gtray-pane sdh-garage-upgrades" data-gtray="upgrades" data-gpanel="upgrades" hidden>
             <div class="sdh-gtray-head">
@@ -645,6 +649,13 @@ export function forzaMapHubMarkup() {
     <section class="sdh-hub-view sdh-forza-view" data-hub-view="map" aria-label="Choose region and stage" hidden>
       <div class="sdh-forza-backdrop" aria-hidden="true"><img class="sdh-forza-bgimg" alt="" decoding="async"></div>
       <aside class="sdh-forza-side">
+        <div class="sdh-region-picker">
+          <button type="button" data-act="region-step" data-dir="-1" aria-label="Previous region">${ICON.chevronLeft}</button>
+          <select aria-label="Choose region" data-region-select>
+            ${ordered.map(map => `<option value="${escHtml(map.id)}">${escHtml(map.label)}</option>`).join('')}
+          </select>
+          <button type="button" data-act="region-step" data-dir="1" aria-label="Next region">${ICON.chevronRight}</button>
+        </div>
         <header class="sdh-tour-head">
           <h2 class="sdh-tour-title">SELECT<br>REGION <span class="sdh-slashes" aria-hidden="true"></span></h2>
           <p class="sdh-tour-sub">A DRIFT JOURNEY ACROSS ${count} REGIONS</p>

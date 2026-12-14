@@ -174,15 +174,18 @@ export class CarLights {
       reverse: this.rear.map((p) => sprite(0xf4f6ff, p.x * 0.6, p.y - 0.1, p.z + 0.06, 0.5)),
     };
 
+    // The dense GLBs ship with the rearSurface results in model space. Re-probing
+    // Strada's spoiler alone used dozens of full-mesh raycasts per preview.
+    const surfaces = model.carDef?.rearSurfaces;
     const raycaster = new THREE.Raycaster();
     // Reversing lamps on models that have no reversing-lamp parts: two small white lenses inboard of the tails.
     if (!this.hasMeshWith(this.reverses)) {
       const lens = this.own(new THREE.MeshStandardMaterial({ color: 0x8c8f94, emissive: 0xf4f6ff, emissiveIntensity: 0, roughness: 0.15 }));
       const geometry = this.own(new THREE.PlaneGeometry(0.13, 0.05));
-      for (const p of this.rear) {
+      for (const [i, p] of this.rear.entries()) {
         const x = p.x * 0.6;
         const y = p.y - 0.1;
-        const z = rearSurface(model, x, y, raycaster);
+        const z = surfaces?.reverse?.[i] ?? rearSurface(model, x, y, raycaster);
         if (z === null) continue;
         const mesh = new THREE.Mesh(geometry, lens);
         mesh.name = 'ReverseLamp';
@@ -194,7 +197,9 @@ export class CarLights {
     let highY = mid.y + (body.max.y - mid.y) * 0.6;
     // The Hill 4x4's tail is a spare wheel over a glass hatch.
     let highZ = null;
-    if (carId !== 'thar') {
+    if (surfaces?.stop) {
+      [highY, highZ] = surfaces.stop;
+    } else if (carId !== 'thar') {
       const opaque = carId === 'strada' ? collectRearMeshes(model, true) : null;
       highZ = rearSurface(opaque || model, 0, highY, raycaster);
       if (carId === 'strada' && (highZ === null || highZ < body.max.z - 0.35)) {
@@ -226,7 +231,6 @@ export class CarLights {
   /** Parent a lamp to the body shell (it rolls and pitches with the suspension) at a model-space point. */
   attach(mesh, x, y, z) {
     const parent = this.model.chassis || this.model;
-    this.model.updateMatrixWorld(true);
     mesh.position.copy(parent.worldToLocal(new THREE.Vector3(x, y, z)));
     parent.add(mesh);
   }
@@ -283,13 +287,9 @@ export class CarLights {
   apply() {
     const on = this.mode > 0;
     const beam = this.mode === 2 ? HIGH : LOW;
-    // Headlights off (daytime) are taken out of the lighting pass entirely, not just set to 0: every lit
-    // material otherwise evaluates two extra spot lights per pixel. Brake/reverse glows stay in, since
-    // they toggle constantly and a light-count change re-selects every material's shader.
-    for (const light of this.beams) {
-      light.intensity = on ? beam.intensity : 0;
-      light.visible = on;
-    }
+    // Keep the spot count stable. Changing visibility recompiles the world's lit materials.
+    // The lighting shader skips black lights before evaluating their cones and BRDF.
+    for (const light of this.beams) light.intensity = on ? beam.intensity : 0;
     for (const m of this.lenses) m.emissiveIntensity = on ? beam.lens : (m.userData.idleEmissive ?? 0.15);
     // Tail lamps light with the headlights (or at night); the brake lamps add on top.
     const tail = on || this.night ? TAIL_ON : TAIL_OFF;
@@ -298,8 +298,8 @@ export class CarLights {
     this.highStop.emissiveIntensity = BRAKE * 1.1 * this.braking;
     for (const m of this.reverses) m.emissiveIntensity = REVERSE * this.reversing;
     // Light thrown on the road: stop lamps ~100 cd, reversing lamps ~150 cd (tails are too weak to matter).
-    this.tailGlow.intensity = 100 * this.braking;
-    this.reverseLight.intensity = 150 * this.reversing;
+    this.tailGlow.intensity = this.braking < 1e-5 ? 0 : 100 * this.braking;
+    this.reverseLight.intensity = this.reversing < 1e-5 ? 0 : 150 * this.reversing;
     // Halos: faint around running tails, bright on the brake (about 5x), white on reverse and headlamps.
     const taillit = on || this.night ? 0.18 : 0;
     for (const s of this.halos.tail) s.material.opacity = taillit + (0.95 - taillit) * this.braking;

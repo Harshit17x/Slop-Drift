@@ -48,6 +48,11 @@ export function loadSkinTexture(url, onReady) {
     const tex = new THREE.TextureLoader().load(url, () => {
       entry.ready = true;
       for (const cb of entry.waiters.splice(0)) cb(tex);
+    }, undefined, () => {
+      // A transient failure must not poison future selections of this paint.
+      if (_skinCache.get(url) === entry) _skinCache.delete(url);
+      entry.waiters.length = 0;
+      tex.dispose();
     });
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
@@ -445,6 +450,19 @@ export function patchCarPaint(material, options = {}) {
   return material;
 }
 
+// A slow or failed download must not show the previous wrap over the new base paint.
+function setSkin(u, url) {
+  if (url && u._wantedSkinUrl === url && u.uSkinMix.value === 1) return;
+  u._wantedSkinUrl = url;
+  u.uSkinMix.value = 0;
+  u.uSkinMap.value = fallbackSkinTexture();
+  if (url) loadSkinTexture(url, (tex) => {
+    if (u._wantedSkinUrl !== url) return;
+    u.uSkinMap.value = tex;
+    u.uSkinMix.value = 1;
+  });
+}
+
 /** Update live paint/rim uniforms in-place with zero heap allocations or shader recompiles. */
 export function setCarPaintUniforms(material, options = {}) {
   const u = material?.userData?.carPaintUniforms;
@@ -466,32 +484,10 @@ export function setCarPaintUniforms(material, options = {}) {
       u.uSkinIridescence.value = options.paint.iridescence ?? 0.0;
       u.uSkinFinish.value = options.paint.finishMode ?? 0.0;
       u.uClearcoatRough.value = options.paint.clearcoatRoughness ?? (options.paint.roughness > 0.28 ? 0.28 : 0.05);
-      const skinUrl = options.paint.skinUrl || null;
-      u._wantedSkinUrl = skinUrl;
-      if (skinUrl) {
-        loadSkinTexture(skinUrl, (tex) => {
-          if (u._wantedSkinUrl !== skinUrl) return;
-          u.uSkinMap.value = tex;
-          u.uSkinMix.value = 1;
-        });
-      } else {
-        u.uSkinMap.value = fallbackSkinTexture();
-        u.uSkinMix.value = 0;
-      }
+      setSkin(u, options.paint.skinUrl);
     }
   } else if (options.skinUrl !== undefined) {
-    const skinUrl = options.skinUrl || null;
-    u._wantedSkinUrl = skinUrl;
-    if (skinUrl) {
-      loadSkinTexture(skinUrl, (tex) => {
-        if (u._wantedSkinUrl !== skinUrl) return;
-        u.uSkinMap.value = tex;
-        u.uSkinMix.value = 1;
-      });
-    } else {
-      u.uSkinMap.value = fallbackSkinTexture();
-      u.uSkinMix.value = 0;
-    }
+    setSkin(u, options.skinUrl);
   } else if (options.color !== undefined) {
     u.uSaltline.value=0;
     derivePaintColors(options.color, u.uPaintBase.value, u.uPaintCrevice.value, u.uPaintFlop.value);
