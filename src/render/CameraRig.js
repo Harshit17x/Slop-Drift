@@ -419,6 +419,22 @@ export class CameraRig {
     this.finish(dt, CONFIG.camera.fovBase - 8);
   }
 
+  /** Keep the camera on the road while the Home car turns in place. */
+  home(dt, { position, forward }) {
+    const { aspect } = this.camera;
+    const portrait = aspect <= 1;
+    this.showcase(dt, position, {
+      baseYaw: Math.atan2(forward.x, -forward.z),
+      yawOffset: -0.68,
+      pitchOffset: 0.05,
+      // Back up on narrower screens to fit the full turn, including the GT3 wing.
+      radius: portrait ? Math.max(13, 6.5 / aspect) : Math.max(11, 19.5 / aspect),
+      shiftRight: portrait ? 0 : 3.1,
+      shiftUp: portrait ? 1.1 : 0.1,
+      fov: portrait ? 52 : 38,
+    });
+  }
+
   /** Hero 3/4 garage framing: keeps the car cleanly on the right-center stage clear of left stats & bottom cards. */
   showcase(dt, focus, {
     baseYaw = 0, yawOffset = 0, pitchOffset = 0.08, radius = 5.5,

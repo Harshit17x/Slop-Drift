@@ -2497,21 +2497,9 @@ export class Game {
       this.world.apex?.wetness ?? (this.map?.id === 'jungle' ? 1 : 0), this.apexMeeting?.service?.phase === 'service');
     if (this.state === 'menu') {
       if (this.hud.isHomeActive?.()) {
-        // Home: camera fixed straight up the road (always clear of roadside buildings), car framed right of
-        // the menu and turning a slow 360 in place.
         if (!this.homeSpin.dragging) this.homeSpin.yaw += dt * 0.35;
         this.car.spinInPlace?.(this.homeSpin.yaw);
-        // Wide screens: car right of the menu. Portrait phones: centred between the menu and the cards, wider lens.
-        const aspect = this.cameraRig.camera.aspect;
-        this.cameraRig.showcase(dt, state.position, {
-          baseYaw: Math.atan2(state.forward.x, -state.forward.z),
-          yawOffset: -0.68,
-          pitchOffset: 0.05,
-          radius: tall ? 13 : 9.2,
-          shiftRight: tall ? 0 : 2.6,
-          shiftUp: tall ? 1.1 : 0.1,
-          fov: tall ? 52 : 38,
-        });
+        this.cameraRig.home(dt, state);
       } else if (this.hud.isGarageShowcaseActive?.()) {
         if (!this.garageOrbit.dragging) this.garageOrbit.yaw += dt * 0.09;
         const baseYaw = Math.atan2(state.forward.x, -state.forward.z);

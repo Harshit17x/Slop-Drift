@@ -80,6 +80,25 @@ function flatDistance(rig, state) {
 
 // ------------------------------------------------------------------ framing
 
+// The Home camera stays fixed while the outermost corner of the car sweeps a circle.
+for (const [width, height] of [[1312, 826], [1920, 1080], [844, 390], [2100, 1000], [768, 768], [390, 844]]) {
+  const rig = new CameraRig({ world });
+  const state = makeState();
+  rig.resize(width, height);
+  rig.home(1 / 60, state);
+  rig.camera.updateMatrixWorld();
+  const centre = new THREE.Vector3(0, 0.68, 0).project(rig.camera);
+  const layout = width > height ? centre.x > 0.3 : Math.abs(centre.x) < 0.01;
+  const left = width > height ? 0 : -1;
+  let visible = true;
+  for (let i = 0; i < 72; i++) {
+    const angle = i * Math.PI / 36;
+    const p = new THREE.Vector3(2.8 * Math.cos(angle), 1.25, 2.8 * Math.sin(angle)).project(rig.camera);
+    visible &&= p.x > left && p.x < 1 && Math.abs(p.y) < 1 && Math.abs(p.z) < 1;
+  }
+  check(`Home frames the whole 360° turn at ${width}×${height}`, layout && visible);
+}
+
 {
   const rig = new CameraRig({ world });
   const state = makeState({ speed: 30 });
