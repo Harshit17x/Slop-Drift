@@ -843,7 +843,7 @@ function testCars() {
     const contacts = s.wheels.filter((w) => w.contact).length;
     check(`${car.id} settles on four wheels`, contacts === 4 && Math.abs(s.position.y) < 0.05 && s.speed < 0.2, `y ${s.position.y.toFixed(3)}`);
     // Standing starts on flat dry asphalt, with the same assists for all selectable cars.
-    const target = { hatch: [100, 4, 9], gt: [100, 2.6, 4.2], thar: [60, 3.8, 6.5], tokyo: [100, 2.8, 5.4], raijin: [100, 2.6, 3.6], strada: [100, 2.4, 3.0] }[car.id];
+    const target = { hatch: [100, 4, 9], gt: [100, 2.6, 4.2], thar: [60, 3.8, 6.5], tokyo: [100, 2.8, 5.4], raijin: [100, 2.6, 3.6], strada: [100, 2.4, 2.6] }[car.id];
     let reached = null;
     s = run(v, 12, (time, st) => {
       if (reached === null && st.speed * 3.6 >= target[0]) reached = time;
@@ -881,7 +881,7 @@ function testCars() {
     if (car.id === 'strada') {
       const finishKeys = Object.keys(car.finish || {});
       const requiredFinish = [
-        'Strada_Paint', 'Strada_DarkTrim', 'Strada_Glass', 'Strada_Carbon',
+        'Strada_Paint', 'Strada_DarkTrim', 'Strada_Glass', 'Strada_Carbon', 'Strada_Grille',
         'Strada_LampHousing', 'Strada_Headlamp_Lens', 'Strada_Tail_Lamp', 'Strada_Reverse_Lamp',
         'Strada_Exhaust_Tip', 'Strada_Exhaust_Bore', 'Strada_Caliper',
         'Strada_Interior', 'Strada_Alcantara', 'Strada_Engine',
@@ -916,7 +916,11 @@ function testCars() {
       for (let rpm = 1500; rpm <= 8200; rpm += 10) {
         peakKW = Math.max(peakKW, v.drivetrain.torqueAt(rpm) * rpm * Math.PI / 30000);
       }
-      check('Strada V8 twin-turbo V8 delivers > 520 kW peak power', peakKW > 520 && peakKW < 620, `${peakKW.toFixed(1)} kW`);
+      check('Strada V8 engine peaks at 800 Nm and 574 kW',
+        v.drivetrain.torqueAt(6000) === 800 && Math.abs(peakKW - 574) < 1, `${peakKW.toFixed(1)} kW`);
+      check('Strada garage and running gear agree on hybrid AWD and eight speeds',
+        car.drivetrain === 'AWD' && car.specs.layoutLabel.includes('Hybrid') && v.wheels.every(w => w.driven)
+        && car.gearboxLabel === '8-SPD DCT' && car.specs.gears === 8 && v.drivetrain.gearCount === 8);
       const from = s.position.clone();
       s = run(v, 8, (time, st) => st.speed > 0.05 ? controls({ brake: 1 }) : null);
       const stopMetres = horizDist(s.position, from);
@@ -927,11 +931,33 @@ function testCars() {
       topRun.setTuning(car.tuning);
       topRun.setAssists({ driftAssist: true, abs: true, transmission: 'auto' });
       topRun.teleport(spawn());
-      const vmax = run(topRun, 35, () => controls({ throttle: 1 }));
-      check('Strada V8 7-speed DCT reaches >= 7550 rpm in 7th gear near Vmax',
-        topRun.drivetrain.gearCount === 7 && vmax.gear === 7 && vmax.rpm >= 7550 && vmax.rpm <= 8000
+      const gears = new Set();
+      let launch, to200, shiftForces;
+      const vmax = run(topRun, 35, (time, st) => {
+        gears.add(st.gear);
+        if (!launch && st.speed * 3.6 >= 30) launch = topRun.wheels.map(w => w.fx);
+        if (!shiftForces && st.gear === 2 && st.shifted) shiftForces = topRun.wheels.map(w => w.fx);
+        if (!to200 && st.speed * 3.6 >= 200) to200 = time;
+        return controls({ throttle: 1 });
+      });
+      check('Strada launches on both front motors and the rear axle',
+        launch?.every(f => f > 500), launch?.map(Math.round).join(' / ') + ' N');
+      check('Strada front motors keep pulling through the first DCT shift',
+        shiftForces?.every((f, i) => i < 2 ? f > 500 : f <= 0));
+      check('Strada 0-200 km/h near 6.7 s', Math.abs(to200 - 6.7) < 0.5, `${to200?.toFixed(2)} s`);
+      check('Strada V8 shifts through all eight gears and reaches >= 7550 rpm in eighth near Vmax',
+        [...gears].join() === '1,2,3,4,5,6,7,8' && vmax.gear === 8 && vmax.rpm >= 7550 && vmax.rpm <= 8000
         && vmax.speed * 3.6 >= 332 && vmax.speed * 3.6 <= 350,
         `gear ${vmax.gear}, ${Math.round(vmax.rpm)} rpm, ${(vmax.speed * 3.6).toFixed(1)} km/h`);
+      check('Strada front motors disengage at high speed', topRun.wheels.every(w => w.front ? w.fx <= 0 : w.fx > 0));
+      topRun.teleport(spawn());
+      run(topRun, 1, () => controls());
+      const backwards = run(topRun, 1.5, () => controls({ brake: 1 }));
+      check('Strada reverses on front motors alone with the V8 decoupled',
+        backwards.gear === 'R' && backwards.forwardSpeed < -1 && !topRun.drivetrain.clutchEngaged
+        && topRun.wheels.every(w => w.front ? w.fx < -100 : w.fx >= 0));
+      const forward = run(topRun, 2, () => controls({ throttle: 1 }));
+      check('Strada returns to forward drive after reversing', forward.gear >= 1 && forward.forwardSpeed > 1);
     }
   }
 }

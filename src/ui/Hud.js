@@ -5061,7 +5061,8 @@ export class Hud {
   // ---------------------------------------------------------------- per-frame
 
   setModeLayout(session) {
-    const mode = this.modes.find((m) => m.id === session.modeId);
+    // Regions share mode IDs and layouts. The title has its own cached text writer.
+    this.v.modeLabel.set(session.modeLabel || this.modes.find((m) => m.id === session.modeId)?.label || '');
     const laps = session.laps || 0;
     const kind = laps > 0 ? 'time' : (session.timeLimit != null || session.timeLeft != null) ? 'score' : 'roam';
     const hasRaceLimit = kind === 'time' && session.timeLeft != null;
@@ -5070,7 +5071,6 @@ export class Hud {
     this.modeKey = key;
     this.modeKind = kind;
     this.hasRaceLimit = hasRaceLimit;
-    this.v.modeLabel.set(session.modeLabel || mode?.label || '');
     const [a, b, c] = this.v.rows;
     c.el.classList.remove('is-warn', 'is-crit');
     if (kind === 'time') {

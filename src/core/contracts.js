@@ -114,7 +114,7 @@
  * @property {boolean} boosting      Nitro is currently adding force.
  * @property {number} rpm
  * @property {number} rpmMax         Redline, for gauges.
- * @property {number|string} gear    1..6, 'R' or 'N'.
+ * @property {number|string} gear    1..gearCount, 'R' or 'N'.
  * @property {boolean} shifted       True on the single step a gear change happened.
  * @property {number} wheelsOnGround 0..4
  * @property {boolean} airborne      No wheel has touched the ground for a short while.

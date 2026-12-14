@@ -8,7 +8,7 @@ import { applyDeadzone, isFormField, KEY_BINDINGS, PAD_BUTTONS } from '../src/in
 import { normalizeTrack } from '../src/ui/Minimap.js';
 import { DEFAULT_MAP, MAPS } from '../src/world/maps.js';
 import * as THREE from 'three';
-import { MODES, MULTIPLAYER_COMING_SOON, NEON_OPTIONS, DEFAULT_SETTINGS, PAINT_OPTIONS, SKIN_OPTIONS, SURFACE, getSkin, normalizeSettings, detectInitialQuality, getQualityPreset, nextAutoQuality, QUALITY_PRESETS } from '../src/config.js';
+import { MODES, MULTIPLAYER_COMING_SOON, NEON_OPTIONS, DEFAULT_SETTINGS, PAINT_OPTIONS, SKIN_OPTIONS, SURFACE, getSkin, modesForWorld, normalizeSettings, detectInitialQuality, getQualityPreset, nextAutoQuality, QUALITY_PRESETS } from '../src/config.js';
 import { buildGhostSplitTable, ghostTimeAtProgress } from '../src/game/MetaLayer.js';
 import { Effects } from '../src/render/Effects.js';
 import { underglowFrame } from '../src/render/underglowLight.js';
@@ -439,6 +439,44 @@ test('live ghost split table interpolation', () => {
   const table = buildGhostSplitTable(ghostData, fakeWorld, { id: 'climb', route: 'climb', laps: 1 });
   assert.ok(table && Math.abs(ghostTimeAtProgress(table, 0.5) - 5) < 0.05);
   assert.equal(buildGhostSplitTable(ghostData, fakeWorld, { id: 'drift', route: 'climb', laps: 0 }), null);
+});
+
+test('race, pause and timeout titles follow the region when the event layout stays the same', () => {
+  const hud = Object.create(Hud.prototype);
+  const field = () => ({ set(value) { this.raw = value; } });
+  hud.v = {
+    modeLabel: field(), lap: field(), progressOn: field(),
+    rows: Array.from({ length: 3 }, () => ({
+      k: field(), v: field(), show: field(), el: { classList: { remove() {} } },
+    })),
+  };
+  const pauseMode = {};
+  const timeoutMode = {};
+  const timeout = {
+    classList: { toggle() {} },
+    querySelector: selector => selector === '[data-to="mode"]' ? timeoutMode : null,
+  };
+  const elements = { '.sdh-pause-mode': pauseMode, '.sdh-pause-copy': {}, '.sdh-timeout': timeout };
+  hud.q = selector => elements[selector];
+  hud.syncPauseSteer = hud.applyScreen = () => {};
+
+  for (const id of ['sprint', 'circuit', 'drift', 'roam']) {
+    for (const map of ['paper', 'lunar', 'paper']) {
+      hud.mapId = map;
+      hud.modes = modesForWorld({ config: { map }, routes: { loop: {} } });
+      const mode = hud.modes.find((m) => m.id === id);
+      const session = { modeId: id, laps: mode.laps, timeLeft: mode.laps ? 100 : mode.timeLimit };
+      if (map === 'lunar') session.modeLabel = mode.label;
+      hud.setModeLayout(session);
+      assert.equal(hud.v.modeLabel.raw, mode.label);
+      hud.showPause();
+      assert.equal(pauseMode.textContent, mode.label);
+      if (mode.laps) {
+        hud.showTimeoutPause({ canExtend: false });
+        assert.equal(timeoutMode.textContent, mode.label);
+      }
+    }
+  }
 });
 
 test('quiet driving: career pop-ups wait for the run to end, and the finish ticket is not doubled', () => {

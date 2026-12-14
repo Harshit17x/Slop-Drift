@@ -250,9 +250,22 @@ function flatDistance(rig, state) {
   let cockpit;
   try {
     const noop = () => {};
-    const ctx = { fillStyle: '', font: '', textAlign: '', textBaseline: '', fillRect: noop, fillText: noop };
+    const labels = [];
+    const ctx = { fillRect: noop, beginPath: noop, arc: noop, stroke: noop,
+      fillText: (text, x, y) => labels.push({ text, x, y }) };
     globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
     cockpit = new Cockpit({ style: 'supercar' });
+    cockpit.drawCluster({ gear: 8, rpm: 7900, rpmMax: 8000, speedKmh: 335 });
+    check('Strada cluster displays eighth gear, speed and rpm',
+      labels.some(l => l.text === '8' && l.x === 384 && l.y === 144)
+      && ['335', '7900 RPM', 'HYBRID'].every(t => labels.some(l => l.text === t)));
+    check('Strada shift lights illuminate near redline',
+      cockpit.shiftLeds.length === 9 && cockpit.shiftLeds.every(l => l.color.getHex() !== 0x36181b));
+    labels.length = 0;
+    cockpit.drawCluster({ gear: 'R', rpm: 1100, speedKmh: 15 });
+    check('Strada reverse shows electric drive and clears shift lights',
+      ['R', 'eDRIVE', '0 RPM'].every(t => labels.some(l => l.text === t))
+      && cockpit.shiftLeds.every(l => l.color.getHex() === 0x36181b));
     cockpit.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(cockpit);
     check('supercar cockpit clears SF90 roof height (max.y <= 1.14 m)',

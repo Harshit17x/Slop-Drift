@@ -109,7 +109,7 @@ export class Vehicle {
       const front = i < 2;
       const left = i % 2 === 0;
       this.wheels.push({
-        index: i, front, left, driven: !front,
+        index: i, front, left, driven: !front, geared: !front,
         mount: new THREE.Vector3(),
         k: 0, bump: 0, rebound: 0, freeLength: 0, nominalLoad: 1, rollCentre: null,
         sample: makeSample(),
@@ -194,6 +194,8 @@ export class Vehicle {
       const z = w.front ? g.frontAxleZ : g.rearAxleZ;
       w.mount.set(x, centreY + s.staticLength, z);
       w.driven = !w.front || Boolean(t.drivetrain.awd);
+      // Only wheels connected to the gearbox can spin up the combustion engine.
+      w.geared = w.driven && !(w.front && t.drivetrain.hybrid);
       w.k = w.front ? s.springFront : s.springRear;
       w.bump = w.front ? s.bumpFront : s.bumpRear;
       w.rebound = w.front ? s.reboundFront : s.reboundRear;
@@ -715,7 +717,7 @@ export class Vehicle {
       let sum = 0;
       let cnt = 0;
       for (const w of this.wheels) {
-        if (w.driven && w.contact) { sum += this._pointVelocity(w.r, _b).dot(this.forward); cnt++; }
+        if (w.geared && w.contact) { sum += this._pointVelocity(w.r, _b).dot(this.forward); cnt++; }
       }
       wheelOmega = (cnt > 0 ? sum / cnt : fwdSpeed) / radius;
     }
@@ -728,8 +730,8 @@ export class Vehicle {
     const driveForce = dtr.update(dt, wheelOmega, drive, auto, auto ? 0 : shiftReq, boostMult, this.driveSpin);
     if (dtr.shifted) this.frameShifted = true;
     let drivenInContact = 0;
-    // Handbrake-locked rear wheels take no drive; on AWD the centre diff sends it all forward.
-    for (const w of this.wheels) if (w.driven && w.contact && !(handbrake && !w.front)) drivenInContact += 1;
+    // Only a mechanical AWD split can redirect rear drive under handbrake.
+    for (const w of this.wheels) if (w.geared && w.contact && !(handbrake && !w.front)) drivenInContact += 1;
 
     // ---- tyres, force level
     const tire = t.tire;
@@ -796,7 +798,10 @@ export class Vehicle {
 
       // Longitudinal: drive / engine braking (driven wheels) + rolling resistance.
       let fx = 0;
-      if (w.driven && drivenInContact > 0) {
+      const electric = w.driven && !w.geared;
+      if (electric) {
+        fx = dtr.frontMotorForce(w.vLong);
+      } else if (w.geared && drivenInContact > 0) {
         const diff = t.drivetrain;
         if (diff.axleTorqueBias) {
           // Fixed axle split; a limited-slip approximation biases torque toward the loaded wheel.
@@ -805,12 +810,13 @@ export class Vehicle {
           const opposite = mate.contact ? mate.tyreLoad * mate.sample.grip : 0;
           const limit = 1 / (1 + diff.axleTorqueBias);
           const share = clamp(available / Math.max(1, available + opposite), limit, 1 - limit);
-          const frontShare = handbrake && diff.frontDriveShare > 0 ? 1 : diff.frontDriveShare;
+          const frontShare = handbrake && diff.frontDriveShare > 0 ? 1 : diff.frontDriveShare ?? 0;
           fx += driveForce * (w.front ? frontShare : 1 - frontShare) * share;
         } else {
           fx += driveForce / drivenInContact;
         }
       }
+      const wheelDrive = fx;
       const rollingRes = w.sample.rolling * w.load;
       fx -= rollingRes * clamp(w.vLong / 0.3, -1, 1);
 
@@ -833,7 +839,7 @@ export class Vehicle {
         fy = -Math.sign(w.slipAngle) * mag * w.blend;
       }
       // Traction control: let drive use only what lateral demand leaves (blended by the setting).
-      if (handling > 0 && w.driven && drive > 0 && fx * driveForce > 0) {
+      if (handling > 0 && w.driven && drive > 0 && fx * wheelDrive > 0) {
         const room = Math.sqrt(Math.max(0, w.muN * w.muN - fy * fy));
         if (Math.abs(fx) > room) {
           w.tcActive = true;
@@ -858,7 +864,7 @@ export class Vehicle {
       }
       w.fx = fx;
       w.fy = fy;
-      if (w.driven && drivenInContact > 0) unusedDrive += fxAsked - fx;
+      if (w.geared && drivenInContact > 0) unusedDrive += fxAsked - fx;
       this._addForceAt(w.fwd.x * fx, w.fwd.y * fx, w.fwd.z * fx, w.r);
       this._addForceAt(w.axle.x * fy, w.axle.y * fy, w.axle.z * fy, w.rLat);
 
@@ -890,7 +896,7 @@ export class Vehicle {
         const unused = (airborne ? driveForce : unusedDrive) * along;
         const gearing = dtr.ratio(dtr.gear) * d.finalDrive;
         let driven = 0;
-        for (const w of this.wheels) if (w.driven) driven++;
+        for (const w of this.wheels) if (w.geared) driven++;
         const inertia = driven * (d.wheelInertia ?? 1.1) + (d.engineInertia ?? 0.16) * gearing * gearing;
         spin += (unused * radius / inertia) * dt;
         if (!airborne && unused <= 1) spin *= Math.exp(-10 * dt);
@@ -1087,8 +1093,8 @@ export class Vehicle {
       w.latForce = w.contact ? (w.fy + w.accY / dt) * w.axle.dot(this.right) : 0;
       if (w.locked) w.spinSpeed = 0;
       else if (w.contact) {
-        w.spinSpeed = w.vLong / w.radius + (w.driven ? spinAlong * this.driveSpin : 0);
-      } else if (w.driven && this.driveSpin > 0) {
+        w.spinSpeed = w.vLong / w.radius + (w.geared ? spinAlong * this.driveSpin : 0);
+      } else if (w.geared && this.driveSpin > 0) {
         w.spinSpeed = fwdSpeed / w.radius + spinAlong * this.driveSpin; // revving in the air
       } else {
         w.spinSpeed *= 0.995;

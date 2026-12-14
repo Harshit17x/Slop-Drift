@@ -1,13 +1,6 @@
-"""Build the Strada V8 (mid-engine V8 supercar) GLB and editable .blend from the SF90 scan.
-
-Normalizes the raw scan (`cars/sf90_pink_glossy_clean_glass.glb`) to the game's metric frame
-(Blender `+X right, +Y forward, +Z up` -> glTF `export_yup=True`: `+X right, +Y up, -Z forward`),
-smooths the photogrammetry roof spike, convex-splits glass panes from opaque A-pillars/gaskets,
-replaces the baked pink texture with canonical `Strada_*` materials + `strada_maps/` PBR maps,
-adds aero trim, optics, twin upper-diffuser exhausts, `Strada_ExteriorCabin` (with mid-mounted
-twin-turbo V8 visible under the rear glass), staggered 5-twin-spoke wheels with cross-drilled
-carbon-ceramic discs, stationary Brembo-style calipers, and BVH raytraced `COLOR_0` vertex AO.
-
+"""Build Strada V8 from smooth cross-sections in the original SF90 scan's axle frame.
+Blender axes are X right, Y forward, Z up. The exported model faces -Z in Three.js.
+Reference: Ferrari SF90 Stradale press kit pp. 9–11, exterior and cabin design.
 Usage (headless):
     blender --background --python tools/blender/cars/build_strada.py -- tools/blender/cars/strada_maps src/assets/cars/strada.glb
 """
@@ -23,13 +16,11 @@ from pathlib import Path
 
 import bpy
 import bmesh
-import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-SRC_GLB = REPO / 'cars' / 'sf90_pink_glossy_clean_glass.glb'
 DEFAULT_MAPS = HERE / 'strada_maps'
 DEFAULT_OUT_GLB = REPO / 'src' / 'assets' / 'cars' / 'strada.glb'
 DEFAULT_OUT_BLEND = HERE / 'strada.blend'
@@ -39,15 +30,6 @@ _sedan_spec = importlib.util.spec_from_file_location('tokyo_sedan', str(HERE / '
 _sedan_mod = importlib.util.module_from_spec(_sedan_spec)
 _sedan_spec.loader.exec_module(_sedan_mod)
 MeshBuilder = _sedan_mod.MeshBuilder
-
-# Raw scan normalization constants measured in Task 1 / cut-zone probes:
-# - Raw glTF -> Blender import maps (X_g, Y_g, Z_g) to (X_g, -Z_g, Y_g).
-# - Applying 4.50x scale + 180 deg yaw maps raw Blender (x, y, z) to (-4.50*x, -4.50*y, 4.50*z).
-# - Centering X (no-mirror midpoint +0.0013 m) and Y (raw axle midpoint -0.1665 m) yields
-#   symmetric axles at frontAxleY = +1.2931 m (game Z = -1.2931 m) and rearAxleY = -1.2931 m (game Z = +1.2931 m).
-SCAN_SCALE = 4.50
-X_SHIFT = -0.0013
-Y_SHIFT = +0.1665
 
 # Staggered supercar wheel & brake setup (tucked cleanly inside +/-0.919 m fender lips, bottom at Z = 0).
 FRONT_AXLE_Y = +1.2931
@@ -228,6 +210,7 @@ def make_materials(maps_dir: Path):
     pbr('Strada_Paint', (0.85, 0.08, 0.14), metal=0.36, rough=0.16, coat=0.95, coat_rough=0.05)
     pbr('Strada_Carbon', (1.0, 1.0, 1.0), metal=0.20, rough=0.34, coat=0.65, coat_rough=0.09,
         base_map='carbon-albedo.png', normal_map='carbon-normal.png', normal_strength=0.42)
+    pbr('Strada_Grille', (1, 1, 1), metal=0.37, rough=0.46, base_map='grille.jpg')
     pbr('Strada_DarkTrim', (0.032, 0.034, 0.038), metal=0.06, rough=0.62)
     pbr('Strada_LampHousing', (0.015, 0.016, 0.020), metal=0.62, rough=0.08, coat=0.88, coat_rough=0.04)
     pbr('Strada_Exhaust_Tip', (0.76, 0.75, 0.74), metal=0.94, rough=0.18, coat=0.20)
@@ -247,437 +230,6 @@ def make_materials(maps_dir: Path):
     pbr('Strada_Tail_Lamp', (0.76, 0.02, 0.03), metal=0.10, rough=0.14, coat=0.85, emit=(1.0, 0.06, 0.04), emit_strength=1.7)
     pbr('Strada_Reverse_Lamp', (0.92, 0.94, 0.96), metal=0.10, rough=0.12, emit=(0.96, 0.98, 1.0), emit_strength=0.15)
     return mats
-
-
-def load_and_normalize_body(src_glb: Path):
-    """Import raw SF90 GLB, sample legacy UV tint per face, drop scan wheels, center & clean mesh."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(src_glb))
-
-    body = bpy.data.objects['Body']
-    # Capture baked scan texture pixels before deleting car_baked_texture.
-    baked_img = bpy.data.images.get('car_baked_texture')
-    px = None
-    if baked_img:
-        w, h = baked_img.size
-        px = np.array(baked_img.pixels[:], dtype=np.float32).reshape((h, w, 4))
-
-    # Remove imported wheel/parent objects so only body remains.
-    for o in list(bpy.data.objects):
-        if o is not body:
-            bpy.data.objects.remove(o, do_unlink=True)
-    body.parent = None
-    body.location = (0.0, 0.0, 0.0)
-    body.rotation_euler = (0.0, 0.0, 0.0)
-    body.scale = (1.0, 1.0, 1.0)
-    body.name = 'body'
-    body.data.name = 'Strada_Body_Raw'
-
-    bm = bmesh.new()
-    bm.from_mesh(body.data)
-    uv_lay = bm.loops.layers.uv.active
-
-    # Transform to centered Blender metric chassis frame (+X right, +Y forward, +Z up).
-    for v in bm.verts:
-        x, y, z = v.co
-        v.co = Vector((-SCAN_SCALE * x + X_SHIFT, -SCAN_SCALE * y + Y_SHIFT, SCAN_SCALE * z))
-
-    # Smoothly flatten the roof photogrammetry spike (|X| < 0.088, Y in [-0.66, -0.14])
-    # by fitting local bilinear curvature from clean adjacent roof vertices.
-    clean_roof = [
-        v.co.copy() for v in bm.verts
-        if 0.085 <= abs(v.co.x) <= 0.28 and -0.80 <= v.co.y <= -0.08 and v.co.z > 1.07 and v.co.z <= 1.166
-    ]
-    for v in bm.verts:
-        if abs(v.co.x) < 0.088 and -0.66 < v.co.y < -0.14 and v.co.z > 1.125:
-            weights = []
-            for p in clean_roof:
-                dy = (p.y - v.co.y) * 1.4
-                dx = (p.x - v.co.x) * 0.65
-                d2 = dx * dx + dy * dy + 1e-4
-                weights.append((1.0 / (d2 * d2), p.z))
-            w_sum = sum(wt for wt, _ in weights)
-            if w_sum > 0.0:
-                z_roof = sum(wt * pz for wt, pz in weights) / w_sum + 0.002 * max(0.0, 1.0 - (abs(v.co.x) / 0.088) ** 2)
-                v.co.z = min(v.co.z, min(1.1640, z_roof))
-
-    # Smoothly lift any stray photogrammetry underbody/shadow skirt vertices below 0.125 m
-    # using a monotonic ramp so rear corner transitions remain crease-free above 0.100 m.
-    z_floor_min = 0.0377
-    z_ramp_top = 0.125
-    z_lifted_min = 0.100
-    for v in bm.verts:
-        if v.co.z < z_ramp_top:
-            t = max(0.0, min(1.0, (v.co.z - z_floor_min) / (z_ramp_top - z_floor_min)))
-            v.co.z = z_lifted_min + t * (z_ramp_top - z_lifted_min)
-
-    # Push any inner wheelwell liner vertices safely clear of spinning/steering tyres.
-    for ay, wr in ((FRONT_AXLE_Y, FRONT_RADIUS), (REAR_AXLE_Y, REAR_RADIUS)):
-        clearance = wr + 0.024
-        for v in bm.verts:
-            ax = abs(v.co.x)
-            if 0.56 < ax < 0.85 and v.co.z > 0.16 and v.co.z < 0.82:
-                dy = v.co.y - ay
-                dz = v.co.z - wr
-                dist = math.hypot(dy, dz)
-                if 0.02 < dist < clearance:
-                    scale = clearance / dist
-                    v.co.y = ay + dy * scale
-                    v.co.z = max(0.16, wr + dz * scale)
-
-    bm.normal_update()
-
-    # Sample legacy slot & RGB per face before welding/splitting.
-    # Store encoded in custom float layers on faces so weld + split preserve exact provenance!
-    lay_slot = bm.faces.layers.int.new('orig_slot')
-    lay_lum = bm.faces.layers.float.new('orig_lum')
-    lay_pink = bm.faces.layers.float.new('orig_pink')
-    for f in bm.faces:
-        f[lay_slot] = f.material_index
-        if px is not None and uv_lay is not None:
-            u = sum(l[uv_lay].uv[0] for l in f.loops) / len(f.loops)
-            vv = sum(l[uv_lay].uv[1] for l in f.loops) / len(f.loops)
-            ix = int(round((u % 1.0) * (px.shape[1] - 1)))
-            iy = int(round((vv % 1.0) * (px.shape[0] - 1)))
-            r, g, b = float(px[iy, ix, 0]), float(px[iy, ix, 1]), float(px[iy, ix, 2])
-            lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            pink = r - max(g, b)
-        else:
-            lum, pink = (0.5, 0.5) if f.material_index == 0 else (0.05, 0.0)
-        f[lay_lum] = lum
-        f[lay_pink] = pink
-
-    # Weld split scan seams carefully (50% fewer split verts) while keeping sharp crease normals intact.
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
-    bm.normal_update()
-
-    # Drop all legacy materials & car_baked_texture completely.
-    me = bpy.data.meshes.new('Strada_Body')
-    bm.to_mesh(me)
-    bm.free()
-    body.data = me
-
-    for m in list(bpy.data.materials):
-        bpy.data.materials.remove(m)
-    for img in list(bpy.data.images):
-        bpy.data.images.remove(img)
-
-    return body
-
-
-def split_glass_and_trim(body, mats):
-    """Convex-plane clip glass panes (`distance`/`split`) and classify body surfaces into `Strada_*`."""
-    # Convex pane half-spaces in Blender chassis space (+X right, +Y forward, +Z up).
-    # Positive distance means INSIDE the glass pane.
-    windshield_planes = [
-        (+0.18, +1.0, 0.0, -0.20),
-        (-0.18, +1.0, 0.0, -0.20),
-        (-0.28, -1.0, 0.0, +1.15),
-        (+0.28, -1.0, 0.0, +1.15),
-        (+1.0, -0.15, 0.0, +0.675),
-        (-1.0, -0.15, 0.0, +0.675),
-        (0.0, 0.0, +1.0, -0.785),    # above cowl lip
-    ]
-
-    rear_glass_planes = [
-        (0.0, -1.0, 0.0, -0.89),     # y < -0.89 (behind roof trailing edge)
-        (0.0, +1.0, 0.0, +1.56),     # y > -1.56 (ahead of rear louver bar)
-        # Taper rearward: |x| < 0.43 + 0.11*(y + 0.90) -> |x| - 0.11*y < 0.529
-        (+1.0, +0.11, 0.0, +0.529),  # x > -0.529 - 0.11*y (at y=-0.9: -0.430, at y=-1.55: -0.358)
-        (-1.0, +0.11, 0.0, +0.529),  # -x + 0.11*y + 0.529 > 0 -> x < 0.529 + 0.11*y
-        (0.0, 0.0, +1.0, -0.835),    # upper engine cover only
-    ]
-
-    side_panes = []
-    for side in (-1, 1):
-        # Side window wedge: |x| < 0.81 (never clips mirrors at |x|>0.96),
-        # behind A-pillar slant and ahead of C-pillar flying buttress.
-        side_panes.append((side, [
-            (side, 0.0, 0.0, -0.48),          # |x| > 0.48
-            (-side, 0.0, 0.0, +0.81),         # |x| < 0.81 (protects side mirrors)
-            (0.0, -1.0, -1.05, +1.36),        # y + 1.05*z < 1.36
-            (0.0, +1.0, -0.22, +0.60),        # y - 0.22*z > -0.60 (smoothly traces rear quarter window edge)
-            (0.0, -0.04, +1.0, -0.808),       # beltline z > 0.808 + 0.04*y
-            (0.0, 0.0, -1.0, +1.088),         # roof rail z < 1.088
-        ]))
-
-    def distance(v, plane):
-        x, y, z = v[0]
-        a, b, c, d = plane
-        return a * x + b * y + c * z + d
-
-    def split_poly(poly, plane):
-        inside, outside = [], []
-        for i, cur in enumerate(poly):
-            prev = poly[i - 1]
-            dp, dc = distance(prev, plane), distance(cur, plane)
-            if (dp > 0) != (dc > 0):
-                f = dp / (dp - dc)
-                cross = (
-                    prev[0].lerp(cur[0], f),
-                    prev[1].lerp(cur[1], f),
-                )
-                inside.append(cross)
-                outside.append(cross)
-            (inside if dc > 0 else outside).append(cur)
-        return inside, outside
-
-    def split_by_planes(pieces, planes):
-        for pl in planes:
-            nxt = []
-            for p_sub in pieces:
-                ins, outs = split_poly(p_sub, pl)
-                if len(ins) >= 3:
-                    nxt.append(ins)
-                if len(outs) >= 3:
-                    nxt.append(outs)
-            pieces = nxt
-        return pieces
-
-    bm = bmesh.new()
-    bm.from_mesh(body.data)
-    bm.normal_update()
-    lay_slot = bm.faces.layers.int.get('orig_slot')
-    lay_lum = bm.faces.layers.float.get('orig_lum')
-    lay_pink = bm.faces.layers.float.get('orig_pink')
-    uv_lay = bm.loops.layers.uv.active
-
-    # Triangulate first so convex polygon clipping works cleanly on every face.
-    bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    bm.normal_update()
-
-    # Record per-triangle metadata and vertices
-    verts, faces, uvs, slots = [], [], [], []
-
-    def emit(poly, mat_name):
-        if len(poly) < 3:
-            return
-        # Drop degenerate slivers
-        p0, p1, p2 = poly[0][0], poly[1][0], poly[2][0]
-        if (p1 - p0).cross(p2 - p0).length < 1e-8:
-            return
-        start = len(verts)
-        faces.append(tuple(range(start, start + len(poly))))
-        for co, uv in poly:
-            verts.append(co)
-            uvs.append(uv)
-        slots.append(mat_name)
-
-    def classify_opaque(poly, orig_slot, orig_lum, orig_pink):
-        cx = sum(v[0].x for v in poly) / len(poly)
-        cy = sum(v[0].y for v in poly) / len(poly)
-        cz = sum(v[0].z for v in poly) / len(poly)
-        ax = abs(cx)
-        n = Vector((0, 0, 0))
-        for i in range(1, len(poly) - 1):
-            n += (poly[i][0] - poly[0][0]).cross(poly[i + 1][0] - poly[0][0])
-        if n.length > 1e-7:
-            n.normalize()
-
-        # Note: CarPaint (orig_slot == 0) has baked scan shadows on hood/doors/fenders; only treat
-        # orig_slot == 1 (Trim) or specific explicit geometry zones as dark trim!
-        is_trim_slot = (orig_slot == 1)
-        is_deep_dark = is_trim_slot or (orig_lum < 0.16 and orig_pink < 0.05)
-
-        # Side mirrors ONLY (door outer skin reaches |x|=0.965 at z=0.60, mirror pods extend |x|>0.97, z>0.68)
-        if ax > 0.968 and 0.10 < cy < 0.85 and cz > 0.67:
-            if cz > 0.77 and (orig_pink > 0.08 or orig_slot == 0):
-                return 'Strada_Paint'
-            return 'Strada_DarkTrim'
-
-        # Underbody floorpan (flat bottom)
-        if cz < 0.135:
-            return 'Strada_DarkTrim'
-
-        # Front splitter & lower intake lip
-        if cy > 1.85 and cz < 0.24 and is_deep_dark:
-            return 'Strada_Carbon'
-        # Front radiator mouth & grilles (strictly below bumper lip at z=0.435)
-        if cy > 1.74 and cz < 0.435 and (is_trim_slot or ax < 0.72):
-            return 'Strada_DarkTrim'
-        # Front headlamp recessed buckets (strictly in pocket below fender crown)
-        if cy > 1.80 and 0.49 < cz < 0.595 and 0.50 < ax < 0.80 and is_deep_dark:
-            return 'Strada_LampHousing'
-
-        # Crisp plane-split rocker sill carbon skirt line along lower door flank (z < 0.195)
-        if ax > 0.70 and -0.94 < cy < 0.90 and cz < 0.195:
-            return 'Strada_Carbon'
-
-        # Wheelwell cavities: strictly inboard of outer rounded fender lip (ax < 0.845)
-        for ay, wr in ((FRONT_AXLE_Y, FRONT_RADIUS), (REAR_AXLE_Y, REAR_RADIUS)):
-            if abs(cy - ay) < 0.44 and cz < 0.745 and ax < 0.845 and math.hypot(cy - ay, cz - wr) < 0.435:
-                if abs(n.x) < 0.80 or ax < 0.80:
-                    return 'Strada_DarkTrim'
-
-        # Rear fascia & diffuser zones (plane-split along horizontal/angled boundaries -> zero sawtooth edges)
-        if cy < -1.80:
-            if cz >= 0.835:
-                return 'Strada_Paint'
-            if 0.680 <= cz < 0.835 and ax < 0.77:
-                return 'Strada_LampHousing' if 0.705 <= cz <= 0.815 and 0.24 < ax < 0.73 else 'Strada_DarkTrim'
-            if 0.475 <= cz < 0.680:
-                return 'Strada_Paint'
-            diffuser_half_w = 0.64 - 0.30 * max(0.0, cz - 0.325)
-            if 0.325 <= cz < 0.475 and ax < diffuser_half_w:
-                return 'Strada_DarkTrim'
-            if cz < 0.325 and ax < 0.64:
-                return 'Strada_Carbon'
-            return 'Strada_Paint'
-
-        # Rear engine deck air vents/louvers strictly behind rear glass header (cy < -0.92)
-        if -1.78 < cy < -0.92 and cz > 0.76 and ax < 0.48 and (is_trim_slot or (orig_lum < 0.20 and orig_pink < 0.05)):
-            return 'Strada_DarkTrim'
-
-        # Side engine intake pocket ONLY (behind door trailing edge y < -0.52, recessed inside flank)
-        if -1.08 < cy < -0.52 and 0.46 < cz < 0.78 and 0.66 < ax < 0.86 and is_deep_dark:
-            return 'Strada_DarkTrim'
-
-        # Windshield wiper cowl & A-pillar / side window surrounds ONLY around glass openings
-        cowl_y = 1.22 - 0.28 * ax
-        if 0.14 < cy <= cowl_y and cz > 0.765 and ax < 0.79:
-            if cy > 1.12 - 0.28 * ax or ax > 0.50 or is_deep_dark:
-                return 'Strada_DarkTrim'
-        if -0.45 < cy <= 0.46 and cz > 0.795 and 0.48 < ax < 0.80 and is_deep_dark:
-            return 'Strada_DarkTrim'
-
-        return 'Strada_Paint'
-
-    # Extra trim cut planes so cowl, rocker sills, and rear fascia/diffuser edges split cleanly along smooth lines.
-    cowl_cut_planes = [
-        (-0.28, -1.0, 0.0, +1.22),
-        (+0.28, -1.0, 0.0, +1.22),
-    ]
-    rocker_cut_planes = [
-        (0.0, 0.0, +1.0, -0.195),
-    ]
-    rear_cut_planes = [
-        (0.0, 0.0, +1.0, -0.835),
-        (0.0, 0.0, +1.0, -0.680),
-        (0.0, 0.0, +1.0, -0.475),
-        (0.0, 0.0, +1.0, -0.325),
-        (+1.0, 0.0, 0.0, +0.770),
-        (-1.0, 0.0, 0.0, +0.770),
-        (+1.0, 0.0, +0.30, -(0.64 + 0.30 * 0.325)),
-        (-1.0, 0.0, +0.30, -(0.64 + 0.30 * 0.325)),
-        (+1.0, 0.0, 0.0, +0.640),
-        (-1.0, 0.0, 0.0, +0.640),
-    ]
-
-    for f in bm.faces:
-        orig_slot = f[lay_slot] if lay_slot else 0
-        orig_lum = f[lay_lum] if lay_lum else 0.5
-        orig_pink = f[lay_pink] if lay_pink else 0.5
-        n_face = f.normal.copy()
-        poly = [
-            (v.co.copy(), l[uv_lay].uv.copy() if uv_lay else Vector((0.0, 0.0)))
-            for v, l in zip(f.verts, f.loops)
-        ]
-        c = f.calc_center_median()
-
-        # Candidate glass pane clipping ONLY for greenhouse faces (Z > 0.75, -1.65 < Y < 1.25)
-        candidate_panes = []
-        if c.z > 0.75 and -1.65 < c.y < 1.25:
-            if n_face.z > 0.28 and c.y > 0.10:
-                candidate_panes.append(windshield_planes)
-            if n_face.z > 0.35 and c.y < -0.82:
-                candidate_panes.append(rear_glass_planes)
-            for side, sp_planes in side_panes:
-                if side * n_face.x > 0.20 and side * c.x > 0.42:
-                    candidate_panes.append(sp_planes)
-
-        remaining = [poly]
-        for planes in candidate_panes:
-            scraps = []
-            for piece in remaining:
-                if any(all(distance(v, pl) <= 0.0 for v in piece) for pl in planes):
-                    scraps.append(piece)
-                    continue
-                clipped = piece
-                for pl in planes:
-                    clipped, outside = split_poly(clipped, pl)
-                    if len(outside) >= 3:
-                        scraps.append(outside)
-                    if len(clipped) < 3:
-                        break
-                if len(clipped) >= 3:
-                    emit(clipped, 'Strada_Glass')
-            remaining = scraps
-
-        # Split curved hood/cowl boundary
-        if c.z > 0.74 and 0.85 < c.y < 1.40 and abs(c.x) < 0.74:
-            remaining = split_by_planes(remaining, cowl_cut_planes)
-        # Split horizontal side rocker sill boundary
-        if abs(c.x) > 0.68 and -1.00 < c.y < 0.95 and 0.12 < c.z < 0.28:
-            remaining = split_by_planes(remaining, rocker_cut_planes)
-        # Split rear fascia / exhaust bay / diffuser boundaries
-        if c.y < -1.72 and c.z < 0.90:
-            remaining = split_by_planes(remaining, rear_cut_planes)
-
-        for piece in remaining:
-            mat_name = classify_opaque(piece, orig_slot, orig_lum, orig_pink)
-            emit(piece, mat_name)
-
-    bm.free()
-
-    # Assemble clean body mesh with canonical Strada_* materials.
-    mat_order = list(dict.fromkeys(slots))
-    me_out = bpy.data.meshes.new('Strada_Body_Shell')
-    me_out.from_pydata(verts, [], faces)
-    for mname in mat_order:
-        me_out.materials.append(mats[mname])
-    slot_map = {mname: i for i, mname in enumerate(mat_order)}
-    me_out.polygons.foreach_set('material_index', [slot_map[s] for s in slots])
-    me_out.polygons.foreach_set('use_smooth', [s != 'Strada_DarkTrim' for s in slots])
-    uv_out = me_out.uv_layers.new(name='UVMap')
-    uv_out.data.foreach_set('uv', [val for uv in uvs for val in uv])
-    me_out.update()
-
-    # Weld split pieces created along clipping seams, remove any occluded interior-facing
-    # greenhouse backing polys, project crisp tile UVs on Strada_Carbon, and split sharp creases.
-    bm2 = bmesh.new()
-    bm2.from_mesh(me_out)
-    bmesh.ops.remove_doubles(bm2, verts=bm2.verts, dist=0.0003)
-    bm2.normal_update()
-
-    cabin_center = Vector((0.0, -0.15, 0.75))
-    glass_idx = slot_map.get('Strada_Glass', -1)
-    to_remove = []
-    for f in bm2.faces:
-        fc = f.calc_center_median()
-        outward = fc - cabin_center
-        if f.material_index == glass_idx:
-            # Remove any inward-facing glass backing so FrontSide glass never tints cockpit sightlines.
-            if outward.dot(f.normal) < -0.10:
-                to_remove.append(f)
-        elif abs(fc.x) < 0.72 and -1.45 < fc.y < 0.95 and 0.78 < fc.z < 1.15:
-            # Strip downward/inward interior backing walls inside the cabin canopy while preserving
-            # upward-facing exterior cowl/fender surfaces (f.normal.z >= 0.20).
-            if f.normal.z < -0.35 or (f.normal.z < 0.20 and outward.dot(f.normal) < -0.25):
-                to_remove.append(f)
-    if to_remove:
-        bmesh.ops.delete(bm2, geom=to_remove, context='FACES')
-        bm2.normal_update()
-    print(f'STRADA_BACKING_CLEANUP removed={len(to_remove)}')
-
-    project_carbon_uvs_bmesh(bm2, slot_map.get('Strada_Carbon', -1), scale=6.0)
-
-    thresh = math.radians(38.0)
-    sharp_edges = [
-        e for e in bm2.edges
-        if len(e.link_faces) == 2 and (
-            e.link_faces[0].material_index != e.link_faces[1].material_index
-            or e.calc_face_angle(0.0) > thresh
-        )
-    ]
-    if sharp_edges:
-        bmesh.ops.split_edges(bm2, edges=sharp_edges)
-    bm2.normal_update()
-    bm2.to_mesh(me_out)
-    bm2.free()
-
-    body.data = me_out
-    bpy.context.view_layer.update()
-    return body
 
 
 def project_carbon_uvs_bmesh(bm, carbon_idx: int, scale: float = 6.0):
@@ -709,194 +261,200 @@ def project_carbon_uvs_obj(obj, scale: float = 6.0):
     obj.data.update()
 
 
-def cast(obj, origin, direction):
-    ok, loc, n, _ = obj.ray_cast(Vector(origin), Vector(direction))
-    return (loc, n) if ok else (None, None)
+# Stations in the original scan's axle frame. Each row gives longitudinal
+# position, half width, centreline height, canopy half width and shoulder height.
+# Interpolate a common grid so glass, arch lips and paint use the same boundaries.
+SECTIONS = [
+    (-2.02, .865, .831, .48, .818), (-1.91, .927, .844, .47, .856),
+    (-1.68, .968, .838, .45, .877), (-1.32, .986, .90, .45, .903),
+    (-1.05, .975, .962, .47, .895), (-.79, .952, 1.050, .51, .846),
+    (-.60, .922, 1.127, .55, .804), (-.43, .903, 1.164, .57, .77),
+    (-.21, .897, 1.175, .582, .747), (.03, .898, 1.154, .59, .737),
+    (.21, .901, 1.103, .604, .738), (.48, .912, .990, .636, .753),
+    (.80, .931, .829, .67, .791), (.98, .948, .778, .646, .826),
+    (1.26, .966, .727, .558, .847), (1.5, .964, .679, .502, .822),
+    (1.77, .949, .578, .49, .748), (2.04, .906, .518, .45, .638),
+    (2.23, .843, .457, .41, .558), (2.34, .79, .411, .39, .513),
+]
 
 
-def build_optics_and_exhaust(body, mats, col):
-    """Add contoured front aero, C-DRL headlamps, SF90 twin squircle tails, CHMSL & twin exhausts."""
+def section(y):
+    for i, (a, b) in enumerate(zip(SECTIONS, SECTIONS[1:])):
+        if y <= b[0]:
+            l = SECTIONS[max(0, i-1)]
+            r = SECTIONS[min(i+2, len(SECTIONS)-1)]
+            t = (y-a[0]) / (b[0]-a[0])
+            def cubic(j):
+                ma = (b[j]-l[j]) / (b[0]-l[0]) * (b[0]-a[0])
+                mb = (r[j]-a[j]) / (r[0]-a[0]) * (b[0]-a[0])
+                return a[j] + (b[j]-a[j])*t*t*(3-2*t) + t*(1-t)*((1-t)*ma-t*mb)
+            return [cubic(j) for j in range(1, 5)]
+    return SECTIONS[-1][1:]
+
+
+def build_shell(mats, col):
     mb = MeshBuilder()
-    bpy.context.view_layer.update()
+    paint, black, carbon = 'Strada_Paint', 'Strada_DarkTrim', 'Strada_Carbon'
+    glass, piano, grille = 'Strada_Glass', 'Strada_LampHousing', 'Strada_Grille'
+    white, red = 'Strada_Headlamp_Lens', 'Strada_Tail_Lamp'
+    exhaust = []
+    rows = set()
+    for a, b in zip(SECTIONS, SECTIONS[1:]):
+        rows.update(a[0]+(b[0]-a[0])*i/4 for i in range(4))
+    rows.add(2.34)
+    for axle, radius in [(FRONT_AXLE_Y, .394), (REAR_AXLE_Y, .407)]:
+        rows.update(axle + radius * math.cos(math.pi*i/28) for i in range(29))
+        for side in [-1, 1]:
+            rows.add(axle + side*(radius+.012))
+    rows = sorted(rows)
 
-    # ---- 1. Contoured front carbon splitter lip hugging lower bumper + central aero fin
-    splitter_xs = [-0.82, -0.66, -0.42, -0.18, 0.0, 0.18, 0.42, 0.66, 0.82]
-    splitter_front = []
-    splitter_back = []
-    for sx in splitter_xs:
-        loc_bot, _ = cast(body, (sx, 2.02 if abs(sx) > 0.5 else 2.15, 0.0), (0.0, 0.0, 1.0))
-        loc_fwd, _ = cast(body, (sx, 3.5, 0.19), (0.0, -1.0, 0.0))
-        zf = max(0.115, min(0.185, (loc_bot.z - 0.004) if loc_bot else 0.135))
-        yf = (loc_fwd.y + 0.025) if loc_fwd else (2.36 - 0.34 * abs(sx))
-        splitter_front.append((sx, yf, zf))
-        splitter_back.append((sx, yf - 0.22, zf + 0.008))
-    splitter_ring_bot = [(x, y, z) for x, y, z in splitter_front] + [(x, y, z) for x, y, z in reversed(splitter_back)]
-    splitter_ring_top = [(x, y, z + 0.020) for x, y, z in splitter_front] + [(x, y, z + 0.020) for x, y, z in reversed(splitter_back)]
-    mb.loft_solid(
-        [splitter_ring_bot, splitter_ring_top],
-        'Strada_Carbon', cap_start_mat='Strada_Carbon', cap_end_mat='Strada_Carbon',
-    )
-    mb.box(0.0, 2.22, 0.24, 0.022, 0.24, 0.18, 'Strada_Carbon', bevel=0.006)  # central intake splitter fin
-
-    # ---- 2. Side carbon aero rocker blades + side intake divider fins
-    for s in (-1, 1):
-        mb.box(s * 0.87, -0.02, 0.145, 0.075, 1.62, 0.024, 'Strada_Carbon', bevel=0.008)
-        mb.box(s * 0.77, -0.58, 0.65, 0.045, 0.18, 0.016, 'Strada_Carbon', bevel=0.005)
-
-    # ---- 3. Front headlamps: recessed gloss-black bucket + twin LED projectors + C-DRL signature blades
-    def front_surface(x, z, offset=0.006):
-        loc, n = cast(body, (x, 3.5, z), (0.0, -1.0, 0.0))
-        if not loc:
-            return None
-        return loc + n.normalized() * offset
-
-    for s in (-1, 1):
-        # Gloss-black recessed lamp pocket ribbon across fender
-        stations = []
-        for k in range(11):
-            t = k / 10.0
-            x = s * (0.48 + 0.30 * t)
-            zc = 0.525 + 0.055 * t
-            h = 0.055 - 0.012 * t
-            top = front_surface(x, zc + h * 0.5, 0.004)
-            bot = front_surface(x, zc - h * 0.5, 0.004)
-            if top and bot:
-                stations.append((top, bot))
-        if len(stations) >= 2:
-            rings = []
-            for top, bot in stations:
-                r = [
-                    tuple(top + Vector((0, 0.006, 0))),
-                    tuple(bot + Vector((0, 0.006, 0))),
-                    tuple(bot - Vector((0, 0.014, 0))),
-                    tuple(top - Vector((0, 0.014, 0))),
-                ]
-                rings.append(r if s > 0 else list(reversed(r)))
-            mb.loft_solid(rings, 'Strada_LampHousing', cap_start_mat='Strada_LampHousing', cap_end_mat='Strada_LampHousing')
-
-        # Twin compact LED projector lenses
-        for px, pz, pr in ((0.57, 0.535, 0.017), (0.65, 0.550, 0.016)):
-            hit = front_surface(s * px, pz, 0.007)
-            if hit:
-                mb.lathe(
-                    (hit.x, hit.y - 0.008, hit.z),
-                    (hit.x, hit.y + 0.008, hit.z),
-                    [(0.0, pr + 0.004), (1.0, pr + 0.003)],
-                    'Strada_LampHousing', segs=16,
-                )
-                mb.lathe(
-                    (hit.x, hit.y + 0.005, hit.z),
-                    (hit.x, hit.y + 0.013, hit.z),
-                    [(0.0, pr), (0.7, pr * 0.85), (1.0, pr * 0.45)],
-                    'Strada_Headlamp_Lens', segs=16,
-                )
-
-        # Signature C-shaped DRL blade sweeping along upper & outer corner
-        drl_coords = [
-            (0.49, 0.552), (0.56, 0.564), (0.64, 0.578), (0.72, 0.592),
-            (0.77, 0.586), (0.78, 0.562), (0.75, 0.538),
-        ]
-        drl_pts = []
-        for dx, dz in drl_coords:
-            p = front_surface(s * dx, dz, 0.010)
-            if p:
-                drl_pts.append(tuple(p))
-        if len(drl_pts) >= 2:
-            mb.tube_path(drl_pts, 0.0045, 'Strada_Headlamp_Lens', segs=6)
-
-    # ---- 4. Rear fascia: twin SF90 squircle LED rings, reverse lamps, active carbon lip, CHMSL, diffuser, twin exhausts
-    def rear_surface(x, z, offset=0.006):
-        loc, n = cast(body, (x, -3.5, z), (0.0, 1.0, 0.0))
-        if not loc:
-            return None
-        return loc + n.normalized() * offset
-
-    def squircle_pts(cx, cz, hw, hh, y_bias=0.010):
-        pts = []
-        steps = 20
-        for i in range(steps + 1):
-            a = math.tau * i / steps
-            ca, sa = math.cos(a), math.sin(a)
-            dx = math.copysign(abs(ca) ** 0.55, ca) * hw
-            dz = math.copysign(abs(sa) ** 0.55, sa) * hh
-            p = rear_surface(cx + dx, cz + dz, y_bias)
-            if p:
-                pts.append(tuple(p))
+    def ring(y):
+        width, height, top, shoulder = section(y)
+        # Sweep the nose back into the wheelarches. The tail has a tighter return.
+        sweep = -.395*max(0, (y-1.73)/.61)**1.6 + .135*max(0, (-y-1.72)/.30)**1.5
+        def p(x, z):
+            return (x, y+sweep*x*x, z)
+        crown = min(.052, max(.012, (height-shoulder)*.15))
+        sill = min(.775, width*.83)
+        waist = min(shoulder, height-.055)
+        if y > .8:
+            waist += .12 * min(1, (y-.8)/.36) * max(0, 1-abs(y-1.32)/.76)
+        pts = [p(top*u, height-crown*u*u) for u in [0,.25,.5,.72,.88,1]]
+        pts += [p(top+.024, height-crown-.008),
+                p((top+sill)*.5+.021, (height-crown+waist)*.5),
+                p(sill, waist), p(sill+.024, waist-.009),
+                p((sill+width)*.5, (shoulder+waist)*.5+.006),
+                p(width-.072, shoulder), p(width-.035, shoulder-.014)]
+        # Keep the arch circular even through the side's hollow lower scallop.
+        axle, r, wheel = (FRONT_AXLE_Y, .394, FRONT_RADIUS) if y>0 else (REAR_AXLE_Y, .407, REAR_RADIUS)
+        dy = abs(y-axle)
+        edge = .142 + .129*max(0, (-y-1.70)/.32)
+        if dy <= r+1e-6:
+            edge = wheel + math.sqrt(max(0, r*r-dy*dy))
+        flare = max(0, min(1, (r+.11-dy)/.11))
+        z = shoulder-.035
+        for u, inset in [(0,.012),(.10,0),(.27,.003),(.50,.025),(.76,.055),(.94,.036),(1,.025)]:
+            pts.append(p(width-inset*(1-flare*.9), z+(edge-z)*u))
+        # Taper the liner down on the inboard side so it stays under the low bonnet.
+        liner_z = max(.14, edge - .002 - (.06*flare if y > 0 else 0))
+        pts += [p(width-.055, edge-.002), p(.635,liner_z)]
         return pts
 
-    # Full-width gloss-black rear fascia bezel framing the 4 squircles + reverse lamps
-    fascia_pts = []
-    for fx in [-0.74, -0.58, -0.40, -0.20, 0.0, 0.20, 0.40, 0.58, 0.74]:
-        p = rear_surface(fx, 0.768, 0.001)
-        fascia_pts.append((fx, p.y if p else -1.98))
-    mb.loft_solid(
-        [[(x, y + dy, z) for x, y in fascia_pts] for dy, z in ((0.03, 0.725), (0.03, 0.810), (-0.006, 0.806), (-0.006, 0.729))],
-        'Strada_LampHousing', cap_start_mat='Strada_LampHousing', cap_end_mat='Strada_LampHousing',
-    )
-    for s in (-1, 1):
-        # Twin squircle tail rings per side (inboard + outboard)
-        for tx, tz in ((s * 0.41, 0.768), (s * 0.61, 0.764)):
-            ring_pts = squircle_pts(tx, tz, 0.064, 0.028, 0.011)
-            if len(ring_pts) >= 4:
-                mb.tube_path(ring_pts, 0.0062, 'Strada_Tail_Lamp', segs=6)
-        # Inboard white reverse lamp element
-        rev = rear_surface(s * 0.25, 0.768, 0.009)
-        if rev:
-            mb.box(rev.x, rev.y, rev.z, 0.044, 0.014, 0.020, 'Strada_Reverse_Lamp', bevel=0.004)
+    shapes = [ring(y) for y in rows]
+    for side in [-1, 1]:
+        def reflect(p):
+            return (p[0]*side, p[1], p[2])
+        def panel(points, mat, normal):
+            pts = [reflect(p) for p in points]
+            uv = None
+            if mat == grille:
+                uv = [(p[0]*7.5,p[2]*8.5) for p in pts]
+            mb.add_oriented_face(pts, mat, reflect(normal), uv_coords=uv)
+        def line(points, radius, mat):
+            mb.tube_path([reflect(p) for p in points], radius, mat, segs=6)
+        for i, (a,b) in enumerate(zip(shapes, shapes[1:])):
+            y = (rows[i]+rows[i+1])/2
+            for j in range(len(a)-1):
+                mat = paint
+                if j < 5:
+                    if .03 < y < .98 or -1.68 < y < -.60:
+                        mat = glass
+                elif j < 9 and -.64 < y < .98:
+                    mat = glass if 6 <= j <= 7 and -.50 < y < .795 else piano
+                    if j == 5 and y < .795:
+                        mat = paint
+                elif j >= 19:
+                    mat = black
+                elif j == 18 and abs(y) < .85:
+                    mat = carbon
+                pts = [a[j],a[j+1],b[j+1],b[j]]
+                mb._raw_face(pts if side>0 else list(reversed([reflect(v) for v in pts])),mat)
+            panel([a[-1],b[-1],(.635,rows[i+1],.14),(.635,rows[i],.14)],black,(1,0,0))
+        for shape, direction in [(shapes[0],-1),(shapes[-1],1)]:
+            # Wrap a vertical fascia across the swept end of each half-shell.
+            for j in range(14):
+                a,b = shape[j:j+2]
+                panel([a,b,(*b[:2],shape[-2][2]),(*a[:2],shape[-2][2])],paint,(0,direction,0))
+        # Glazing seals, intake above the door cut and contoured side skirts.
+        for j, end in [(5,.03),(8,.86)]:
+            line([a[j] for y,a in zip(rows,shapes) if -.57 <= y <= end],.008,black)
+        line([a[5] for y,a in zip(rows,shapes) if -1.68 <= y <= -.59],.012,piano)
+        for y in [-.5,.68]:
+            a = ring(y)
+            line([(x+.002,v,z) for x,v,z in a[13:19]],.003,black)
+        line([(section(y)[0]-.033,y,.178) for y in [-.5,-.3,.15,.45,.68]],.0035,black)
+        line([(.918,-.36,.662),(.909,-.245,.655)],.009,piano)
+        mb.box(side*.87,.0,.135,.135,1.756,.038,carbon,bevel=.012)
+        panel([(.951,-.798,.69),(.937,-.60,.57),(.914,-.18,.698),(.956,-.78,.821)],piano,(1,0,0))
+        line([(.964,-.80,.814),(.93,-.5,.762),(.914,-.18,.698)],.014,paint)
+        mb.bar((side*.773,.50,.753),(side*.972,.46,.835),.019,black)
+        mb.lathe((side*.914,.46,.85),(side*1.106,.46,.866),
+                 [(0,.018),(.25,.043),(.72,.043),(.94,.029),(1,.012)], paint, segs=12)
+        mb.box(side*1.010,.426,.854,.148,.022,.053,'Strada_Exhaust_Tip',bevel=.009,rot_z=side*.13)
 
-    # Rear decklip active carbon spoiler blade + center CHMSL brake bar
-    lip_pts = [(-0.62, -1.91), (-0.36, -1.98), (0.0, -2.01), (0.36, -1.98), (0.62, -1.91)]
-    mb.loft_solid(
-        [[(x, y - 0.03, 0.922), (x, y + 0.04, 0.916), (x, y + 0.04, 0.930), (x, y - 0.03, 0.935)] for x, y in lip_pts],
-        'Strada_Carbon', cap_start_mat='Strada_Carbon', cap_end_mat='Strada_Carbon',
-    )
-    chmsl_y = -2.042
-    chmsl_z = 0.926
-    mb.box(0.0, chmsl_y, chmsl_z, 0.36, 0.014, 0.016, 'Strada_Tail_Lamp', bevel=0.003)
+        def nose(x, z, depth=.009):
+            return (x,2.34-.395*x*x+depth,z)
+        # Air inlets and signature C-shaped light strips. Follow the nose sweep.
+        for inner,outer in [(0,.37),(.454,.765)]:
+            for i in range(8):
+                def band(t):
+                    x = inner + (outer-inner)*t
+                    if inner == 0:
+                        return [nose(x,.161+.030*t*t),nose(x*.87,.267+.048*t*t)]
+                    return [nose(x,.169+.058*t*t),nose(x-.045*(1-t),.36-.020*t)]
+                panel(band(i/8)+band((i+1)/8)[::-1],grille,(0,1,0))
+        for i in range(12):
+            x = .78*i/12
+            panel([nose(x,.14,.036),nose(x+.065,.14,.036),nose(x+.065,.14,-.15),nose(x,.14,-.15)],carbon,(0,0,1))
+        line([nose(i*.065,.145,.032) for i in range(13)],.014,carbon)
+        for i in range(12):
+            def lamp(t):
+                x = .435+.326*t
+                return [nose(x,.396+.025*t),nose(x,.425+.055*t)]
+            panel(lamp(i/12)+lamp((i+1)/12)[::-1],piano,(0,1,0))
+        line([nose(.45+.038*i,.425+.006*i,.018) for i in range(9)]+
+             [nose(.754,.418,.018),nose(.742,.404,.018),nose(.61,.397,.018)],.0075,white)
+        for x in [.576,.615,.654]:
+            mb.bar(reflect(nose(x,.424,.012)),reflect(nose(x,.424,.022)),.010,white,segs=10)
+        # Bonnet shut line follows the loft so it cannot float over the front deck.
+        line([a[3] for y,a in zip(rows,shapes) if .98 <= y <= 2.04][::4],.0016,black)
 
-    # Contoured rear carbon diffuser base tray + 6 strakes tucked flush under rear bumper
-    diff_xs = [-0.56, -0.36, -0.14, 0.0, 0.14, 0.36, 0.56]
-    diff_rear = []
-    diff_fwd = []
-    for dx in diff_xs:
-        p = rear_surface(dx, 0.24, 0.0)
-        yr = (p.y - 0.008) if p else (-1.94 + 0.10 * abs(dx))
-        diff_rear.append((dx, yr))
-        diff_fwd.append((dx, yr + 0.30))
-    mb.loft_solid(
-        [
-            [(x, y, 0.132) for x, y in diff_rear] + [(x, y, 0.132) for x, y in reversed(diff_fwd)],
-            [(x, y, 0.152) for x, y in diff_rear] + [(x, y, 0.152) for x, y in reversed(diff_fwd)],
-        ],
-        'Strada_Carbon', cap_start_mat='Strada_Carbon', cap_end_mat='Strada_Carbon',
-    )
-    for sx in (-0.48, -0.32, -0.13, 0.13, 0.32, 0.48):
-        p = rear_surface(sx, 0.26, 0.0)
-        yr = (p.y - 0.010) if p else (-1.94 + 0.10 * abs(sx))
-        mb.loft_solid(
-            [
-                [(sx - 0.007, yr + 0.28, 0.132), (sx + 0.007, yr + 0.28, 0.132), (sx + 0.007, yr + 0.28, 0.28), (sx - 0.007, yr + 0.28, 0.28)],
-                [(sx - 0.007, yr, 0.132), (sx + 0.007, yr, 0.132), (sx + 0.007, yr + 0.03, 0.26), (sx - 0.007, yr + 0.03, 0.26)],
-            ],
-            'Strada_Carbon', cap_start_mat='Strada_Carbon', cap_end_mat='Strada_Carbon',
-        )
-
-    # Twin high-mounted upper-diffuser SF90 exhaust cannons (Strada_Exhaust_Tip + Strada_Exhaust_Bore)
-    exhaust_tips_blender = []
-    for sx in (-0.215, +0.215):
-        ey, ez = -2.065, 0.412
-        mb.hollow_pipe((sx, ey + 0.14, ez), (sx, ey, ez), 0.054, 0.043, 'Strada_Exhaust_Tip', 'Strada_Exhaust_Bore', segs=24)
-        exhaust_tips_blender.append((sx, ey, ez))
-
-    details = mb.to_object('Strada_Details', mats, col, sharp_angle_deg=42)
-    project_carbon_uvs_obj(details, scale=6.0)
-    for o in bpy.context.view_layer.objects:
-        o.select_set(False)
-    details.select_set(True)
-    body.select_set(True)
-    bpy.context.view_layer.objects.active = body
-    bpy.ops.object.join()
-    return body, exhaust_tips_blender, (0.0, chmsl_y, chmsl_z)
+        def tail(x,z,depth=.008):
+            return (x,-2.02+.135*x*x-depth,z)
+        # Four rounded rectangles on a gloss black band, above high exhausts.
+        for i in range(16):
+            x = i*.052
+            for lo,hi,mat in [(.625,.785,piano),(.228+.048*x,.358+.092*x,carbon),(.386+.095*x,.574+.035*x,grille)]:
+                panel([tail(x,lo),tail(x+.052,lo),tail(x+.052,hi),tail(x,hi)],mat,(0,-1,0))
+        def rounded(u):
+            return math.copysign(abs(u)**.54,u)
+        for cx in [.478,.697]:
+            line([tail(cx+.084*rounded(math.cos(a)),.705+.041*rounded(math.sin(a)),.022)
+                  for a in [math.tau*i/24 for i in range(25)]],.0105,red)
+        line([tail(.359,.685,.016),tail(.315,.685,.016)],.008,'Strada_Reverse_Lamp')
+        # Thick trailing edge returns into the rear deck.
+        for i in range(12):
+            def lip(x):
+                return [tail(x,.802,.012),tail(x,.843,.025),tail(x,.854,-.092)]
+            a,b = lip(.066*i),lip(.066*(i+1))
+            panel([a[0],b[0],b[1],a[1]],paint,(0,-1,0))
+            panel([a[1],b[1],b[2],a[2]],carbon,(0,0,1))
+        mb.box(side*.38,-1.85,.226,.76,.35,.048,carbon,bevel=.012,rot_x=-.21)
+        for x in [.19,.42,.645,.795]:
+            mb.box(side*x,-1.854+.1*x*x,.199,.014,.418,.135,carbon,bevel=.005,rot_x=-.12)
+        end = (side*.239,-2.078,.528)
+        exhaust.append(end)
+        mb.hollow_pipe((side*.239,-1.943,.528),end,.075,.063,'Strada_Exhaust_Tip','Strada_Exhaust_Bore',segs=32)
+        mb.bar((side*.239,-2.038,.528),(side*.239,-2.043,.528),.063,'Strada_Exhaust_Bore',segs=24)
+    mb.box(0,0,.139,1.14,3.99,.018,carbon,bevel=.004)
+    mb.box(0,-2.04,.459,.292,.028,.10,black,bevel=.009)
+    mb.box(0,-2.056,.459,.266,.008,.073,'Strada_Exhaust_Tip',bevel=.003)
+    # Dark bulkheads behind the clear front and rear screens close the tub.
+    mb.box(0,.845,.688,1.45,.27,.105,black,bevel=.024)
+    mb.box(0,-.736,.70,1.32,.087,.465,black,bevel=.026)
+    body = mb.to_object('body',mats,col,sharp_angle_deg=38)
+    project_carbon_uvs_obj(body)
+    return body, exhaust, (0,-2.06,.84)
 
 
 def wheel_ring(cx, cy, cz, radius, tilt):
@@ -918,16 +476,16 @@ def build_exterior_cabin(mats, col):
     mb.box(0.0, -0.72, 0.58, 1.32, 0.08, 0.64, I, bevel=0.02)
 
     # Sculpted Italian supercar dashboard cowl (Alcantara wrap + carbon driver binnacle & console bridge)
-    mb.box(0.0, 0.64, 0.77, 1.36, 0.34, 0.16, I, bevel=0.04)
-    mb.box(0.0, 0.61, 0.85, 1.32, 0.28, 0.04, A, bevel=0.014)
-    mb.box(-0.36, 0.50, 0.90, 0.36, 0.18, 0.09, A, bevel=0.03)     # driver binnacle hood
-    mb.box(-0.36, 0.43, 0.88, 0.30, 0.02, 0.07, C, bevel=0.005)     # gauge cluster bezel
+    mb.box(0.0, 0.64, 0.700, 1.36, 0.34, 0.12, I, bevel=0.04)
+    mb.box(0.0, 0.61, 0.766, 1.32, 0.28, 0.04, A, bevel=0.014)
+    mb.box(-0.36, 0.50, 0.82, 0.36, 0.18, 0.09, A, bevel=0.03)     # driver binnacle hood
+    mb.box(-0.36, 0.43, 0.80, 0.30, 0.02, 0.07, C, bevel=0.005)     # gauge cluster bezel
     mb.box(0.0, 0.50, 0.69, 0.22, 0.16, 0.24, C, bevel=0.02)        # center stack
     mb.box(0.0, 0.10, 0.45, 0.20, 0.86, 0.16, C, bevel=0.025)       # carbon center bridge tunnel
     mb.box(0.0, -0.22, 0.54, 0.17, 0.32, 0.04, A, bevel=0.015)      # center armrest
 
     # F1-inspired flat-bottom steering wheel + carbon shift paddles (left-hand drive)
-    cx, cy, cz, tilt = -0.36, 0.33, 0.82, 0.34
+    cx, cy, cz, tilt = -0.36, 0.33, 0.74, 0.34
     mb.tube_path(wheel_ring(cx, cy, cz, 0.165, tilt), 0.016, A, segs=8)
     c = Vector((cx, cy, cz))
     mb.lathe(tuple(c + Vector((0, 0.028, 0.01))), tuple(c - Vector((0, 0.022, 0.008))), [(0, 0.052), (1, 0.048)], C, segs=16)
@@ -942,10 +500,10 @@ def build_exterior_cabin(mats, col):
         mb.box(sx, -0.18, 0.38, 0.40, 0.48, 0.09, A, bevel=0.03)
         for e in (-1, 1):
             mb.box(sx + e * 0.19, -0.18, 0.43, 0.065, 0.46, 0.11, A, bevel=0.025)
-            mb.box(sx + e * 0.18, -0.45, 0.72, 0.070, 0.12, 0.46, A, bevel=0.025, rot_x=0.22)
+            mb.box(sx + e * 0.18, -0.45, 0.72, 0.070, 0.12, 0.46, E, bevel=0.025, rot_x=0.22)
         mb.box(sx, -0.46, 0.71, 0.34, 0.09, 0.54, A, bevel=0.035, rot_x=0.22)
         mb.box(sx, -0.52, 0.71, 0.38, 0.04, 0.52, C, bevel=0.015, rot_x=0.22)     # carbon seat back shell
-        mb.box(sx, -0.52, 1.00, 0.23, 0.10, 0.15, A, bevel=0.035, rot_x=0.22)    # headrest
+        mb.box(sx, -0.52, .985, 0.23, 0.10, 0.15, A, bevel=0.035, rot_x=0.22)    # headrest
         mb.box(s * 0.72, -0.04, 0.65, 0.05, 0.92, 0.28, I, bevel=0.02)            # door card
         mb.box(s * 0.69, -0.02, 0.72, 0.014, 0.68, 0.07, A, bevel=0.006)
 
@@ -1119,15 +677,14 @@ def strip_opaque_alpha_mode(glb_path: Path):
 
 
 def build_and_export(maps_dir: Path, out_glb: Path, out_blend: Path):
-    body = load_and_normalize_body(SRC_GLB)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = make_materials(maps_dir)
 
     scene = bpy.context.scene
     scene.name = 'Strada_V8'
     col = scene.collection
 
-    body = split_glass_and_trim(body, mats)
-    body, exhaust_tips_bl, chmsl_bl = build_optics_and_exhaust(body, mats, col)
+    body, exhaust_tips_bl, chmsl_bl = build_shell(mats, col)
     cabin = build_exterior_cabin(mats, col)
 
     wheels = [

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stradaSurfaces, stradaDash, stradaWheel, stradaDisplay, drawStradaDisplay } from './StradaCockpit.js';
 import { rallyPart, textureRallySurface } from './RallyKit.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -118,11 +119,11 @@ export const STYLES = Object.freeze({
   },
   // Mid-engine supercar (Strada V8): low-roof dark Alcantara cabin, Rosso accents, GT wheel and paddle shift.
   supercar: {
-    scale: 0.84, y: 0.055, z: 0.04, eye: { x: DRIVER_X, y: 1.075, z: 0.29 }, headPitch: -0.075,
+    scale: 0.84, y: 0.055, z: 0.04, eye: { x: DRIVER_X, y: 1.075, z: 0.35 }, headPitch: -0.115,
     dash: 0x1a1c20, trim: 0x26282e, headliner: 0x1a1c20, carpet: 0x121316, seat: 0x181a1e, seatAccent: 0xc81e1e,
-    cage: null, cageLayout: null, strip: false, extinguisher: false, seatType: 'race',
-    wheelType: 'gt', wheelStripe: null, rim: 0x1a1c20, spoke: 0x2c2f36,
-    shifter: 'paddles', handbrake: 'button', cluster: 'race', aux: null,
+    cage: null, cageLayout: null, strip: false, extinguisher: false, seatType: 'sport',
+    wheelType: 'sport', wheelStripe: null, rim: 0x1a1c20, spoke: 0x2c2f36,
+    shifter: 'paddles', handbrake: 'button', cluster: 'strada', aux: null,
     sleeve: 0x18191b, cuff: 0x0d0d0d, glove: 0x121212, gloveAccent: 0xc81e1e,
   },
 });
@@ -230,6 +231,8 @@ export class Cockpit extends THREE.Group {
       textureRallySurface(metal, 'Steel');
       textureRallySurface(red, 'Webbing');
     }
+    const strada = st.cluster === 'strada';
+    if (strada) stradaSurfaces(this, { dash, trim, seat, suede, red, spokeMetal });
     this.cageMaterial = cage;
     this.rearHidden = new Set([seat, seatShell, cage]);
 
@@ -294,15 +297,19 @@ export class Cockpit extends THREE.Group {
     }
     // Steering column shroud.
     this.add_(tube(V(driverX, 0.7, -0.42), V(driverX, st.uprightDash ? 0.71 : 0.735, -0.25), 0.045, 12), trim);
-    // Centre stack, switch panel with a red ignition button and toggles.
-    this.add_(this.boxGeo(0.28, 0.32, 0.06, 0.0, 0.6, -0.33, 0, 0, 0, st.uprightDash ? 0.024 : 0), trim);
-    this.add_(this.boxGeo(0.22, 0.05, 0.012, 0.0, 0.53, -0.297), pad);
-    for (let i = 0; i < 4; i += 1) this.add_(this.boxGeo(0.014, 0.03, 0.02, -0.07 + i * 0.03, 0.47, -0.293), metal);
-    const button = new THREE.CylinderGeometry(0.018, 0.018, 0.02, 14);
-    button.rotateX(Math.PI / 2);
-    button.translate(0.08, 0.47, -0.292);
-    this.add_(button, st.shifter === 'sequential' ? red : pad);
-    if (st.screen) this.buildScreen(st.screen, pad);
+    if (strada) {
+      stradaDash(this, { dash, trim, metal, pad, red });
+    } else {
+      // Centre stack, switch panel with a red ignition button and toggles.
+      this.add_(this.boxGeo(0.28, 0.32, 0.06, 0.0, 0.6, -0.33, 0, 0, 0, st.uprightDash ? 0.024 : 0), trim);
+      this.add_(this.boxGeo(0.22, 0.05, 0.012, 0.0, 0.53, -0.297), pad);
+      for (let i = 0; i < 4; i += 1) this.add_(this.boxGeo(0.014, 0.03, 0.02, -0.07 + i * 0.03, 0.47, -0.293), metal);
+      const button = new THREE.CylinderGeometry(0.018, 0.018, 0.02, 14);
+      button.rotateX(Math.PI / 2);
+      button.translate(0.08, 0.47, -0.292);
+      this.add_(button, st.shifter === 'sequential' ? red : pad);
+      if (st.screen) this.buildScreen(st.screen, pad);
+    }
     // Rear-view mirror.
     const mirrorLift = st.uprightDash ? 0.074 : 0;
     this.add_(this.boxGeo(0.2, 0.058, 0.022, 0.0, 1.17 + mirrorLift, -0.26, -0.12), pad);
@@ -312,7 +319,9 @@ export class Cockpit extends THREE.Group {
     // ---- pillars, header, roof lining, doors
     for (const side of [-1, 1]) {
       // The ROXX shell already carries both windscreen pillars at their true rake.
-      if (!st.uprightDash || this.paint) {
+      if (strada) {
+        this.add_(tube(V(side * .89,.81,-1.00), V(side * .69,1.247,-.038), .035, 12), dash);
+      } else if (!st.uprightDash || this.paint) {
         this.add_(tube(V(side * 0.75, 0.83, -0.79), V(side * 0.635, 1.245, -0.15), 0.038, 8), trim);
       }
       this.add_(this.boxGeo(0.06, 0.45, 0.07, side * 0.7, 1.05, 0.34), trim); // B-pillar
@@ -329,7 +338,8 @@ export class Cockpit extends THREE.Group {
       this.add_(this.boxGeo(0.04, 0.8, 0.7, side * 0.75, 0.7, 0.72), dash);
     }
     const ceilingLift = st.uprightDash ? 0.106 : 0;
-    this.add_(this.boxGeo(1.28, 0.05, 0.06, 0, 1.235 + ceilingLift, -0.15), trim);
+    if (strada) this.add_(this.boxGeo(1.52, .05, .15, 0, 1.235, -.091), dash);
+    else this.add_(this.boxGeo(1.28, 0.05, 0.06, 0, 1.235 + ceilingLift, -0.15), trim);
     this.add_(this.boxGeo(1.3, 0.02, 1.2, 0, 1.252 + ceilingLift, 0.45), headliner);
     this.add_(this.boxGeo(1.56, 0.03, 1.8, 0, 0.13, -0.05), carpet);
     if (this.styleName === 'drift') {
@@ -467,13 +477,15 @@ export class Cockpit extends THREE.Group {
 
     // ---- steering wheel: mount (tilt) -> spin (turns with the steering)
     this.wheelMount = new THREE.Group();
-    this.wheelMount.position.set(driverX, st.uprightDash ? 0.71 : 0.745, -0.2);
+    this.wheelMount.position.set(driverX, st.uprightDash ? 0.71 : 0.745, strada ? -.265 : -.2);
     this.wheelMount.rotation.x = -0.42;
     this.add(this.wheelMount);
     this.wheel = new THREE.Group();
     this.wheelMount.add(this.wheel);
     const dish = st.wheelType === 'dish' ? 0.06 : 0.025;
-    if (st.wheelType === 'gt') {
+    if (strada) {
+      stradaWheel(this, { suede, trim, metal, red, pad, marigold });
+    } else if (st.wheelType === 'gt') {
       // Flattened upper/lower rim, thumb grips and carbon multifunction face.
       const rim = GT_RIM;
       for (let i = 0; i < rim.length; i++) {
@@ -594,10 +606,12 @@ export class Cockpit extends THREE.Group {
     this.leverTopLocal = V(0, 0.31, 0);
 
     // ---- gauges: the main cluster (tacho, speed, gear, shift lights) and a three-dial pod
-    this.cluster = canvasTexture(512, 208);
+    this.cluster = strada ? canvasTexture(768, 288) : canvasTexture(512, 208);
     this.textures.push(this.cluster.texture);
     const clusterMaterial = this.mat({ map: this.cluster.texture, toneMapped: false }, true);
-    if (st.cluster === 'race') {
+    if (strada) {
+      stradaDisplay(this, driverX, clusterMaterial, trim);
+    } else if (st.cluster === 'race') {
       // 10.3-inch diagonal in finished chassis space.
       this.add_(this.boxGeo(.281,.135,.030,driverX,.918,-.383,-.20,0,0,.011), trim);
       this.mesh(new THREE.PlaneGeometry(.262,.119).rotateX(-.20).translate(driverX,.918,-.364), clusterMaterial);
@@ -850,6 +864,10 @@ export class Cockpit extends THREE.Group {
     const c = Math.cos(angle);
     // In the mount frame (not spun): point on the rim and the rim tangent there.
     let radius = WHEEL_RADIUS;
+    if (this.style.wheelType === 'sport') {
+      const vertical = Math.cos(angle - this.wheelTurn);
+      radius = Math.min(radius, (vertical > 0 ? .144 : .137) / Math.abs(vertical));
+    }
     if (this.style.wheelType === 'gt') {
       // Intersect the hand's ray with the rotated polygonal grip. Sliding hands
       // stay on the short top/bottom edges even at full steering lock.
@@ -907,6 +925,7 @@ export class Cockpit extends THREE.Group {
   }
 
   drawCluster(state) {
+    if (this.style.cluster === 'strada') return drawStradaDisplay(this, state);
     if (this.style.cluster === 'race') return this.drawRaceDisplay(state);
     if (this.style.cluster === 'twin') return this.drawTwinDisplay(state);
     const { context: c, texture } = this.cluster;

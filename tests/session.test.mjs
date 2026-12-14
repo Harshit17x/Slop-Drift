@@ -597,7 +597,11 @@ function makeAudioStub() {
   const param = (value = 0) => ({
     value,
     setValueAtTime(v) { this.value = v; return this; },
-    setTargetAtTime(v) { this.value = v; return this; },
+    setTargetAtTime(v, time) {
+      if (time === 0) this.immediate = v; // Before the scheduled watchdog fade.
+      this.value = v;
+      return this;
+    },
     linearRampToValueAtTime(v) { this.value = v; return this; },
     exponentialRampToValueAtTime(v) { this.value = v; return this; },
     cancelScheduledValues() { return this; },
@@ -806,6 +810,18 @@ test('AudioEngine: per-car profiles drive the synth layer without per-frame node
       near(g.synthPeak.frequency.value, sound.synth.exhaust[0], 1e-9, `${id} pipe resonance`);
       assert(g.onBus.gain.value <= sound.synth.sample + 1e-9, `${id} recorded loops scaled to their share`);
       assert(g.synthLevel.gain.value > 0, `${id} synth audible`);
+      if (id === 'strada') {
+        audio.update(1 / 60, { ...calm, gear: 'R', rpm: 1100, speed: 4 });
+        assert(g.engineAmp.gain.immediate === 0 && g.turboGain.gain.immediate === 0, 'electric reverse silences the V8 and turbo');
+        assert(g.whineGain.gain.immediate > 0, 'reverse motor audible');
+        audio.update(1 / 60, { ...calm, gear: 2, speed: 25 });
+        const motorHz = g.whineOscA.frequency.value;
+        assert(g.engineAmp.gain.immediate > 0 && g.whineGain.gain.immediate > 0, 'hybrid drive resumes');
+        audio.update(1 / 60, { ...calm, gear: 3, speed: 25, rpm: 3300 });
+        near(g.whineOscA.frequency.value, motorHz, 1e-9, 'motor pitch follows road speed through shifts');
+        audio.update(1 / 60, { ...calm, gear: 6, speed: 60 });
+        assert(g.whineGain.gain.immediate === 0, 'front motor whine fades at the assist cutoff');
+      }
       // Lift at boost, anti-lag, shifts and nitro on / off: must not throw.
       audio.update(1 / 60, audioState({ rpmMax, rpm: rpmMax * 0.9, throttle: 1, shifted: true, gear: 4 }), { boosting: true });
       audio.update(1 / 60, audioState({ rpmMax, rpm: rpmMax * 0.85, throttle: 0, shifted: false }), { boosting: false });

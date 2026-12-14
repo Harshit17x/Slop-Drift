@@ -70,73 +70,90 @@ export const MODES = Object.freeze([
   Object.freeze({ id: 'roam', label: 'Free Roam', tagline: 'Explore the whole mountain', route: 'loop', laps: 0 }),
 ]);
 
-// Career, replays and party previews also need the local event names before the world loads.
-const LUNAR_EVENTS = Object.freeze({
-  sprint: { label: 'Earthrise Sprint', tagline: '5 km · one lap from Tranquility Base' },
-  circuit: { label: 'Double Orbit', tagline: 'Two laps · 10 km across the Moon' },
-  drift: { label: 'Crater Drift', tagline: '120 s · link slides through the banked bowls' },
-  roam: { label: 'Lunar Expedition', tagline: 'Explore the craters and relay stations' },
+// The stage picker, career and party previews need the same names even before a world loads.
+const MAP_EVENTS = Object.freeze({
+  apex: {
+    sprint: { label: 'Endurance Loop', tagline: 'Solo lap' },
+    gp: { label: 'Grand Prix Loop', tagline: 'Solo lap' },
+    bowl: { label: 'Stadium Loop', tagline: 'Solo lap' },
+    roam: { tagline: 'Explore the circuit and paddock' },
+  },
+  tokyo: {
+    sprint: { label: 'Tokyo Midnight Circuit', tagline: '5 km · Minato and Electric Town' },
+    circuit: { label: 'Midnight Endurance', tagline: 'Two laps of Tokyo' },
+    roam: { label: 'City Explorer', tagline: 'Explore districts and collect night photographs' },
+  },
+  fujimi: {
+    sprint: { label: 'Fujimi Rally', tagline: '2.5 km · one lap under Mount Fuji' },
+    circuit: { label: 'Fujimi Endurance', tagline: 'Two laps · 5 km' },
+    drift: { label: 'Clipping Zone Attack', tagline: '120 s · drift through the glowing zones' },
+    roam: { label: 'Free Practice', tagline: 'Free laps and drift practice' },
+  },
+  sakura: {
+    sprint: { label: 'Touge Sprint', tagline: '3.8 km · one lap of the blossom circuit' },
+    circuit: { label: 'Blossom Endurance', tagline: 'Two laps · hairpins, canopy and gravel' },
+    drift: { label: 'Petal Drift Attack', tagline: '120 s · banked hairpins and the gravel cut' },
+    roam: { label: 'Free Run', tagline: 'Explore the mountain at your own pace' },
+  },
+  paper: {
+    sprint: { label: 'Storybook Sprint', tagline: '2.5 km · one lap of PaperRazzi' },
+    circuit: { label: 'Two-Page Circuit', tagline: 'Two laps · village, windmill and pasture' },
+    drift: { label: 'Pop-up Drift Attack', tagline: '120 s · orchard esses and the windmill hairpin' },
+    roam: { label: 'Free Unfold', tagline: 'Drive anywhere in the paper countryside' },
+  },
+  lunar: {
+    sprint: { label: 'Earthrise Sprint', tagline: '5 km · one lap from Tranquility Base' },
+    circuit: { label: 'Double Orbit', tagline: 'Two laps · 10 km across the Moon' },
+    drift: { label: 'Crater Drift', tagline: '120 s · link slides through the banked bowls' },
+    roam: { label: 'Lunar Expedition', tagline: 'Explore the craters and relay stations' },
+  },
+  clay: {
+    sprint: { label: 'Doughnut Meadows Sprint', tagline: '2.98 km · one lap through the orchard and ridge' },
+    circuit: { label: 'Potter’s Circuit', tagline: 'Two laps · master Pinchpoint and Ribbon Bends' },
+    drift: { label: 'Ribbon Drift Attack', tagline: '120 s · link the switchbacks' },
+    roam: { tagline: 'Explore the clay village and sunflower fields' },
+  },
+  pixel: {
+    sprint: { label: 'Quest Sprint', tagline: '2.8 km · one lap of the realm' },
+    circuit: { label: 'Two-Realm Circuit', tagline: 'Two laps · village, castle and falls' },
+    drift: { label: 'Spellbound Drift Attack', tagline: '120 s · forest esses and the castle hairpin' },
+    roam: { label: 'Free Roam the Realm', tagline: 'Drive anywhere in the pixel kingdom' },
+  },
+  hollow: {
+    sprint: { label: 'Hollow Creek Circuit', tagline: '5 km · main circuit' },
+    circuit: { label: 'Creek Endurance', tagline: 'Two laps of the main circuit' },
+    roam: { tagline: 'Garage dispatch and exploration' },
+  },
 });
+
+function modeForMap(mode, mapId) {
+  const event = MAP_EVENTS[mapId]?.[mode.id];
+  return event ? { ...mode, ...event } : mode;
+}
 
 export function getMode(id, mapId = null) {
   const mode = MODES.find((mode) => mode.id === id) || MODES.find(mode => mode.id === 'sprint');
-  return mapId === 'lunar' && LUNAR_EVENTS[mode.id] ? { ...mode, ...LUNAR_EVENTS[mode.id] } : mode;
+  return modeForMap(mode, mapId);
 }
 
 /**
  * The modes a built world can run: those whose route it has (e.g. no Nag Tibba events on Alpine).
- * @param {{routes?: Object<string, object>}|null} world
+ * @param {{routes?: Object<string, object>, config?: {map?: string}}|null} world
  */
 export function modesForWorld(world) {
   const routes = world?.routes || {};
-  const modes=MODES.filter((mode) => Object.prototype.hasOwnProperty.call(routes, mode.route));
-  if (world?.config?.map === 'apex') {
-    const labels = {sprint:'Endurance Loop', gp:'Grand Prix Loop', bowl:'Stadium Loop'};
-    return modes.filter(mode => labels[mode.id] || mode.id === 'roam').map(mode => ({
-      ...mode, label: labels[mode.id] || 'Free Roam', trackLimits: false,
-      tagline: !mode.laps ? 'Explore the circuit and paddock' : Number.isFinite(routes[mode.route].metres)
-        ? `${(routes[mode.route].metres / 1000).toFixed(2)} km · solo lap` : 'Solo lap',
-    }));
-  }
-  if(world?.config?.map==='tokyo')return modes.map(mode=>{
-    const overrides={sprint:['Tokyo Midnight Circuit','5 km · Minato and Electric Town'],circuit:['Midnight Endurance','Two laps of Tokyo'],roam:['City Explorer','Explore districts and collect night photographs']};
-    return overrides[mode.id]?{...mode,label:overrides[mode.id][0],tagline:overrides[mode.id][1]}:mode;
+  const mapId = world?.config?.map;
+  const modes = MODES.filter(mode => Object.hasOwn(routes, mode.route));
+  if (!MAP_EVENTS[mapId]) return modes;
+  if (mapId !== 'apex') return modes.map(mode => modeForMap(mode, mapId));
+
+  // APEX offers only its listed solo layouts and free roam. Distances come from the built routes.
+  return modes.filter(mode => Object.hasOwn(MAP_EVENTS.apex, mode.id)).map(mode => {
+    const event = modeForMap(mode, mapId);
+    const metres = routes[mode.route]?.metres;
+    const tagline = mode.laps && Number.isFinite(metres) ? `${(metres / 1000).toFixed(2)} km · solo lap` : event.tagline;
+    return { ...event, tagline, trackLimits: false };
   });
-  if(world?.config?.map==='fujimi')return modes.map(mode=>{
-    const overrides={sprint:['Fujimi Rally','2.5 km · one lap under Mount Fuji'],circuit:['Fujimi Endurance','Two laps · 5 km'],
-      drift:['Clipping Zone Attack','120 s · drift through the glowing zones'],roam:['Free Practice','Free laps and drift practice']};
-    return overrides[mode.id]?{...mode,label:overrides[mode.id][0],tagline:overrides[mode.id][1]}:mode;
-  });
-  if(world?.config?.map==='sakura')return modes.map(mode=>{
-    const overrides={sprint:['Touge Sprint','3.8 km · one lap of the blossom circuit'],circuit:['Blossom Endurance','Two laps · hairpins, canopy and gravel'],
-      drift:['Petal Drift Attack','120 s · banked hairpins and the gravel cut'],roam:['Free Run','Explore the mountain at your own pace']};
-    return overrides[mode.id]?{...mode,label:overrides[mode.id][0],tagline:overrides[mode.id][1]}:mode;
-  });
-  if(world?.config?.map==='paper')return modes.map(mode=>{
-    const overrides={sprint:['Storybook Sprint','2.5 km · one lap of PaperRazzi'],circuit:['Two-Page Circuit','Two laps · village, windmill and pasture'],
-      drift:['Pop-up Drift Attack','120 s · orchard esses and the windmill hairpin'],roam:['Free Unfold','Drive anywhere in the paper countryside']};
-    return overrides[mode.id]?{...mode,label:overrides[mode.id][0],tagline:overrides[mode.id][1]}:mode;
-  });
-  if (world?.config?.map === 'lunar') return modes.map(mode => getMode(mode.id, 'lunar'));
-  if (world?.config?.map === 'clay') {
-    const events = {
-      sprint: ['Doughnut Meadows Sprint', '2.98 km · one lap through the orchard and ridge'],
-      circuit: ['Potter’s Circuit', 'Two laps · master Pinchpoint and Ribbon Bends'],
-      drift: ['Ribbon Drift Attack', '120 s · link the switchbacks'],
-      roam: ['Free Roam', 'Explore the clay village and sunflower fields'],
-    };
-    return modes.map(mode => events[mode.id]
-      ? { ...mode, label: events[mode.id][0], tagline: events[mode.id][1] } : mode);
-  }
-  if(world?.config?.map==='pixel')return modes.map(mode=>{
-    const overrides={sprint:['Quest Sprint','2.8 km · one lap of the realm'],circuit:['Two-Realm Circuit','Two laps · village, castle and falls'],
-      drift:['Spellbound Drift Attack','120 s · forest esses and the castle hairpin'],roam:['Free Roam the Realm','Drive anywhere in the pixel kingdom']};
-    return overrides[mode.id]?{...mode,label:overrides[mode.id][0],tagline:overrides[mode.id][1]}:mode;
-  });
-  if(world?.config?.map!=='hollow')return modes;
-  return modes.map(mode=>mode.id==='sprint'?{...mode,label:'Hollow Creek Circuit',tagline:'5 km · main circuit'}:
-    mode.id==='circuit'?{...mode,label:'Creek Endurance',tagline:'Two laps of the main circuit'}:
-    mode.id==='roam'?{...mode,tagline:'Garage dispatch and exploration'}:mode);
 }
 
 const HAS_SKIN_URL = typeof import.meta.url === 'string';

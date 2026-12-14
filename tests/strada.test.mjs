@@ -37,14 +37,14 @@ test('Strada GLB structural contract & ModelCar runtime verification', async () 
   assert.ok(extensionsUsed.includes('EXT_meshopt_compression'), 'Must use EXT_meshopt_compression');
   assert.ok(extensionsUsed.includes('KHR_mesh_quantization'), 'Must use KHR_mesh_quantization');
 
-  // Verify zero car_baked_texture images & exact 8 strada_maps images
+  // No baked scan images. Check the tiling surface maps embedded in the model.
   const images = jsonChunk.images || [];
   for (const img of images) {
     assert.ok(!img.name || !img.name.includes('car_baked_texture'), `Found baked texture image: ${img.name}`);
   }
   const expectedImageNames = [
     'carbon-albedo', 'carbon-normal', 'tyre-albedo', 'tyre-normal',
-    'tyre-rough', 'disc-albedo', 'disc-normal', 'disc-rough'
+    'tyre-rough', 'disc-albedo', 'disc-normal', 'disc-rough', 'grille'
   ];
   const actualImageNames = images.map(img => img.name).filter(Boolean);
   for (const exp of expectedImageNames) {
@@ -99,6 +99,10 @@ test('Strada GLB structural contract & ModelCar runtime verification', async () 
   assert.ok(modelCar.lensMaterials.length > 0, 'ModelCar should have lens materials');
   assert.ok(modelCar.tailMaterial, 'ModelCar should have tail material');
   assert.ok(modelCar.reverseLampMaterial, 'ModelCar should have reverse lamp material');
+  for (const name of ['Strada_Carbon', 'Strada_Tyre', 'Strada_Disc']) {
+    assert.ok(modelCar.materials.find(m => m.name === name)?.normalMap, name + ' keeps its normal map');
+  }
+  assert.ok(modelCar.materials.find(m => m.name === 'Strada_Grille')?.map, 'Grille keeps the honeycomb texture');
   assert.ok(modelCar.chassis.getObjectByName('Strada_ExteriorCabin'), 'ModelCar should have Strada_ExteriorCabin');
   assert.strictEqual(modelCar.glowStrips.length > 0, true, 'ModelCar should have underglow strips');
 

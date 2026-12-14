@@ -1,4 +1,4 @@
-// Engine + gearbox for a rear-wheel-drive car. Pure numbers, no allocation.
+// Engine, gearbox and optional electric assist. Pure numbers, no allocation.
 // Gear index: -1 reverse, 0 neutral, 1..N forward.
 
 const RPM_PER_RADS = 60 / (Math.PI * 2);
@@ -24,6 +24,7 @@ export class Drivetrain {
     this.limiter = false;
     this.clutchEngaged = false;
     this.driveForce = 0;
+    this.frontMotorDemand = 0;
   }
 
   ratio(gear) {
@@ -60,6 +61,14 @@ export class Drivetrain {
     return Math.max(0, along) * this.ratio(gear) * this.t.finalDrive * RPM_PER_RADS;
   }
 
+  // One direct-drive motor per front wheel. Each has its own low-speed force
+  // limit and constant-power region, independent of the rear clutch and gears.
+  frontMotorForce(speed) {
+    const h = this.t.hybrid;
+    if (!h) return 0;
+    return this.frontMotorDemand * Math.min(h.frontMotorForce, h.frontMotorW / Math.max(1, Math.abs(speed)));
+  }
+
   /**
    * @param {number} dt
    * @param {number} wheelOmega  Driven-wheel rolling speed, rad/s, + forward.
@@ -69,7 +78,7 @@ export class Drivetrain {
    * @param {number} boostMultiplier
    * @param {number} [spinOmega] Wheelspin on top of rolling speed, rad/s, along the selected gear (>= 0).
    *   Revs and the limiter follow it; gear choice follows road speed, so a burnout does not upshift.
-   * @returns {number} Total longitudinal force at the driven contact patches, N (+ forward).
+   * @returns {number} Gearbox output at the tyres, N (+ forward). Excludes independent front motors.
    */
   update(dt, wheelOmega, throttle, auto, shiftRequest, boostMultiplier, spinOmega = 0) {
     const t = this.t;
@@ -99,8 +108,23 @@ export class Drivetrain {
 
     const gear = this.gear;
     const ratio = this.ratio(gear);
+    // Fade the front axle over the last 10% of its speed range. The rear
+    // motor can use the released power without exceeding the shared budget.
+    const h = t.hybrid;
+    let rearW = 0;
+    if (h) {
+      const limit = gear === -1 ? h.reverseLimit : h.frontCutoff;
+      const speed = Math.abs(wheelOmega * this.wheelRadius);
+      const fade = Math.max(0, Math.min(1, (limit - speed) / (limit * 0.1)));
+      this.frontMotorDemand = Math.sign(gear) * throttle * fade;
+      rearW = h.powerW - 2 * h.frontMotorW * fade;
+    }
     let force = 0;
-    if (gear === 0) {
+    if (gear === -1 && h) {
+      this.clutchEngaged = false;
+      this.limiter = false;
+      this.engineRpm = t.idleRpm;
+    } else if (gear === 0) {
       this.clutchEngaged = false;
       this.engineRpm = t.idleRpm + throttle * (t.redlineRpm - t.idleRpm) * 0.8;
     } else {
@@ -115,7 +139,9 @@ export class Drivetrain {
       const shifting = this.shiftTimer > 0;
       const direction = gear === -1 ? -1 : 1;
       if (!shifting && throttle > 0 && !this.limiter) {
-        force += this.torqueAt(this.engineRpm) * throttle * k * t.efficiency * direction * boostMultiplier;
+        const engineTorque = this.torqueAt(this.engineRpm) * (t.torqueByGear?.[gear - 1] ?? 1);
+        force += engineTorque * throttle * k * t.efficiency * direction * boostMultiplier;
+        if (h) force += Math.min(h.rearMotorTorque, rearW * RPM_PER_RADS / this.engineRpm) * throttle * k * t.efficiency;
       }
       if (!shifting && this.clutchEngaged) {
         const brakeTorque = (t.engineBrakeBase + t.engineBrakePerRpm * this.engineRpm) * (1 - throttle);

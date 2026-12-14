@@ -6,7 +6,7 @@ import {
 } from '../src/meta/catalog.js';
 import { trackKey, parseTrackKey, modeOfTrack } from '../src/meta/trackKey.js';
 import { MAPS } from '../src/world/maps.js';
-import { PAINT_OPTIONS, NEON_OPTIONS, MODES, modesForWorld } from '../src/config.js';
+import { PAINT_OPTIONS, NEON_OPTIONS, MODES, getMode, modesForWorld } from '../src/config.js';
 import { RIM_OPTIONS } from '../src/meta/catalog.js';
 import { CARS, getCar } from '../src/vehicle/cars.js';
 import { resolveTuning } from '../src/vehicle/tuning.js';
@@ -313,9 +313,24 @@ check('mussoorie targets are ordered', Object.values(MUSSOORIE_MEDAL_TARGETS).ev
 check('mussoorie timed targets are quicker than alpine', ['sprint', 'circuit', 'climb', 'descent'].every((m) => MUSSOORIE_MEDAL_TARGETS[m].gold < MEDAL_TARGETS[m].gold));
 check('track targets resolve through the track key', medalTargets('sprint') === MEDAL_TARGETS.sprint && medalTargets('mussoorie.sprint') === MUSSOORIE_MEDAL_TARGETS.sprint);
 check('unranked tracks have no targets', medalTargets('roam') === null && medalTargets('mussoorie.roam') === null && medalTargets('toString') === null);
-const expectedTracks = Object.values(MAPS).flatMap(map => modesForWorld({config:map.config,routes:Object.fromEntries(map.routes.map(id=>[id,true]))})
-  .filter(mode => mode.id !== 'roam')
-  .map(mode => trackKey(map.id, mode.id)));
+const expectedTracks = [];
+for (const map of Object.values(MAPS)) {
+  const routes = Object.fromEntries(map.routes.map(id => [id, true]));
+  const modes = modesForWorld({ config: map.config, routes });
+  const labels = new Map(modes.map(mode => [mode.id, mode.label]));
+  for (const mode of modes) {
+    if (mode.id !== 'roam') expectedTracks.push(trackKey(map.id, mode.id));
+  }
+  const local = new Career({ storage: memoryStorage(), now, mapId: map.id });
+  const events = [local.daily(), ...local.rivals()];
+  check(`${map.label} event names match the stage picker before loading the map`,
+    modes.every(mode => getMode(mode.id, map.id).label === mode.label)
+    && events.every(event => event.modeLabel === labels.get(event.modeId)));
+  local.beginRun({ modeId: 'sprint' });
+  local.finishRun(result('sprint', { time: local.targetsFor('sprint').bronze }));
+  check(`${map.label} sprint medal names the event just finished`,
+    local.events.some(event => event.type === 'medal' && event.detail === labels.get('sprint')));
+}
 check('every map ranks its own events', expectedTracks.length === Object.keys(TRACK_MEDAL_TARGETS).length
   && expectedTracks.every(key => medalTargets(key)));
 check('Nag Tibba is ranked on Mussoorie only', medalTargets('mussoorie.peak') && medalTargets('mussoorie.peakdown') && medalTargets('peak') === null && medalTargets('peakdown') === null);

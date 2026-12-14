@@ -932,16 +932,17 @@ export class AudioEngine {
 
     // ---- vehicle telemetry
     const rpmMax = finite(state.rpmMax, 0) > 1000 ? state.rpmMax : 7200;
-    const idle = Math.min(900, rpmMax * 0.125);
+    const idle = this._profile.idleRpm ?? Math.min(900, rpmMax * 0.125);
     const rpm = Math.min(rpmMax * 1.08, Math.max(idle * 0.85, finite(state.rpm, idle)));
     const rpmN = saturate((rpm - idle) / (rpmMax - idle));
     const throttle = saturate(finite(state.throttle, 0));
     const speed = Math.max(0, finite(state.speed, 0));
     const boosting = options.boosting !== undefined ? Boolean(options.boosting) : Boolean(state.boosting);
     const gear = gearNumber(state.gear);
+    const electricOnly = gear === -1 && this._profile.electricReverse;
 
     // ---- gear change sequence
-    if (state.shifted) {
+    if (state.shifted && !electricOnly) {
       this._shiftFrame = true;
       this._onShift(gear, rpmN, throttle);
     }
@@ -950,7 +951,7 @@ export class AudioEngine {
     this._blip = Math.max(0, this._blip - dt / 0.2);
 
     // ---- rev limiter: ignition cut bounce (~14 Hz) with the odd backfire
-    const limiting = rpm >= rpmMax * 1.012 && throttle > 0.5;
+    const limiting = !electricOnly && rpm >= rpmMax * 1.012 && throttle > 0.5;
     if (limiting && (now >= this._limiterNext || this._limiterNext - now > 1)) {
       const gate = g.limiterGate.gain;
       gate.cancelScheduledValues(now);
@@ -983,12 +984,12 @@ export class AudioEngine {
     this._forced(rpm, rpmN, load, throttle, speed, dt, now);
 
     // ---- overrun: crackle and burble when the throttle is shut at high rpm
-    if (this._prevThrottle > 0.6 && throttle < 0.15 && rpmN > 0.45) {
+    if (!electricOnly && this._prevThrottle > 0.6 && throttle < 0.15 && rpmN > 0.45) {
       this._overrun = 0.5 + 0.5 * rpmN;
       if (Math.random() < 0.7) this._crackle(0.5 + 0.3 * rpmN, rpmN > 0.65 && Math.random() < 0.35);
     }
     this._overrun *= Math.exp(-dt / 1.1);
-    if (throttle < 0.15 && rpmN > 0.3 && !limiting && this._cut <= 0) {
+    if (!electricOnly && throttle < 0.15 && rpmN > 0.3 && !limiting && this._cut <= 0) {
       const rate = (0.8 + 8 * this._overrun) * rpmN;
       if (Math.random() < rate * dt) this._crackle((0.15 + 0.3 * Math.random()) * (0.6 + this._overrun));
     }
@@ -1102,7 +1103,7 @@ export class AudioEngine {
       this._bed(g.clatterLevel.gain, p.clatter * 0.09 * (1 - 0.65 * rpmN) * (0.55 + 0.45 * load), 0.05, now);
     } else this._bed(g.clatterLevel.gain, 0, 0.1, now);
 
-    if (p.turbo) {
+    if (p.turbo && !(p.electricReverse && this._prevGear === -1)) {
       const target = spoolTarget(rpm, load, p.spoolRpm, p.antiLag);
       const tc = target > this._spool ? Math.max(0.05, p.spoolLag) : p.antiLag ? 0.6 : 0.22;
       // A lift at boost: blow-off valve, compressor surge or wastegate chuff (sampled before the spool drops).
@@ -1125,7 +1126,18 @@ export class AudioEngine {
     }
 
     const w = p.whine;
-    if (w && w.level > 0) {
+    if (w?.electric) {
+      // The two motor orders follow road speed through shifts. Reuse the gear
+      // voices and their watchdog so switching cars needs no new audio nodes.
+      const hz = Math.min(5000, 105 + speed * w.perMps);
+      const reverse = this._prevGear === -1;
+      const fade = reverse ? 1 : saturate((w.cutoff - speed) / (w.cutoff * .1));
+      g.whineOscA.frequency.setTargetAtTime(hz, now, .025);
+      g.whineOscB.frequency.setTargetAtTime(hz * 2, now, .025);
+      g.whineA.gain.setTargetAtTime(.014 + .022 * throttle, now, .035);
+      g.whineB.gain.setTargetAtTime(.006 + .005 * throttle, now, .035);
+      this._bed(g.whineGain.gain, (reverse ? .9 : w.level) * fade * saturate(speed / 2), .045, now);
+    } else if (w && w.level > 0) {
       const [a, b] = whineHz(rpm, speed, w);
       g.whineOscA.frequency.setTargetAtTime(Math.max(20, Math.min(12000, a)), now, 0.03);
       g.whineOscB.frequency.setTargetAtTime(Math.max(20, Math.min(12000, b)), now, 0.03);
@@ -1144,7 +1156,9 @@ export class AudioEngine {
     const p = this._profile;
     const n2o = p.n2o;
     const level = (0.3 + 0.7 * Math.pow(rpmN, 0.9)) * (0.5 + 0.5 * load) * (boosting ? 1.15 : 1);
-    this._bed(g.engineAmp.gain, 0.9 * level, 0.03, now);
+    const electricOnly = p.electricReverse && this._prevGear === -1;
+    const ignition = this._cut > 0 ? (p.cutGain ?? 1) : 1;
+    this._bed(g.engineAmp.gain, electricOnly ? 0 : .9 * level * ignition, ignition < 1 ? .006 : .03, now);
     const onW = Math.sin(load * Math.PI / 2);
     const offW = Math.cos(load * Math.PI / 2);
     const w = this._synthOn ? this._synth : null;
@@ -1217,7 +1231,11 @@ export class AudioEngine {
     // A high-revving engine's intake howl grows over the last third of the rev range.
     const howl = p.intake > 1 ? 1 + (p.intake - 1) * saturate((rpmN - 0.55) / 0.35) : p.intake;
     this._bed(g.intakeGain.gain, (0.12 * load * (0.2 + 0.8 * rpmN)) * (boosting ? n2o.roar : 1) * howl, 0.04, now);
-    g.intakeFilter.frequency.setTargetAtTime(p.intakeFreq[0] + (p.intakeFreq[1] - p.intakeFreq[0]) * rpmN, now, 0.05);
+    // Follow an upper firing harmonic through gear changes on the flat-plane V8.
+    const intakeHz = p.intakeOrder
+      ? p.intakeOrder * p.fires * rpmCar / 60
+      : p.intakeFreq[0] + (p.intakeFreq[1] - p.intakeFreq[0]) * rpmN;
+    g.intakeFilter.frequency.setTargetAtTime(intakeHz, now, p.intakeOrder ? .035 : .05);
   }
 
   _onShift(gear, rpmN, throttle) {

@@ -159,6 +159,10 @@ function makeFinish(material, car, hasVertexColors) {
       vertexColors: useAo,
     };
     if (params.map) params.map.colorSpace = THREE.SRGBColorSpace;
+    if (finish.normalDetail && material.normalMap) {
+      params.normalMap = material.normalMap;
+      params.normalScale = material.normalScale.clone();
+    }
     if (clearcoat > 0) {
       params.clearcoat = clearcoat;
       params.clearcoatRoughness = finish.clearcoatRoughness ?? 0.1;
