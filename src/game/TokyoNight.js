@@ -1,3 +1,4 @@
+import { formatSpeed } from '../ui/units.js';
 import * as T from 'three';
 import { saveStore } from '../platform/saveStore.js';
 import { FLOOR_NAMES, FLOOR_RISE } from '../world/Tokyo.js';
@@ -195,7 +196,7 @@ export class TokyoNight{
     if(inTrap&&!this.inTrap){
       const kmh=Math.round(state.speed*3.6);
       this.log.speedBest=Math.max(this.log.speedBest,kmh);this.save();
-      this.g.hud.toast('Expressway speed camera · '+kmh+' km/h · best '+this.log.speedBest,'info');
+      this.g.hud.toast('Expressway speed camera · '+formatSpeed(kmh,this.g.settings.units)+' · best '+formatSpeed(this.log.speedBest,this.g.settings.units),'info');
     }
     this.inTrap=inTrap;
     if(this.job==='stamps')return this.log.stamps.length+'/4 stamps · '+(this.g.scenery.stops.find(s=>!this.log.stamps.includes(s.name))?.name||'rally complete');

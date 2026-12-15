@@ -1,6 +1,7 @@
 // What there is to play for: medals, driver levels, credits, locked cars/maps/features,
 // unlockable cosmetics, achievements and the daily challenge rules. Pure data; the logic lives in Career.js.
 
+import { UPGRADE_SLOTS } from '../vehicle/upgradeTuning.js';
 import { trackKey } from './trackKey.js';
 
 const HAS_RIM_URL = typeof import.meta.url === 'string';
@@ -213,20 +214,41 @@ export const LEGACY_GATES = Object.freeze({
   v3Maps: Object.freeze({ alpine: 2, fujimi: 3, tokyo: 4, jungle: 6, hollow: 8, apex: 10 }),
 });
 
+// Announce the level-gated subset. The intake is purchasable from the start.
+function tuningUnlock(stage) {
+  const names = { engine: 'Engine', tires: 'Tyres', nitro: 'Nitrous', chassis: 'Chassis' };
+  const slots = UPGRADE_SLOTS.filter(s => s.stages[stage - 1].level > 1);
+  const parts = slots.map(s => s.stages[stage - 1]);
+  return Object.freeze({
+    id: `tuning-${stage}`, level: parts[0].level,
+    label: `Stage ${stage} · ${slots.map(s => names[s.id]).join(', ')}`,
+    summary: parts.map(p => p.label).join(' · '),
+  });
+}
+
 /** Gameplay features unlocked while leveling up. */
 export const FEATURE_UNLOCKS = Object.freeze([
   Object.freeze({ id: 'ghosts', label: 'Ghost Rivals & Live Split Delta', level: 3, summary: 'Race your Personal Best and global leaderboard ghosts.' }),
-  Object.freeze({ id: 'tuning-1', label: 'Garage Upgrades Stage 1', level: 2, summary: 'Unlock Stage 1 engine, tires, nitrous & brake kits.' }),
-  Object.freeze({ id: 'tuning-2', label: 'Garage Upgrades Stage 2', level: 6, summary: 'Unlock twin-scroll turbos, angle kits & dual N2O.' }),
+  tuningUnlock(1),
+  tuningUnlock(2),
   Object.freeze({ id: 'pro-bonus', label: 'Pro Difficulty Bonus (+30%)', level: 8, summary: 'Earn +15% XP & CR each for unassisted handling and Manual gears.' }),
-  Object.freeze({ id: 'tuning-3', label: 'Pro Race Spec Stage 3', level: 11, summary: 'Unlock top-tier forged internals, compounds & cryo N2O.' }),
+  tuningUnlock(3),
 ]);
 
 /**
  * Cosmetics. `paint` entries extend PAINT_OPTIONS in src/config.js by id, `neon` ones NEON_OPTIONS,
  * `rim` and `number` are extra slots.
  */
+export const SMOKE_OPTIONS = Object.freeze([
+  { value: 'stock', label: 'Stock smoke', color: null, level: 1 },
+  { value: 'sea-mist', label: 'Sea mist', color: 0x8ddfe9, level: 2 },
+  { value: 'lilac', label: 'Lilac haze', color: 0xe4a6eb, level: 4 },
+]);
+
 export const UNLOCKS = Object.freeze([
+  ...SMOKE_OPTIONS.map(({ value, label, level }) => ({
+    id: 'smoke:' + value, slot: 'smoke', value, label, requires: { level },
+  })),
   { id: 'paint:pearl', slot: 'paint', value: 'pearl', label: 'Himalayan Topo', requires: { level: 1 } },
   { id: 'paint:chameleon', slot: 'paint', value: 'chameleon', label: 'Oil-Slick Chameleon', requires: { level: 1 } },
   { id: 'paint:violet', slot: 'paint', value: 'violet', label: 'Midnight Sakura', requires: { level: 1 } },
@@ -322,7 +344,7 @@ export const ACHIEVEMENTS = Object.freeze([
   { id: 'summit', title: 'Top of the World', description: 'Finish the Summit Climb.', event: 'finish:climb', xp: 100 },
   { id: 'descent', title: 'Gravity Assisted', description: 'Finish the Touge Descent.', event: 'finish:descent', xp: 100 },
   { id: 'nag-tibba', title: 'Nag Tibba Summit', description: 'Finish the Nag Tibba Hill Climb.', event: 'finish:peak', xp: 150 },
-  { id: 'clean-lap', title: 'Clean Sheet', description: 'Finish the Mountain Loop without a reset.', event: 'clean:sprint', xp: 120 },
+  { id: 'clean-lap', title: 'Clean Sheet', description: 'Finish any sprint without a reset.', event: 'clean:sprint', xp: 120 },
   { id: 'wall-tap', title: 'Paint Swapper', description: 'Score a drift Wall Tap near a guardrail without crashing.', event: 'style:wallTap', xp: 120 },
   { id: 'backward-entry', title: 'Reverse Entry', description: 'Hold a 52°+ drift angle above 80 km/h.', event: 'style:backward', xp: 140 },
   { id: 'combo-1k', title: 'Linked Up', description: 'Bank a single drift combo worth 1,000 points.', event: 'combo:1000', xp: 100 },

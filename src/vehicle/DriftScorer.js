@@ -63,6 +63,7 @@ export class DriftScorer {
     this.lastDriftScore = 0;
     this.multiplier = 1;
     this.comboTimer = 0;
+    this.comboPoints = 0;
     this.entryTimer = 0;
     this.graceTimer = 0;
     this.spinTimer = 0;
@@ -74,6 +75,7 @@ export class DriftScorer {
     this.backwardAwarded = false;
     this.wallTapCooldown = 0;
     this.event = null;
+    this.outcome = null;
     this.styleEvent = null;
     this.bankEvent = null;
     return this.snapshot();
@@ -106,8 +108,11 @@ export class DriftScorer {
   // of the last HUD event and of direct deposits into the run bank (e.g. traffic).
   bankDrift(kind, points) {
     this.bank += points;
-    if (!this.bankEvent) this.bankEvent = { id: ++this.bankSequence, slide: 0, transition: 0 };
-    this.bankEvent[kind] += points;
+    this.comboPoints += points;
+    if (!this.bankEvent) this.bankEvent = { id: ++this.bankSequence, slide: 0, transition: 0, combo: 0 };
+    this.bankEvent[kind] = (this.bankEvent[kind] || 0) + points;
+    // Record the connected total at deposit time, even if this step also ends the chain.
+    this.bankEvent.combo = this.comboPoints;
   }
 
   beginDrift(angle) {
@@ -138,14 +143,17 @@ export class DriftScorer {
     this.entryTimer = 0;
   }
 
-  endDrift(reason) {
+  endDrift(reason, cause = 'impact') {
+    this.drifting = false; // Traffic can end a slide after update() has returned.
     if (reason === 'wipeout') {
       this.lastDriftScore = 0;
       this.multiplier = 1;
       this.comboTimer = 0;
+      this.comboPoints = 0;
       this.lastDirection = 0;
       this.transitionCount = 0;
       this.event = 'wipeout';
+      this.outcome = cause;
     } else {
       const points = Math.round(this.score * (reason === 'slowed' ? 0.7 : 1));
       this.bankDrift('slide', points);
@@ -156,6 +164,7 @@ export class DriftScorer {
       this.comboTimer = this.comboWindow;
       this.lastDirection = this.direction;
       this.event = 'drift_end';
+      if (reason === 'recovered' && points > 0) this.outcome = 'bank';
     }
     this.score = 0;
     this.driftTime = 0;
@@ -193,6 +202,7 @@ export class DriftScorer {
     this.lastFriction = friction;
     const crashed = finite(state.impact) >= this.crashImpact;
     this.event = null;
+    this.outcome = null;
     this.styleEvent = null;
     this.bankEvent = null;
 
@@ -214,7 +224,7 @@ export class DriftScorer {
 
     if (this.phase === PHASE_DRIFT) {
       if (crashed || !validSurface) {
-        this.endDrift('wipeout');
+        this.endDrift('wipeout', crashed ? 'impact' : state.upsideDown ? 'roll' : state.airborne ? 'air' : 'water');
       } else {
         this.driftTime += h;
         if (abs > this.spinAngle) this.spinTimer += h;
@@ -222,7 +232,7 @@ export class DriftScorer {
         const flipped = abs >= this.entryAngle && Math.sign(angle) !== this.direction && this.driftTime > 0.3;
         const sustain = speed >= this.sustainSpeed && abs >= this.sustainAngle;
         if (this.spinTimer >= this.spinTime) {
-          this.endDrift('wipeout');
+          this.endDrift('wipeout', 'spin');
         } else if (flipped) {
           this.endDrift('flip');
           this.beginDrift(angle);
@@ -260,8 +270,10 @@ export class DriftScorer {
     if (this.drifting) {
       this.comboTimer = this.comboWindow;
     } else {
+      if (this.comboPoints > 0 && this.comboTimer > 0 && this.comboTimer <= h && !this.outcome) this.outcome = 'expired';
       this.comboTimer = Math.max(0, this.comboTimer - h);
       if (this.comboTimer <= 0) {
+        this.comboPoints = 0;
         this.multiplier = 1;
         this.lastDirection = 0;
         this.transitionCount = 0;
@@ -290,6 +302,8 @@ export class DriftScorer {
     s.comboWindow = this.comboWindow;
     s.quality = this.lastQuality;
     s.event = this.event;
+    s.outcome = this.outcome;
+    s.idealAngleDeg = this.idealAngle * RAD2DEG;
     s.transitions = this.transitionCount;
     s.styleEvent = this.styleEvent;
     return s;

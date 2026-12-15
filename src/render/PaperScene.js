@@ -20,6 +20,7 @@ import { GlowDecals, Fireflies, Birds } from './paper/nightFx.js';
 import { buildRibbons } from './paper/ribbons.js';
 import { LOOKS, lookFor } from './paper/looks.js';
 import * as SET from './paper/setPieces.js';
+import { buildMill, sightlineFade, FoliageSightline } from './paper/mill.js';
 import { WIND_KINDS, WIND_LOOKS, WakeTrail, windUniforms, windify, windDir } from './paper/wind.js';
 import { Petals } from './paper/petals.js';
 
@@ -348,6 +349,7 @@ export class PaperScene {
     this.windLow = this.effects < 0.9;
     this.trail = new WakeTrail(this.windLow ? 3 : 8);
     this.wind = windUniforms(this.trail);
+    this.sightline = new FoliageSightline();
     this.windAt = { x: 1, z: 0 };
     this.carSpeed = 0;
     this.road = world.roads[0];
@@ -434,6 +436,8 @@ export class PaperScene {
     }
     this.buildPond();
     this.buildExtras();
+    this.mill = this.track(buildMill(this.road, this.vale.marks));
+    this.group.add(this.mill.group);
     this.computeCullBounds();
     this.resetPopups();
     this.relocal(this.startFrame.x, this.startFrame.z);
@@ -558,6 +562,7 @@ export class PaperScene {
       for (const part of kind.parts) part.mesh.customDepthMaterial = depth;
       for (const set of kind.sets || []) if (set) for (const mesh of set.meshes) mesh.customDepthMaterial = depth;
     }
+    if (kind.id.startsWith('bush') || kind.id === 'hedgerow') sightlineFade(material, this.sightline.car, this.sightline);
     kind.spinCenter = flat.spinCenter;
     kind.spin = 0;
     kind.dirtyMin = Infinity; kind.dirtyMax = -1;
@@ -1522,6 +1527,10 @@ export class PaperScene {
     this.petals?.setLook(look);
   }
 
+  resetMill() { this.mill?.reset(); }
+
+  celebrateMill(lowMotion) { this.mill?.unfold(lowMotion); }
+
   update(cameraPosition, dt = 0, night = false, carPosition = null, camera = null) {
     if (!this.built) return;
     if (camera?.isPerspectiveCamera && this.fireflies?.points.visible) {
@@ -1530,6 +1539,8 @@ export class PaperScene {
     this.setNight(Boolean(night));
     const step = clamp(Number(dt) || 0, 0, 0.05);
     this.time += step;
+    this.mill?.update(step);
+    this.sightline.update(cameraPosition, carPosition, dt);
     if (carPosition) {
       this.triggerNear(carPosition.x, carPosition.z);
       const last = this.lastCar;
@@ -1639,6 +1650,7 @@ export class PaperScene {
       for (const part of kind.parts || []) part.mesh.dispose();
       for (const set of kind.sets || []) if (set) for (const mesh of set.meshes) mesh.dispose();
     }
+    this.sightline.reset();
     for (const item of this.disposables) item.dispose?.();
     this.disposables.length = 0;
     this.decals?.dispose(); this.fireflies?.dispose(); this.birds?.dispose(); this.ribbons?.dispose(); this.petals?.dispose();

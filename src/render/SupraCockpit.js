@@ -1,3 +1,4 @@
+import { speedValue } from '../ui/units.js';
 import * as T from 'three';
 import { RearView } from './GT3RCockpit.js';
 
@@ -139,7 +140,7 @@ export function drawSupra(cabin, state, lights) {
     c.fillStyle='#848488'; c.fill();
     c.restore();
   }
-  dial(183,175,141,Math.abs(state.speedKmh ?? 0),300,10,'km/h');
+  dial(183,175,141,speedValue(Math.abs(state.speedKmh ?? 0), state.displayUnits),state.displayUnits === 'mph' ? 200 : 300,10,state.displayUnits === 'mph' ? 'mph' : 'km/h');
   dial(493,166,158,state.rpm/1000,9,9,'×1000 rpm',state.rpmMax/1000);
   dial(808,150,121,(state.turboLoad ?? 0)*.8,1,5,'BOOST  bar');
   text(String(state.gear ?? 'N'),935,236,47,'#ffae54');

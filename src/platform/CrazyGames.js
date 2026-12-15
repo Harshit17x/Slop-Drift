@@ -496,10 +496,12 @@ export class CrazyGamesPlatform {
       track('ad_request', { type });
       await this.sdk.ad.requestAd(type, {
         adStarted: () => {
+          if (handled) return;
           track('ad_start', { type });
           onStart?.();
         },
         adFinished: () => {
+          if (handled) return;
           track('ad_finish', { type });
           try {
             onReward?.();
@@ -508,6 +510,7 @@ export class CrazyGamesPlatform {
           }
         },
         adError: (error) => {
+          if (handled) return;
           const code = String(error?.code || error || 'other');
           console.warn(`[CrazyGames] ${type} ad error:`, error);
           track('ad_error', { type, code: code.slice(0, 60) });
@@ -516,6 +519,7 @@ export class CrazyGamesPlatform {
         },
       });
     } catch (err) {
+      if (handled) return;
       console.warn(`[CrazyGames] ${type} ad request rejected:`, err);
       track('ad_error', { type, code: 'rejected' });
       onError?.('rejected');

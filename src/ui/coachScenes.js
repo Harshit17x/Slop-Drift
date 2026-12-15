@@ -16,7 +16,7 @@ const CAR = `
 function key({ x, y, w = 26, k, t, values, times, dur }) {
   const anim = `<animate attributeName="opacity" values="${values}" keyTimes="${times}" dur="${dur}" repeatCount="indefinite"/>`;
   return `
-    <g class="cc-key" transform="translate(${x} ${y})">
+    <g class="cc-key${k === 'A' ? ' cc-steer' : ''}" transform="translate(${x} ${y})">
       <rect width="${w}" height="22" rx="3" class="cc-cap"/>
       <g opacity="0">${anim}<rect width="${w}" height="22" rx="3" class="cc-cap-on"/></g>
       <text x="${w / 2}" y="15" class="cc-k">${k}</text><text x="${w / 2}" y="15" class="cc-t">${t}</text>
@@ -57,9 +57,9 @@ const SPEED = svg(`
 // Step 2: turn in, tap Space at the corner, the rear kicks out and lays rubber.
 const KICK_PATH = 'M-12 80 H96 Q148 80 148 30 V-14';
 const SLIDE = svg(`
-  <path d="${KICK_PATH}" class="cc-road-line"/>
+  <g class="cc-turn"><path d="${KICK_PATH}" class="cc-road-line"/>
   ${marks(KICK_PATH, '3.2s', 0.42, 0.68)}
-  ${car(KICK_PATH, '3.2s', { angles: '0;0;-38;-30;0;0', times: '0;0.38;0.46;0.62;0.74;1' })}
+  ${car(KICK_PATH, '3.2s', { angles: '0;0;-38;-30;0;0', times: '0;0.38;0.46;0.62;0.74;1' })}</g>
   ${key({ x: 180, y: 14, k: 'A', t: '◀', values: '0;0;1;1;0;0', times: '0;0.3;0.34;0.6;0.64;1', dur: '3.2s' })}
   ${key({ x: 180, y: 50, w: 54, k: 'SPACE', t: 'DRIFT', values: '0;0;1;0;0', times: '0;0.38;0.41;0.47;1', dur: '3.2s' })}
   <text x="207" y="90" class="cc-cue">TAP<animate attributeName="opacity" values="0.3;0.3;1;0.3;0.3" keyTimes="0;0.38;0.41;0.5;1" dur="3.2s" repeatCount="indefinite"/></text>`);
@@ -67,9 +67,9 @@ const SLIDE = svg(`
 // Step 3: hold gas and steer smoothly around the corner, then straighten onto the exit to bank the points.
 const HOLD_PATH = 'M-12 84 C64 84 142 74 142 10 L142 -14';
 const HOLD = svg(`
-  <path d="${HOLD_PATH}" class="cc-road-line"/>
+  <g class="cc-turn"><path d="${HOLD_PATH}" class="cc-road-line"/>
   ${marks(HOLD_PATH, '3.4s', 0.18, 0.72)}
-  ${car(HOLD_PATH, '3.4s', { angles: '0;-32;-38;-28;0;0', times: '0;0.18;0.45;0.68;0.8;1' })}
+  ${car(HOLD_PATH, '3.4s', { angles: '0;-32;-38;-28;0;0', times: '0;0.18;0.45;0.68;0.8;1' })}</g>
   <text x="68" y="42" class="cc-points">+1,200<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.78;0.82;0.96;1" dur="3.4s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 6;0 6;0 0;0 -4;0 -4" keyTimes="0;0.78;0.84;0.96;1" dur="3.4s" repeatCount="indefinite"/></text>
   ${key({ x: 192, y: 12, w: 30, k: 'W', t: 'GAS', values: '0;1;1;0;0', times: '0;0.14;0.88;0.92;1', dur: '3.4s' })}
   ${key({ x: 192, y: 42, w: 30, k: 'A', t: '◀', values: '0;1;1;0;0', times: '0;0.18;0.68;0.74;1', dur: '3.4s' })}

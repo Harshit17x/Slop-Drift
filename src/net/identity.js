@@ -30,7 +30,7 @@ export function storage() {
 const sessionMemory = new Map();
 const memoryStore = Object.freeze({
   getItem: (key) => (sessionMemory.has(key) ? sessionMemory.get(key) : null),
-  setItem: (key, value) => { sessionMemory.set(key, String(value)); },
+  setItem: (key, value) => { sessionMemory.set(key, String(value)); return true; },
   removeItem: (key) => { sessionMemory.delete(key); },
 });
 

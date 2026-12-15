@@ -356,6 +356,10 @@ export class Effects {
     this.cursor %= this.maxParticles;
   }
 
+  setSmokeColor(hex) {
+    this.smokeTint = hex == null ? null : new THREE.Color(hex);
+  }
+
   /** Scene light level so smoke is not glowing white at night. */
   setLight(color) {
     const luminance = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
@@ -380,9 +384,10 @@ export class Effects {
     this.velocities[i * 3] = vx + (Math.random() - 0.5) * 1.2;
     this.velocities[i * 3 + 1] = vy + Math.random() * 0.8;
     this.velocities[i * 3 + 2] = vz + (Math.random() - 0.5) * 1.2;
-    this.colors[i * 4] = style[0];
-    this.colors[i * 4 + 1] = style[1];
-    this.colors[i * 4 + 2] = style[2];
+    const tint = style === STYLES.smoke || style === STYLES.wisp ? this.smokeTint : null;
+    this.colors[i * 4] = tint?.r ?? style[0];
+    this.colors[i * 4 + 1] = tint?.g ?? style[1];
+    this.colors[i * 4 + 2] = tint?.b ?? style[2];
     this.colors[i * 4 + 3] = 0;
     this.baseAlpha[i] = Math.min(0.98, style[3] * jitter);
     this.sizes[i] = style[4] * scale * jitter;

@@ -27,6 +27,17 @@ import {
   randomPartyCode, rankResults,
 } from '../net/party.js';
 
+// The shared GO time is already converted to local epoch milliseconds.
+// After a pause, background suspension or late start, account for the gap
+// on the race clock only. Physics still receives a short, bounded step.
+export function syncPartyClock(session, startAt, dt, now = Date.now()) {
+  if (!session || !Number.isFinite(startAt) || session.finished) return false;
+  const elapsed = Math.max(0, (now - startAt) / 1000);
+  const expired = session.kind === 'score' && elapsed >= session.timeLimit;
+  session.elapsed = Math.max(session.elapsed, expired ? session.timeLimit : elapsed - dt);
+  return expired;
+}
+
 const STANDINGS_INTERVAL = 250;
 const REJOIN_KEY = 'slop-drift-party-rejoin';
 const REJOIN_MAX_AGE = 120_000;
@@ -461,7 +472,7 @@ export class PartyRace {
     if (!this.runActive || !this.state) return;
     this.runActive = false;
     this.localFinish = Number.isFinite(result?.time) ? result.time : null;
-    this.net.sendParty('finish', { time: result.time, score: result.score ?? 0, dnf: false });
+    this.net.sendParty('finish', { round: this.runRound, time: result.time, score: result.score ?? 0, dnf: false });
   }
 
   /** Game.enterMenu / quitting: a party race left before the finish is a DNF. */
@@ -472,7 +483,9 @@ export class PartyRace {
 
   reportDnf() {
     this.runActive = false;
-    if (this.state?.phase === 'racing' || this.state?.phase === 'countdown') this.net.sendParty('finish', { dnf: true });
+    if (this.state?.phase === 'racing' || this.state?.phase === 'countdown') {
+      this.net.sendParty('finish', { dnf: true, round: this.runRound });
+    }
   }
 
   // ------------------------------------------------------------------ party state
@@ -585,7 +598,7 @@ export class PartyRace {
   onTransition(before, state) {
     const me = state.members[this.you];
     const phaseChanged = !before || before.phase !== state.phase || before.round !== state.round;
-    if (state.phase === 'countdown' && me.inRace && this.runRound !== state.round) {
+    if (state.phase === 'countdown' && me.inRace && !me.finished && this.runRound !== state.round) {
       this.startRun(state);
     }
     if (state.phase === 'racing' && me.inRace && this.runRound !== state.round && !me.finished) {
@@ -627,7 +640,7 @@ export class PartyRace {
     const startAt = state.startAt - this.offset; // on our clock
     const started = this.game.beginRun(state.modeId, { startAt, party: true });
     this.runActive = started !== false;
-    if (!this.runActive) this.net.sendParty('finish', { dnf: true });
+    if (!this.runActive) this.reportDnf();
   }
 
   // ------------------------------------------------------------------ periodic: countdown + standings

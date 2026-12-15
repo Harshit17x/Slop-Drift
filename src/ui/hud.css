@@ -303,13 +303,16 @@
 .sdh-drift.is-active .sdh-drift-tag { color: var(--truck-red); }
 .sdh-drift-angle { font-size: 1.45em; }
 .sdh-drift-mult { font-size: 1.45em; padding: 0.08em 0.35em 0; border: var(--line) solid var(--rim); background: var(--marigold); }
-.sdh-drift-bank { font-size: 3.2em; line-height: 0.95; }
 .sdh-drift-timer { height: 6px; border: 1.5px solid var(--rim); background: var(--chalk); overflow: hidden; }
 .sdh-drift-timer i { background: var(--signal-green); }
 .sdh-drift:not(.is-active) .sdh-drift-timer i { background: var(--truck-red); }
-.sdh-drift-total { display: flex; justify-content: center; gap: 0.6em; margin-top: 0.25em; align-items: baseline; }
-.sdh-drift-total .sdh-k { color: var(--deodar); }
-.sdh-drift-score { font-size: 1.2em; }
+.sdh-drift-total { display: flex; justify-content: center; align-items: end; gap: 0.6em; margin-top: 0.35em; }
+.sdh-drift-total > div { flex: none; min-width: 4.5em; font-size: max(12px, 0.8em); font-weight: 700; letter-spacing: 0.1em; }
+.sdh-drift-total > span { font-size: 1.25em; font-weight: 700; line-height: 1.4; color: var(--hud-dim); }
+.sdh-drift-total .sdh-num { display: block; font-size: 1.85em; line-height: 1.2; }
+.sdh-drift-total .sdh-drift-score { font-size: 2.5em; line-height: 0.9; transform: skewX(-9deg); color: var(--marigold); }
+.sdh-drift.is-settled :is(.sdh-drift-head, .sdh-drift-timer) { display: none; }
+.sdh-tc:has(.sdh-offroad.is-on, .sdh-wrongway.is-on) ~ .sdh-bc { display: none; }
 
 /* Rubber stamps (drift break, results) */
 .sdh-stamp {
@@ -465,19 +468,16 @@
 .sdh-race .sdh-grade.is-steep svg { fill: var(--marigold); }
 
 /* Drift score: open readout in the upper middle, clear of the road ahead and the car. */
-.sdh .sdh-race .sdh-bc { grid-area: auto; position: absolute; left: 50%; top: 19%; width: 22em; transform: translateX(-50%); pointer-events: none; }
+.sdh .sdh-race .sdh-bc { grid-area: auto; position: absolute; left: 50%; top: 19%; width: 22em; transform: translateX(-50%); text-align: center; pointer-events: none; }
 .sdh-race .sdh-drift { padding: 0; border: 0; border-image: none; background: none; box-shadow: none; transform-origin: 50% 0; }
 .sdh-race .sdh-drift-head { gap: 0.55em; }
 .sdh-race .sdh-drift-tag { font: italic 700 1.05em/1 var(--font-hud); letter-spacing: 0.2em; color: var(--hud-dim); }
 .sdh-race .sdh-drift.is-active .sdh-drift-tag { color: var(--marigold); }
 .sdh-race .sdh-drift-angle { font-size: 1.5em; color: var(--hud-dim); }
 .sdh-race .sdh-drift-mult { padding: 0.08em 0.4em 0; border: 0; background: var(--marigold); color: var(--ink); text-shadow: none; transform: skewX(-12deg); }
-.sdh-race .sdh-drift-bank { font-size: 4em; transform: skewX(-9deg); }
-.sdh-race .sdh-drift.is-active .sdh-drift-bank { color: var(--marigold); }
 .sdh-race .sdh-drift-timer { width: 9em; height: 3px; margin: 0.25em auto 0; border: 0; background: var(--hud-faint); }
 .sdh-race .sdh-drift-timer i { background: var(--marigold); }
 .sdh-race .sdh-drift:not(.is-active) .sdh-drift-timer i { background: var(--hud-red); }
-.sdh-race .sdh-drift-total .sdh-k { color: var(--hud-dim); }
 .sdh-race .sdh-drift-stamp { top: 55%; padding: 0; border: 0; outline: 0; background: none; color: var(--hud-red); font: italic 700 1.7em/1 var(--font-hud); letter-spacing: 0.16em; text-shadow: var(--hud-shadow); }
 
 /* Bottom-right: tach bar, big slanted speed, gear */
@@ -1335,8 +1335,6 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh.sdh--touch .sdh-drift-head { gap: 0.4em; }
 .sdh.sdh--touch .sdh-drift-tag { font-size: 0.9em; }
 .sdh.sdh--touch .sdh-drift-angle, .sdh.sdh--touch .sdh-drift-mult { font-size: 1.1em; }
-.sdh.sdh--touch .sdh-drift-bank { font-size: 2.6em; }
-.sdh.sdh--touch .sdh-drift-total { display: none; }
 .sdh.sdh--touch .sdh-drift-stamp { top: 120%; font-size: 1.4em; }
 .sdh.sdh--touch .sdh-keycap { display: none; }
 .sdh.sdh--touch .sdh-main-time { font-size: 2.8em; }
@@ -3119,6 +3117,9 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   transition: opacity 0.16s ease, transform 0.2s var(--snap);
   pointer-events: none;
 }
+.sdh-race .sdh-drift-angle.is-ideal { color: #79ffb7; }
+.sdh-drift-style[data-kind="bank"] { color: var(--ink); background: #79ffb7; }
+.sdh-drift-style[data-kind="lost"] { color: white; background: #532b2c; }
 .sdh-drift-style[data-kind="wallTap"] { background: #ff4f3b; color: var(--chalk); }
 .sdh-drift-style[data-kind="backward"] { background: #22e8ff; color: var(--ink); }
 .sdh-drift-style[data-kind="clip"] { background: #ff3cb4; color: var(--chalk); }
@@ -3132,7 +3133,6 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   overflow: hidden;
   opacity: var(--fx, 0);
   background: radial-gradient(ellipse at 50% 54%, transparent 56%, rgba(255, 255, 255, 0.08) 88%, rgba(242, 176, 30, 0.16) 100%);
-  transition: opacity 0.25s ease;
 }
 /* Wind streaks: thin radial lines at the screen edges that rush outward (Hud.update sets --fx by speed). */
 .sdh-speedfx::before,
@@ -3234,7 +3234,6 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh.is-rookie .sdh-hub-tab[data-hub-tab="leaderboard"],
 .sdh.is-rookie .sdh-hub-tab[data-hub-tab="achievements"],
 .sdh.is-rookie .sdh-hub-stat[data-hub-tab="achievements"],
-.sdh.is-rookie [data-gmode="upgrades"],
 .sdh.is-solo .sdh-hub-convoy { display: none !important; }
 .sdh-hub-tab.has-new, .sdh-subpill.has-new { position: relative; }
 .sdh-hub-tab.has-new::after, .sdh-subpill.has-new::after { content: ''; position: absolute; top: 0.1em; right: 0.1em; width: 0.55em; height: 0.55em; border-radius: 50%; background: var(--marigold); box-shadow: 0 0 0 2px var(--ink); }
@@ -3972,12 +3971,10 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh-race .sdh-speedo::before { inset: -0.5em -0.4em -0.4em -1.4em; }
 .sdh-race .sdh-mode { font-style: italic; }
 .sdh-race .sdh-main-time { font-style: italic; }
-.sdh-race .sdh-drift-tag::before { content: 'DRIFT SCORE · '; }
 .sdh-race .sdh-drift-tag { font-size: 0.85em; }
-.sdh-race .sdh-drift-bank, .sdh-race .sdh-drift.is-active .sdh-drift-bank { color: var(--marigold); }
 .sdh-race .sdh-drift-mult { font-size: 1.6em; padding: 0.12em 0.45em 0.02em; }
 .sdh-race .sdh-drift-style span { font: italic 800 1.3em/1 var(--font-display); text-transform: uppercase; }
-.sdh-race .sdh-drift-style em { color: var(--marigold); }
+.sdh-race .sdh-drift-style em { color: inherit; text-shadow: none; }
 .sdh-race .sdh-stone { grid-template-areas: "face box" "cap box" "tach tach"; }
 .sdh-race .sdh-tach { margin: 0.35em 0 0; }
 .sdh-race .sdh-tach i { height: 0.85em; }
@@ -4127,7 +4124,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh-garage-view.is-locked-car .sdh-gtabs, .sdh-garage-view.is-locked-car .sdh-gtray { opacity: 0.4; pointer-events: none; filter: grayscale(1); }
 
 .sdh .sdh-garage-view .sdh-garage-bottom { flex: none; gap: 0; }
-.sdh-gtabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6em; padding: 0 1.2em; }
+.sdh-gtabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.6em; padding: 0 1.2em; }
 .sdh-gtab {
   display: flex;
   align-items: center;
@@ -4147,7 +4144,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh-gtab-ico .sdh-ico { width: 0.9em; height: 0.9em; }
 .sdh-gtab:hover { background: var(--chalk); }
 .sdh-gtab.is-on { background: var(--marigold); }
-.sdh.is-rookie .sdh-gtabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
 
 .sdh-gtray {
   position: relative;
@@ -7453,16 +7450,50 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh.sdh .sdh-forza-regions .sdh-forza-region-top b { flex: none; }
   .sdh.sdh .sdh-forza-regions .sdh-forza-region-badge { margin: 0; }
 }
-/* In-race drift score. The number was 4em of the race unit (70px at 1366x768) and grew another 24% with the
-   multiplier, so the readout sat over the road ahead. Smaller and calmer now; still the brightest thing on screen. */
-.sdh.sdh .sdh-race .sdh-drift-bank { font-size: 2.4em; line-height: 1; }
+/* Leave the driving line clear and the score readable against a bright sky. */
+.sdh-race .sdh-drift { text-shadow: 0 1px 3px #000, 0 0 10px #0009; }
+.sdh-race .sdh-drift::before { background: radial-gradient(closest-side, #08080991, #08080952 58%, transparent); }
 .sdh.sdh .sdh-race .sdh-drift-tag { font-size: max(12px, 0.72em) !important; letter-spacing: 0.16em; }
 .sdh.sdh .sdh-race .sdh-drift-angle { font-size: 1.1em; }
 .sdh.sdh .sdh-race .sdh-drift-mult { font-size: 1.15em; padding: 0.1em 0.4em 0.02em; }
 .sdh.sdh .sdh-race .sdh-drift-head { gap: 0.45em; }
 .sdh.sdh .sdh-race .sdh-drift-timer { width: 7em; }
 .sdh.sdh .sdh-race .sdh-drift.is-on { transform: scale(min(var(--grow), 1.08)); }
-.sdh.sdh.sdh--touch .sdh-race .sdh-drift-bank { font-size: 2em; }
+.sdh.sdh .sdh-race .sdh-drift.is-settled { transform: none; }
+/* Keep the time and SCORE column clear of the drift breakdown on smaller screens. */
+@media (max-width: 1000px) {
+  .sdh-race .sdh-tl { max-width: 28vw; }
+  .sdh-race .sdh-mode { max-width: 100%; letter-spacing: 0.04em; }
+  .sdh .sdh-race .sdh-rows, .sdh .sdh-race .sdh-progress { min-width: 0; }
+  .sdh-race .sdh-row { gap: 0.35em; }
+  .sdh-race .sdh-row .sdh-v { font-size: 1.25em; }
+  .sdh-race .sdh-drift-total { gap: 0.35em; }
+  .sdh-race .sdh-drift-total > div { min-width: 3.4em; letter-spacing: 0.06em; }
+  .sdh-race .sdh-drift-total .sdh-num { font-size: 1.5em; }
+  .sdh-race .sdh-drift-total .sdh-drift-score { font-size: 2em; }
+}
+@media (max-width: 720px) {
+  .sdh-race .sdh-mode { gap: 0.35em; letter-spacing: 0; }
+  .sdh.sdh .sdh-race .sdh-drift.is-on { transform: none; }
+  .sdh-race .sdh-drift-total { gap: 0.25em; }
+  .sdh-race .sdh-drift-total > span { font-size: 1em; }
+}
+@media (max-width: 600px) and (min-aspect-ratio: 1/1) {
+  .sdh-race .sdh-tl { max-width: 26vw; }
+  .sdh-race .sdh-rows { padding-left: 0.3em; }
+  .sdh-race .sdh-row .sdh-k { letter-spacing: 0.04em; }
+  .sdh-race .sdh-row .sdh-v { font-size: 1.1em; }
+}
+@media (max-width: 540px) and (min-aspect-ratio: 1/1) {
+  .sdh-race .sdh-drift-total .sdh-num { font-size: 1.25em; }
+  .sdh-race .sdh-drift-total .sdh-drift-score { font-size: 1.55em; }
+  .sdh-race .sdh-drift-style { font-size: 0.75em; }
+}
+@media (max-aspect-ratio: 1/1) {
+  .sdh-race .sdh-tl { max-width: 48vw; }
+  .sdh-race .sdh-mode { flex-direction: column; gap: 0; }
+  .sdh-race .sdh-mode-label { max-width: 100%; }
+}
 .sdh.sdh.sdh--touch .sdh-race .sdh-drift-mult, .sdh.sdh.sdh--touch .sdh-race .sdh-drift-angle { font-size: 1em; }
 /* Drift score position (landscape). It hung at 19% down the screen, right where the road meets the horizon.
    It now sits at the top edge between the corner HUD blocks, and race toasts drop just below it. */
@@ -8037,3 +8068,65 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh.sdh .sdh-garage-view .sdh-garage-cta-stack { margin-top: .15em; }
   .sdh.sdh .sdh-garage-view.is-locked-car .sdh-stat-list { display: none; }
 }
+
+.sdh .sdh-gtray-pane.sdh-details:not([hidden]) {
+  display: grid; grid-template-columns: minmax(13em, 2fr) minmax(0, 5fr);
+  align-items: center; gap: 1em;
+}
+.sdh .sdh-garage-view .sdh-details .sdh-number-field {
+  display: grid; grid-template-columns: auto auto auto; gap: .4em;
+  padding: 0; border: 0; align-items: center;
+}
+.sdh .sdh-details .sdh-number-field :is(label, .sdh-number-note) { grid-column: 1 / -1; max-width: none; }
+.sdh .sdh-details .sdh-number-field .sdh-number-note { font-size: .88em; }
+.sdh .sdh-details .sdh-number-field button { min-height: 36px; padding: .4em; }
+.sdh .sdh-details .sdh-number-input[aria-invalid="true"] { outline: 2px solid #ff8055; }
+.sdh .sdh-smoke-panel { min-width: 0; }
+.sdh .sdh-smoke-panel .sdh-cos-swatch {
+  background: radial-gradient(ellipse at 58% 60%, var(--c), transparent 60%),
+    radial-gradient(ellipse at 32% 42%, var(--c), transparent 50%), #222931;
+}
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  .sdh .sdh-gtray-pane.sdh-details:not([hidden]) { display: flex; gap: 3px; }
+  .sdh .sdh-garage-view .sdh-details .sdh-number-field { display: flex; flex-wrap: wrap; justify-content: center; }
+  .sdh .sdh-smoke-panel { width: 100%; text-align: center; }
+  .sdh .sdh-gtabs .sdh-gtab .sdh-ico { display: none; }
+}
+.sdh-mill-speed { white-space: pre-line; max-width: 100%; padding: .45em .7em; color: #c1ffb0; font-size: .86em; line-height: 1.35; background: #121723ed; border-left: .2em solid currentColor; }
+.sdh-race:has(.sdh-offroad.is-on, .sdh-wrongway.is-on) .sdh-mill-speed { display: none; }
+
+/* Mirror only the road and the car. Keycaps and scores stay upright. */
+.sdh-coach.is-right .cc-turn { transform: translateY(100px) scaleY(-1); }
+.sdh .sdh-coach.is-pad :is(.cc-t, .sdh-help-touch, .sdh-coach-foot) { display: none; }
+.sdh .sdh-coach.is-pad :is(.cc-k, .sdh-coach-keys) { display: inline; }
+
+/* The turn prompt supplements Drift School and also works alone in practice. */
+.sdh-driving-cue { display: none; }
+.sdh-race.is-coaching .sdh-driving-cue {
+  display: block; background: rgba(12, 20, 27, .88); color: white; border-left: .28em solid var(--marigold);
+  padding: .38em .85em; font: 700 clamp(12px, 1.25vw, 20px)/1.22 var(--font-hud); text-align: center;
+}
+.sdh-race.is-coaching .sdh-elev,
+.sdh-race .sdh-tc:has(.sdh-offroad.is-on, .sdh-wrongway.is-on, .sdh-rotate.is-on) .sdh-driving-cue { display: none; }
+.sdh-race .sdh-row.is-goal :is(.sdh-k, .sdh-v) { color: var(--marigold); font-weight: 700; }
+.sdh-race .sdh-rows:has(.is-goal) .sdh-row[data-row="2"]:not(.is-warn,.is-crit) { opacity: .78; }
+.sdh-race .sdh-rows:has(.is-crit) .sdh-row.is-goal { opacity: .7; }
+@media (max-height: 430px) {
+  .sdh-race.is-coaching .sdh-driving-cue { max-width: 38vw; padding: .2em .5em; }
+}
+.sdh-replay { flex-wrap: wrap; width: max-content; max-width: 96%; justify-content: center; row-gap: .35em; }
+.sdh-replay-note { font-size: .82em; }
+.sdh-replay [hidden] { display: none; }
+.sdh-practice {
+  width: min(510px, 91vw); max-height: 88dvh; box-sizing: border-box; pointer-events: auto;
+  text-align: left; color: #fff; background: #121d28; border: 1px solid #496172;
+  border-top: 4px solid var(--marigold); padding: clamp(15px, 3vw, 28px); border-radius: 9px;
+  font: 600 clamp(15px, 1.35vw, 19px)/1.35 var(--font-hud);
+}
+.sdh-practice::backdrop { background: #050c15aa; }
+.sdh-practice strong { color: var(--marigold); letter-spacing: .09em; font-size: .85em; }
+.sdh-practice h2 { margin: .2em 0; font-size: 1.85em; }
+.sdh-practice p { white-space: pre-line; margin: .5em 0 1em; }
+.sdh-practice div { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(176px,100%),1fr)); gap: .55em; }
+.sdh-practice button { min-height: 44px; white-space: normal; }
+.sdh-practice button:first-child { background: var(--marigold); color: #111; }

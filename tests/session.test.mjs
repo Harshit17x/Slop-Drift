@@ -404,7 +404,7 @@ test('drift mode ends on time with bank + score', () => {
   assert(!r2.session.result.isRecord && records.drift.score === 1250 && r2.session.result.bestScore === 1250, 'record kept');
 });
 
-test('last-step flip reaches Career before finish, excluding a straight near miss', () => {
+function scoringGame() {
   const { world, session, driver } = newRun('drift');
   const career = new Career({ storage: null, mapId: 'paper', now: () => new Date('2026-12-15T12:00:00Z') });
   const run = career.beginRun({ modeId: 'drift', carId: 'hatch' });
@@ -415,8 +415,8 @@ test('last-step flip reaches Career before finish, excluding a straight near mis
   // Run the game's normal scoring, traffic and session ordering without rendering or audio.
   const game = Object.assign(Object.create(Game.prototype), {
     world, session, career, drift, mode: session.mode, state: 'running', carId: 'hatch',
-    controls: {}, vehicle: { step: () => car }, traffic: { update: () => 'nearMiss' },
-    scenery: {}, courseClips: [], courseTraps: [], nitro: 0, hud: {}, cameraRig: {},
+    controls: {}, vehicle: { step: () => car, velocity: { multiplyScalar() {} } },
+    scenery: {}, courseClips: [], courseTraps: [], nitro: 0, hud: { toast() {} }, cameraRig: {},
     damage: { powerFactor: 1, steerPull: 0, update() {} }, effects: { emit() {} },
     audio: { update() {} }, audioFlags: {}, netExtras: {}, checkStuck() {},
     meta: { frame: career.trackFrame.bind(career), sessionEvent: career.onSessionEvent.bind(career) },
@@ -428,6 +428,12 @@ test('last-step flip reaches Career before finish, excluding a straight near mis
     car.velocity.z = -45 * Math.cos(angle);
     game.updateRunning(1 / 60, { throttle: 1, steer: 0, brake: 0, handbrake: true });
   }
+  return { game, session, drift, career, run, step };
+}
+
+test('last-step flip reaches Career before finish, excluding a straight near miss', () => {
+  const { game, session, drift, career, run, step } = scoringGame();
+  game.traffic = { update: () => 'nearMiss' };
   step(0);
   game.traffic = null;
   for (let i = 0; i < 372; i++) step(38);
@@ -438,8 +444,44 @@ test('last-step flip reaches Career before finish, excluding a straight near mis
   session.elapsed = session.timeLimit - 1 / 120;
   step(-38);
   assert(session.finished && !career.run && session.result.score === NEAR_MISS_BONUS + 796, 'flip on finish step');
+  assert(drift.comboPoints === 0, 'finish closes the chain after banking');
+  assert(career.profile.stats.bestCombo === 796 && !career.profile.achievements['combo-1k'],
+    'final combo includes the transition and excludes the 250-point near miss');
   assert(career.profile.stats.totalDriftPoints === 796 && run.lines.get('Drifting') === 7
     && run.creditLines.get('Drifting') === 10, 'final bank paid before the rewards summary');
+});
+
+test('last-tick clip counts toward the live finish score and personal best', () => {
+  const { game, session, drift, step } = scoringGame();
+  for (let i = 0; i < 60; i++) step(38);
+  drift.bank = 267;
+  session.records.drift = { score: 500 };
+  session.elapsed = session.timeLimit - 1 / 120;
+  game.scenery.clipZone = () => ({ name: 'Clip 1', bonus: 250 });
+  step(38);
+  const d = drift.snapshot();
+  assert(d.active && d.score > 250 && d.bank === 267, 'clip added to live slide');
+  const total = d.bank + d.score;
+  assert(session.finished && session.result.score === total, 'finish includes final clip');
+  assert(session.result.isRecord && session.result.bestScore === total && session.records.drift.score === total, 'PB includes clip');
+});
+
+test('last-tick traffic deposits and losses reach the session on the same frame', () => {
+  // Inject traffic events to exercise the shared game loop even in modes without traffic.
+  for (const [angle, pass] of [[0, 'nearMiss'], [38, 'nearMiss'], [38, 'crash']]) {
+    const { game, session, drift, step } = scoringGame();
+    for (let i = 0; i < 60; i++) step(angle);
+    drift.bank = 267;
+    session.elapsed = session.timeLimit - 1 / 120;
+    game.traffic = { update: () => pass };
+    step(angle);
+    const d = drift.snapshot();
+    if (pass === 'crash') assert(!d.active && d.score === 0 && d.bank === 267, 'only live points are lost');
+    else if (angle) assert(d.score > NEAR_MISS_BONUS && d.bank === 267, 'near miss goes to live slide');
+    else assert(d.bank === 267 + NEAR_MISS_BONUS && d.score === 0, 'straight deposit');
+    assert(session.result.score === d.bank + d.score && session.records.drift.score === session.result.score,
+      `finish and record agree with scorer for ${pass} at ${angle}°`);
+  }
 });
 
 test('drift mode HUD counts down', () => {

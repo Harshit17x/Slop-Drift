@@ -20,6 +20,11 @@ const VALID_MARGIN = 0.75; // metres beyond halfWidth still accepted as a respaw
 const TELEPORT_FACTOR = 2.5; // travel budget multiplier on speed * dt (s runs faster than speed on the inside of bends)
 const TELEPORT_SLACK = 3; // metres of slack on top of the travel budget
 
+/** Event points include the current slide until it banks or is lost. */
+export function driftTotal(drift) {
+  return (drift?.bank || 0) + (drift?.score || 0);
+}
+
 function makeLocation() {
   return { roadId: -1, s: 0, progress: 0, lateral: 0, distance: 0, halfWidth: 0, y: 0, tx: 0, ty: 0, tz: 1 };
 }
@@ -183,7 +188,7 @@ export class RaceSession {
     const vz = vel ? vel.z : 0;
     const speed = Number.isFinite(state.speed) ? state.speed : Math.hypot(vx, vel ? vel.y : 0, vz);
     if (speed > this.topSpeed) this.topSpeed = speed;
-    if (drift) this.lastScore = (drift.bank || 0) + (drift.score || 0);
+    if (drift) this.lastScore = driftTotal(drift);
 
     this._budget += Math.max(speed, this._prevSpeed) * dt * TELEPORT_FACTOR;
     this._prevSpeed = speed;
@@ -482,8 +487,8 @@ export class RaceSession {
       }
     } else {
       isRecord = !this.hadInvalidLap && this.timeExtensions === 0 && (bestTime === null || time < bestTime);
-      // Extra time still earns passage to the next Earthrise stage, never a ranked time.
-      if (this.world.lunar && !this.hadInvalidLap && this.timeExtensions > 0) this._record(true).finished = true;
+      // Extended finishes count for progression on Earthrise and PaperRazzi.
+      if ((this.world.lunar || this.world.paper) && !this.hadInvalidLap && this.timeExtensions > 0) this._record(true).finished = true;
       if (isRecord) {
         const record = this._record(true);
         record.time = time;

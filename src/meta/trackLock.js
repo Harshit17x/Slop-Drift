@@ -31,7 +31,8 @@ export function nextUnfinishedTrack(modes, records, afterId = null) {
 export function trackBefore(modes, modeId) {
   const ladder = trackLadder(modes);
   const index = ladder.findIndex((mode) => mode.id === modeId);
-  return index > 0 ? ladder[index - 1] : null;
+  const prerequisite = ladder[index]?.requires;
+  return prerequisite ? ladder.find(mode => mode.id === prerequisite) : index > 0 ? ladder[index - 1] : null;
 }
 
 /**

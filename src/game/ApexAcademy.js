@@ -1,3 +1,4 @@
+import { formatSpeed } from '../ui/units.js';
 import * as T from 'three';
 
 // A cone slalom and stopping exercise use the Academy's actual road frame.
@@ -37,7 +38,7 @@ export class ApexAcademy{
   get instruction(){
     if(this.done)return 'School complete · '+this.passed+'/5 gates';
     if(this.index===this.gates.length)return 'Stop between the four cones';
-    return 'Gate '+(this.index+1)+'/5 · pass '+(this.index%2?'left':'right')+' below 62 km/h';
+    return 'Gate '+(this.index+1)+'/5 · pass '+(this.index%2?'left':'right')+' below '+formatSpeed(62,this.game.settings.units);
   }
   dispose(){this.group.removeFromParent();this.cones.geometry.dispose();this.cones.material.dispose();this.cones.dispose();}
 }

@@ -1,3 +1,4 @@
+import { speedValue } from '../ui/units.js';
 import * as THREE from 'three';
 import { DriverMotion, buildArms, poseArms } from './Driver.js';
 import { supraDash, supraWheel, supraShifter, moveSupraStick, drawSupra } from './SupraCockpit.js';
@@ -860,14 +861,14 @@ export class Cockpit extends THREE.Group {
     c.fillText(String(gear), cx, cy - 2);
 
     // Digital speed and a boost bar on the right.
-    const kmh = Math.round(Math.abs(state.speedKmh ?? (state.speed || 0) * 3.6));
+    const kmh = speedValue(Math.abs(state.speedKmh ?? (state.speed || 0) * 3.6), state.displayUnits);
     c.textAlign = 'right';
     c.fillStyle = '#f4f1e8';
     c.font = '700 92px Teko, Khand, system-ui, sans-serif';
     c.fillText(String(kmh), 470, 112);
     c.font = '600 20px Khand, system-ui, sans-serif';
     c.fillStyle = '#9fb0a8';
-    c.fillText('KM/H', 470, 162);
+    c.fillText(state.displayUnits === 'mph' ? 'MPH' : 'KM/H', 470, 162);
     c.textAlign = 'left';
     c.fillStyle = '#9fb0a8';
     c.fillText(state.boosting ? 'N2O' : '', 290, 162);
@@ -882,7 +883,7 @@ export class Cockpit extends THREE.Group {
     const { context: c, texture } = this.cluster;
     const rpm = Math.round(state.rpm || 0);
     const fraction = rpm / (state.rpmMax || 9250);
-    const speed = Math.round(Math.abs(state.speedKmh ?? (state.speed || 0) * 3.6));
+    const speed = speedValue(Math.abs(state.speedKmh ?? (state.speed || 0) * 3.6), state.displayUnits);
     c.fillStyle = '#101921';
     c.fillRect(0, 0, 512, 208);
     for (let i = 0; i < 16; i++) {
@@ -896,7 +897,7 @@ export class Cockpit extends THREE.Group {
     c.textBaseline = 'middle';
     c.font = 'bold 23px sans-serif';
     c.fillStyle = '#8ec8cb';
-    c.fillText('KM/H', 94, 62);
+    c.fillText(state.displayUnits === 'mph' ? 'MPH' : 'KM/H', 94, 62);
     c.fillText('RPM', 420, 62);
     c.font = 'bold 55px sans-serif';
     c.fillStyle = '#edf7f7';
@@ -939,13 +940,13 @@ export class Cockpit extends THREE.Group {
       }
       c.fillStyle = '#f2ede2';
       c.font = '700 34px Teko, Khand, system-ui, sans-serif';
-      c.fillText(unit === 'km/h' ? String(Math.round(value)) : (value / 1000).toFixed(1), cx, cy + 4);
+      c.fillText(unit === 'km/h' || unit === 'mph' ? String(Math.round(value)) : (value / 1000).toFixed(1), cx, cy + 4);
       c.fillStyle = '#7d8790';
       c.font = '500 12px Khand, system-ui, sans-serif';
       c.fillText(unit, cx, cy + 30);
     };
     ring(96, rpm, scaleMax, 1000, (v) => v / 1000, 'x1000 rpm');
-    ring(416, kmh, 200, 40, (v) => v, 'km/h');
+    ring(416, speedValue(kmh, state.displayUnits), state.displayUnits === 'mph' ? 125 : 200, state.displayUnits === 'mph' ? 25 : 40, (v) => v, state.displayUnits === 'mph' ? 'mph' : 'km/h');
     const gear = String(state.gear ?? 'N');
     c.textAlign = 'center';
     c.fillStyle = '#f2ede2';

@@ -1,3 +1,4 @@
+import { formatSpeed, speedValue } from '../ui/units.js';
 import * as T from 'three';
 import { neonLevel } from '../config.js';
 import { saveStore } from '../platform/saveStore.js';
@@ -39,7 +40,7 @@ export class ApexMeeting{
     this.level=choice(form,'Difficulty',[[.98,'Club'],[1.09,'Professional'],[.85,'Novice']]);
     this.weather=choice(form,'Weather',[['clear','Clear'],['clouds','Partly cloudy'],['mist','Valley mist'],['overcast','Overcast'],['light','Light rain'],['rain','Heavy rain'],['drying','Post-rain drying'],['change','Changeable']]);
     this.time=choice(form,'Start time',[['day','Daylight'],['sunset','Sunset'],['night','Night'],['dawn','Dawn'],['cycle','Accelerated endurance cycle']]);
-    this.limit=choice(form,'Pit limiter',[[60,'60 km/h'],[50,'50 km/h'],[80,'80 km/h']]);
+    this.limit=choice(form,'Pit limiter',[60,50,80].map(v=>[v,formatSpeed(v,game.settings.units)]));
     this.ambience=choice(form,'Trackside sound',[[1,'Full'],[.5,'Reduced'],[0,'Off']]);
     this.radio=choice(form,'Race radio',[['text','Messages'],['voice','Messages and voice']]);
     this.resolution=choice(form,'Race resolution',[['adaptive','Adaptive'],['fixed','Fixed']]);
@@ -225,7 +226,7 @@ export class ApexMeeting{
     else this.recoverySeconds=Math.max(0,this.recoverySeconds-dt);
     this.flag=controlFlag(g.session,state,this.grid.field,playerD,this.recoverySeconds?2:this.hazardSeconds);
     if(this.previousFlag!==this.flag && ['FULL COURSE YELLOW','RED','BLUE'].includes(this.flag))
-      g.hud.toast(this.flag==='RED'?'Red flag · recovery in progress':this.flag==='BLUE'?'Blue flag · faster car approaching':'Full course yellow · 80 km/h','warn');
+      g.hud.toast(this.flag==='RED'?'Red flag · recovery in progress':this.flag==='BLUE'?'Blue flag · faster car approaching':'Full course yellow · '+formatSpeed(80,g.settings.units),'warn');
     if(this.previousFlag!==this.flag && this.custom && this.previousFlag)this.announce(({GREEN:'Track clear. Green flag.',BLUE:'Blue flag. Faster traffic behind.',RED:'Red flag. Stop safely.',YELLOW:'Local yellow. Caution ahead.'})[this.flag]||this.flag);
     this.previousFlag=this.flag;
     this.school.update(dt,g.session,state);
@@ -252,9 +253,9 @@ export class ApexMeeting{
     if(g.vehicle.wheels.some(w=>w.tcActive))telemetry.push('TC');
     if(state.brake>.05 && g.vehicle.wheels.some(w=>w.absActive))telemetry.push('ABS');
     if(this.sectorDelta!=null)telemetry.push('Δ '+(this.sectorDelta>=0?'+':'')+secs(this.sectorDelta));
-    if(s.inLane)telemetry.push('Box '+String(this.boxIndex+1).padStart(2,'0'),s.phase==='service'?Math.ceil(s.duration-s.elapsed)+' s service':s.phase==='released'?'Released':s.limit+' km/h');
+    if(s.inLane)telemetry.push('Box '+String(this.boxIndex+1).padStart(2,'0'),s.phase==='service'?Math.ceil(s.duration-s.elapsed)+' s service':s.phase==='released'?'Released':formatSpeed(s.limit,g.settings.units));
     g.scenery.telecast(elapsed,g.session.route,state.position,this.grid.field);
-    g.scenery.timing(elapsed,g.session.hud.lap,Math.round(state.speed*3.6));
+    g.scenery.timing(elapsed,g.session.hud.lap,speedValue(state.speed*3.6,g.settings.units),g.settings.units);
     this.readout.textContent=telemetry.filter(Boolean).join('   ·   ');
     this.pitUI.hidden=!s.inLane;this.work.disabled=s.phase!=='ready';
   }

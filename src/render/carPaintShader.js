@@ -175,6 +175,10 @@ varying vec3 vCarLocalNormal;
 uniform float uPaintMode;
 uniform float uNightFill;
 uniform sampler2D uSkinMap;
+uniform sampler2D uDoorBoard;
+uniform vec3 uDoorFit; // centre Z, centre Y, width
+uniform vec4 uBonnetFit; // nose Z, cowl Z, half-width at nose and cowl
+uniform float uCarbonHood; // 0 stock, 1 fitted mask, 2 dedicated bonnet material
 uniform float uSkinMix;
 uniform vec3 uCarBoundsMin;
 uniform vec3 uCarBoundsSize;
@@ -397,6 +401,36 @@ const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
 }
 `;
 
+// Panel-local artwork follows the same vertices as the wrap, including the moving Supra lid.
+// Flip Z only on the right door, where the driver's forward direction is screen-right.
+const FITTED_PANELS = /* glsl */ `
+if ( uPaintMode < 1.5 || uCarbonHood > 0.5 ) {
+  vec3 p = vCarLocalPos;
+  if ( uDoorFit.z > 0.0 && abs(p.x) > 0.60 && abs(vCarLocalNormal.x) > 0.48 ) {
+    vec2 uvBoard = vec2( -sign(p.x) * (p.z - uDoorFit.x), (p.y - uDoorFit.y) * 1.6 ) / uDoorFit.z + 0.5;
+    if ( all(greaterThan(uvBoard,vec2(0.0))) && all(lessThan(uvBoard,vec2(1.0))) ) {
+      vec4 board = texture2D(uDoorBoard, uvBoard);
+      diffuseColor.rgb = mix(diffuseColor.rgb, board.rgb, board.a);
+      roughnessFactor = mix(roughnessFactor, 0.46, board.a);
+      metalnessFactor *= 1.0 - board.a;
+    }
+  }
+  if ( uCarbonHood > 0.5 ) {
+    float t = (p.z - uBonnetFit.x) / max(uBonnetFit.y - uBonnetFit.x, 0.01);
+    float edge = mix(uBonnetFit.z, uBonnetFit.w, t) - abs(p.x);
+    if ( uCarbonHood > 1.5 || (p.y > 0.42 && vCarLocalNormal.y > 0.44 &&
+         t > 0.0 && t < 1.0 && edge > 0.0) ) {
+      vec2 weave = vec2(p.x+p.z, p.z-p.x) * 96.0;
+      float detail = 1.0 - smoothstep(0.25, 0.92, length(fwidth(weave)));
+      float thread = sin(weave.x * 3.14159) * sin(weave.y * 6.28318) * detail;
+      diffuseColor.rgb = vec3(0.039,0.045,0.054) * (1.0 + 0.66 * thread);
+      roughnessFactor = 0.32 + 0.12 * thread;
+      metalnessFactor = 0.25;
+    }
+  }
+}
+`;
+
 // A broad, cool sky reflection on the painted shell. Keep its hue from the
 // actual wrap, including on metallic panels with very little diffuse light.
 // This doesn't add scene lights or raise the exposure of the road and sky.
@@ -446,6 +480,10 @@ export function patchCarPaint(material, options = {}) {
     uNightFill: { value: 0 },
     uSaltline: {value:0},
     uSkinMap: { value: fallbackSkinTexture() },
+    uDoorBoard: { value: fallbackSkinTexture() },
+    uDoorFit: { value: new THREE.Vector3() },
+    uBonnetFit: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uCarbonHood: { value: 0 },
     uSkinMix: { value: 0 },
     uCarBoundsMin: { value: new THREE.Vector3(boundsMin[0], boundsMin[1], boundsMin[2]) },
     uCarBoundsSize: { value: new THREE.Vector3(boundsSize[0], boundsSize[1], boundsSize[2]) },
@@ -485,7 +523,7 @@ export function patchCarPaint(material, options = {}) {
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAGMENT_ROUGH_AFTER}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${FRAGMENT_METAL_AFTER}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${NIGHT_REFLECTION}`)
-      .replace('#include <lights_physical_fragment>', `${FRAGMENT_BEFORE_LIGHTING}\n#include <lights_physical_fragment>\n${FRAGMENT_CLEARCOAT_AFTER}`);
+      .replace('#include <lights_physical_fragment>', `${FRAGMENT_BEFORE_LIGHTING}\n${FITTED_PANELS}\n#include <lights_physical_fragment>\n${FRAGMENT_CLEARCOAT_AFTER}`);
   };
   material.customProgramCacheKey = function customProgramCacheKey() {
     const prev = previousKey ? previousKey.call(this) : '';

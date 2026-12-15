@@ -60,7 +60,7 @@ export class SpeedBlur {
     this.camera = new THREE.OrthographicCamera();
   }
 
-  render(renderer, camera, state, cockpit, dt) {
+  render(renderer, camera, state, cockpit, dt, half = false) {
     const amount = smoothstep(55, 175, state.speedKmh);
     const target = state.boosting ? 1 : 0;
     this.boostEnvelope += (target - this.boostEnvelope) * -Math.expm1(-dt * (target ? 18 : 10));
@@ -82,8 +82,8 @@ export class SpeedBlur {
     const dir = this.direction.copy(state.velocity).transformDirection(camera.matrixWorldInverse);
     const projection = camera.projectionMatrix.elements;
     this.uniforms.flow.value.set(dir.x * projection[0] * 0.5, dir.y * projection[5] * 0.5, -dir.z);
-    this.uniforms.strength.value = amount * .033;
-    this.uniforms.boostStrength.value = boost * .052;
+    this.uniforms.strength.value = amount * (half ? .0165 : .033);
+    this.uniforms.boostStrength.value = boost * (half ? .026 : .052);
     this.uniforms.cockpit.value = cockpit;
     renderer.copyFramebufferToTexture(frame);
     const clear = renderer.autoClear;

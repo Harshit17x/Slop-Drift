@@ -6,6 +6,7 @@
 // Safe in headless/Node environments and across Chromium (dual-rumble + trigger-rumble),
 // Firefox/Safari (hapticActuators pulse), and unsupported controllers.
 
+import { scrubLevel } from '../audio/driveCues.js';
 import { SURFACE, SURFACE_PROPS } from '../config.js';
 import { clamp, saturate, smoothstep } from '../core/math.js';
 
@@ -534,6 +535,7 @@ export class ControllerHaptics {
     const throttle = saturate(finite(state.throttle, 0));
     const driftActive = Boolean(context?.drift?.active);
     const slipDeg = Math.abs(finite(state.slipAngle, 0)) * RAD2DEG;
+    if (grounded > 0) weak += scrubLevel(state, maxSlip, absCount > 0, driftActive) * .14;
     const slideAmt = clamp((slipDeg - 7) / 28, 0, 1) * smoothstep(4, 15, speed);
     const slipOver = clamp((maxSlip - 0.95) / 1.15, 0, 1) * speedLow;
     const driftFeel = Math.max(slipOver * 0.78, driftActive ? Math.max(0.24, slideAmt) : slideAmt * 0.75);

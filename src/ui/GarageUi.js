@@ -533,7 +533,7 @@ export function garageHubMarkup(uid = 'garage') {
             </div>
             <p class="sdh-car-sub"><span data-g="category">DRIFT SPEC</span> · <span data-g="drivetrain">RWD</span> · <span data-g="gearbox">6-SPD</span></p>
             <div class="sdh-car-lock-note" data-g="lockNote" hidden></div>
-            <div class="sdh-stat-list" data-g="stats"></div>
+            <div class="sdh-stat-list" aria-label="Estimated ratings out of ten" data-g="stats"></div>
             <div class="sdh-tune-pins" data-g="tunePins" hidden>
               <button type="button" class="sdh-tune-pin is-left" data-act="tune-focus" data-slot="tires" title="Tyres: grip and steering lock">
                 <span class="sdh-tune-pin-box">
@@ -593,6 +593,7 @@ export function garageHubMarkup(uid = 'garage') {
           ${tab('paint', ICON.paint, 'PAINT')}
           ${tab('rim', ICON.wheel, 'RIMS')}
           ${tab('neon', ICON.flame, 'NEON')}
+          ${tab('smoke', ICON.wheel, 'DETAILS')}
           ${tab('upgrades', ICON.spanner, 'TUNING')}
         </div>
         <div class="sdh-gtray">
@@ -623,6 +624,19 @@ export function garageHubMarkup(uid = 'garage') {
           <div class="sdh-gtray-pane" data-gtray="neon" hidden>
             <div class="sdh-gtray-head"><span class="sdh-gtray-k">NEON UNDERGLOW</span><small class="sdh-group-hint">shines at night · G toggles</small></div>
             ${row('neon')}
+          </div>
+          <div class="sdh-gtray-pane sdh-details" data-gtray="smoke" hidden>
+            <div class="sdh-number-field">
+              <label for="sdh-number" class="sdh-gtray-k">DOOR NUMBER</label>
+              <input id="sdh-number" class="sdh-number-input" inputmode="numeric" pattern="[0-9]{1,2}" autocomplete="off" aria-describedby="sdh-number-note">
+              <button type="button" class="sdh-subpill" data-act="number-save">SAVE</button>
+              <button type="button" class="sdh-subpill" data-act="number-cancel">CANCEL</button>
+              <span class="sdh-number-note" id="sdh-number-note" aria-live="polite"></span>
+            </div>
+            <div class="sdh-smoke-panel">
+              <span class="sdh-gtray-k">TYRE SMOKE</span>
+              ${row('smoke')}
+            </div>
           </div>
           <div class="sdh-gtray-pane sdh-garage-upgrades" data-gtray="upgrades" data-gpanel="upgrades" hidden>
             <div class="sdh-gtray-head">

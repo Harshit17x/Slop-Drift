@@ -11,9 +11,9 @@ export const UPGRADE_SLOTS = Object.freeze([
     label: 'Engine & Turbo',
     summary: 'Boosts peak torque, redline RPM, and shift speed.',
     stages: Object.freeze([
-      Object.freeze({ stage: 1, level: 1, cost: 350, label: 'Stage 1 Intake', effect: '+8% torque · +250 RPM', torqueMult: 1.08, rpmAdd: 250, shiftMult: 0.96 }),
-      Object.freeze({ stage: 2, level: 6, cost: 950, label: 'Stage 2 Twin-Scroll', effect: '+17% torque · +500 RPM', torqueMult: 1.17, rpmAdd: 500, shiftMult: 0.90 }),
-      Object.freeze({ stage: 3, level: 11, cost: 2200, label: 'Stage 3 Forged Build', effect: '+28% torque · +800 RPM', torqueMult: 1.28, rpmAdd: 800, shiftMult: 0.80 }),
+      Object.freeze({ stage: 1, level: 1, cost: 350, label: 'Stage 1 Intake', torqueMult: 1.08, rpmAdd: 250, shiftMult: 0.96 }),
+      Object.freeze({ stage: 2, level: 6, cost: 950, label: 'Stage 2 Twin-Scroll', torqueMult: 1.17, rpmAdd: 500, shiftMult: 0.90 }),
+      Object.freeze({ stage: 3, level: 11, cost: 2200, label: 'Stage 3 Forged Build', torqueMult: 1.28, rpmAdd: 800, shiftMult: 0.80 }),
     ]),
   }),
   Object.freeze({
@@ -21,9 +21,9 @@ export const UPGRADE_SLOTS = Object.freeze([
     label: 'Tires & Angle Kit',
     summary: 'Improves cornering grip, drift control, and steering lock.',
     stages: Object.freeze([
-      Object.freeze({ stage: 1, level: 2, cost: 320, label: 'Semi-Slick Compound', effect: '+5% grip · +2° lock', muMult: 1.05, lockAdd: 2, slideAdd: 0.03 }),
-      Object.freeze({ stage: 2, level: 6, cost: 880, label: 'Wide Drift Angle Kit', effect: '+11% grip · +4° lock', muMult: 1.11, lockAdd: 4, slideAdd: 0.05 }),
-      Object.freeze({ stage: 3, level: 11, cost: 2000, label: 'Pro Spec Compounds', effect: '+18% grip · +7° lock', muMult: 1.18, lockAdd: 7, slideAdd: 0.07 }),
+      Object.freeze({ stage: 1, level: 2, cost: 320, label: 'Semi-Slick Compound', muMult: 1.05, lockAdd: 2, slideAdd: 0.03 }),
+      Object.freeze({ stage: 2, level: 6, cost: 880, label: 'Wide Drift Angle Kit', muMult: 1.11, lockAdd: 4, slideAdd: 0.05 }),
+      Object.freeze({ stage: 3, level: 11, cost: 2000, label: 'Pro Spec Compounds', muMult: 1.18, lockAdd: 7, slideAdd: 0.07 }),
     ]),
   }),
   Object.freeze({
@@ -31,9 +31,9 @@ export const UPGRADE_SLOTS = Object.freeze([
     label: 'Nitrous System',
     summary: 'Installs or upgrades N2O tank size, boost punch, and drift refill.',
     stages: Object.freeze([
-      Object.freeze({ stage: 1, level: 2, cost: 450, label: 'Dry Shot N2O Kit', effect: 'Equips N2O · +15% tank · +8% power', capMult: 1.15, forceMult: 1.08, refillMult: 1.15 }),
-      Object.freeze({ stage: 2, level: 6, cost: 1100, label: 'Dual Purge Bottle', effect: '+35% tank · +16% power', capMult: 1.35, forceMult: 1.16, refillMult: 1.30 }),
-      Object.freeze({ stage: 3, level: 11, cost: 2500, label: 'Direct-Port Cryo N2O', effect: '+60% tank · +25% power', capMult: 1.60, forceMult: 1.25, refillMult: 1.50 }),
+      Object.freeze({ stage: 1, level: 2, cost: 450, label: 'Dry Shot N2O Kit', capMult: 1.15, forceMult: 1.08, refillMult: 1.15 }),
+      Object.freeze({ stage: 2, level: 6, cost: 1100, label: 'Dual Purge Bottle', capMult: 1.35, forceMult: 1.16, refillMult: 1.30 }),
+      Object.freeze({ stage: 3, level: 11, cost: 2500, label: 'Direct-Port Cryo N2O', capMult: 1.60, forceMult: 1.25, refillMult: 1.50 }),
     ]),
   }),
   Object.freeze({
@@ -41,9 +41,9 @@ export const UPGRADE_SLOTS = Object.freeze([
     label: 'Weight & Brakes',
     summary: 'Strips chassis weight and fits larger multi-piston brake rotors.',
     stages: Object.freeze([
-      Object.freeze({ stage: 1, level: 2, cost: 300, label: 'Sport Pads & Stripped Trim', effect: '-4% mass · +8% brakes', massMult: 0.96, brakeMult: 1.08 }),
-      Object.freeze({ stage: 2, level: 6, cost: 820, label: 'Carbon Hood & 6-Pot Calipers', effect: '-8% mass · +16% brakes', massMult: 0.92, brakeMult: 1.16 }),
-      Object.freeze({ stage: 3, level: 11, cost: 1850, label: 'Full Cage & Carbon Ceramic', effect: '-13% mass · +25% brakes', massMult: 0.87, brakeMult: 1.25 }),
+      Object.freeze({ stage: 1, level: 2, cost: 300, label: 'Sport Pads & Stripped Trim', massMult: 0.96, brakeMult: 1.08 }),
+      Object.freeze({ stage: 2, level: 6, cost: 820, label: 'Carbon Hood & 6-Pot Calipers', massMult: 0.92, brakeMult: 1.16 }),
+      Object.freeze({ stage: 3, level: 11, cost: 1850, label: 'Full Cage & Carbon Ceramic', massMult: 0.87, brakeMult: 1.25 }),
     ]),
   }),
 ]);
@@ -224,7 +224,7 @@ function measure(car, upgrades) {
   const torque = rpms.map(rpm => Math.round(torqueAt(dt, rpm)));
   const hp = rpms.map(rpm => Math.round(toHp(torqueAt(dt, rpm), rpm)));
   const nitroFitted = hasCarNitro(car, upgrades);
-  const nitro = effectiveNitroStats(car?.nitro, upgrades);
+  const nitro = effectiveNitroStats(CONFIG.nitro, upgrades);
   const peakHp = Math.max(...hp);
   return {
     rpms, torque, hp,
@@ -235,12 +235,36 @@ function measure(car, upgrades) {
     hpPerTonne: Math.round(peakHp / (t.mass / 1000)),
     grip: t.tire.mu,
     lockDeg: t.steering.maxLockDeg,
+    brakeForceN: t.brakes.maxForce,
     brakeG: round1(t.brakes.maxForce / (t.mass * GRAVITY)),
     awd: Boolean(dt.awd),
     nitroFitted,
     nitroTank: nitroFitted ? nitro.capacity : 0,
+    nitroMultiplier: nitroFitted ? nitro.forceMultiplier : 1,
+    driftRefill: nitroFitted ? nitro.driftRefill : 0,
     nitroThrustPct: nitroFitted ? Math.round((nitro.forceMultiplier - 1) * 100) : 0,
   };
+}
+
+const signed = (value, places = 0) => {
+  const n = Number(value.toFixed(places));
+  return (n > 0 ? '+' : '') + n.toFixed(places);
+};
+
+/** Signed changes against the currently installed parts, including any car-specific defaults. */
+export function upgradeEffect(car, upgrades, slotId) {
+  const u = normalizeCarUpgrades(upgrades);
+  if (!getUpgradeSlot(slotId) || u[slotId] >= MAX_UPGRADE_STAGE) return 'Maximum spec fitted';
+  const a = measure(car, u);
+  const b = measure(car, { ...u, [slotId]: u[slotId] + 1 });
+  const diff = (key, digits) => signed(b[key] - a[key], digits);
+  const percent = key => signed(100 * (b[key] / a[key] - 1), 1) + '%';
+  switch (slotId) {
+    case 'engine': return `${diff('peakTorqueNm')} Nm · ${diff('redlineRpm')} RPM`;
+    case 'tires': return `${percent('grip')} friction · ${diff('lockDeg')}° lock`;
+    case 'chassis': return `${diff('massKg')} kg · ${diff('brakeForceN')} N (${percent('brakeForceN')})`;
+    case 'nitro': return `${diff('nitroTank')} tank · ${diff('nitroMultiplier', 3)}× boost · ${diff('driftRefill', 1)}/s drift`;
+  }
 }
 
 let fleetRange = null;
@@ -254,7 +278,7 @@ function fleet() {
     return [Math.min(...values), Math.max(...values)];
   };
   fleetRange = {
-    peakHp: span('peakHp'), grip: span('grip'), lockDeg: span('lockDeg'), brakeG: span('brakeG'),
+    peakHp: span('peakHp'), grip: span('grip'), lockDeg: span('lockDeg'), brakeForceN: span('brakeForceN'),
     hpPerTonne: span('hpPerTonne'), nitro: [0, Math.max(...all.map((m) => m.nitroTank * (1 + m.nitroThrustPct / 100)))],
   };
   return fleetRange;
@@ -275,11 +299,11 @@ export function computeDynoTelemetry(car, upgrades = null, previewSlot = null) {
   const next = nextU ? measure(car, nextU) : null;
   const f = fleet();
   const nitroScore = (m) => m.nitroTank * (1 + m.nitroThrustPct / 100);
-  const gain = (a, b, unit = '', digits = 0) => (b > a ? `+${(b - a).toFixed(digits)}${unit}` : '');
+  const gain = (a, b, unit = '', digits = 0) => a === b ? '' : `${signed(b - a, digits)}${unit}`;
 
   const bars = [
     {
-      id: 'engine', label: 'POWER',
+      id: 'engine', label: 'EST. POWER',
       now: norm(now.peakHp, f.peakHp), next: next ? norm(next.peakHp, f.peakHp) : null,
       display: `${now.peakHp} HP`, deltaLabel: next ? gain(now.peakHp, next.peakHp, ' HP') : '',
     },
@@ -297,8 +321,8 @@ export function computeDynoTelemetry(car, upgrades = null, previewSlot = null) {
     },
     {
       id: 'chassis', label: 'WEIGHT · BRAKES',
-      now: norm(now.brakeG, f.brakeG), next: next ? norm(next.brakeG, f.brakeG) : null,
-      display: `${now.massKg} KG · ${now.brakeG}g`,
+      now: norm(now.brakeForceN, f.brakeForceN), next: next ? norm(next.brakeForceN, f.brakeForceN) : null,
+      display: `${now.massKg} KG · ${now.brakeForceN} N`,
       deltaLabel: next && next.massKg < now.massKg ? `${next.massKg - now.massKg} KG` : '',
     },
   ].map((bar) => ({ ...bar, next: bar.next ?? bar.now }));

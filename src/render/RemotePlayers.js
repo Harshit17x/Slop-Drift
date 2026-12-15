@@ -194,7 +194,7 @@ export class RemotePlayers {
       entry.car.setRimColor(rimOption(peer.rim));
       entry.car.setNightFinish(this.night);
       if (peer.number) entry.car.setNumber(peer.number);
-      entry.car.setUnderglow(getNeon(peer.neon)).setUnderglowLevel(this.neonLevel);
+      entry.car.setUnderglow(getNeon(peer.neon === 'factory' ? getCar(entry.carId).neon || 'off' : peer.neon)).setUnderglowLevel(this.neonLevel);
       entry.car.setHeadlamps?.(this.headlamps);
     }
   }

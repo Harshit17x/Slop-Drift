@@ -98,7 +98,7 @@ const MAP_EVENTS = Object.freeze({
   paper: {
     sprint: { label: 'Storybook Sprint', tagline: '2.5 km · one lap of PaperRazzi' },
     circuit: { label: 'Two-Page Circuit', tagline: 'Two laps · village, windmill and pasture' },
-    drift: { label: 'Pop-up Drift Attack', tagline: '120 s · orchard esses and the windmill hairpin' },
+    drift: { requires: 'sprint', label: 'Pop-up Drift Attack', tagline: '120 s · orchard esses and the windmill hairpin' },
     roam: { label: 'Free Unfold', tagline: 'Drive anywhere in the paper countryside' },
   },
   lunar: {
@@ -309,6 +309,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   ambientVolume: 1,
   muted: false,
   cameraShake: true,
+  compactChase: true,
+  speedFovStrength: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 1,
+  launchInertia: false,
+  halfBlur: false,
   vibration: true,
   vibrationStrength: 1,
   motionBlur: !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
@@ -407,6 +411,10 @@ export function normalizeSettings(input = {}) {
     ambientVolume: clamp01(merged.ambientVolume, 1),
     muted: merged.muted === true,
     cameraShake: Boolean(merged.cameraShake),
+    compactChase: Boolean(merged.compactChase),
+    speedFovStrength: clamp01(merged.speedFovStrength, DEFAULT_SETTINGS.speedFovStrength),
+    launchInertia: Boolean(merged.launchInertia),
+    halfBlur: Boolean(merged.halfBlur),
     vibration: Boolean(merged.vibration ?? DEFAULT_SETTINGS.vibration),
     vibrationStrength: clamp01(merged.vibrationStrength, DEFAULT_SETTINGS.vibrationStrength),
     motionBlur: Boolean(merged.motionBlur),
@@ -468,7 +476,13 @@ export function loadRecords(mapId = LEGACY_MAP) {
  * @param {string} [mapId]  Defaults to the Alpine map.
  */
 /** Multiplayer (Driver Club / Party Lobbies) feature toggle while preparing solo/leaderboard launch. */
-export const MULTIPLAYER_COMING_SOON = true;
+// Opt in only in a development browser with an explicit loopback Worker.
+export function localMultiplayer(env, hostname) {
+  return env?.DEV === true && env.VITE_LOCAL_MULTIPLAYER === '1'
+    && ['127.0.0.1', 'localhost', '[::1]'].includes(hostname)
+    && /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+\/?$/.test(env.VITE_API_HOST);
+}
+export const MULTIPLAYER_COMING_SOON = !localMultiplayer(import.meta.env, globalThis.location?.hostname);
 
 export function saveRecords(records, mapId = LEGACY_MAP) {
   const all = readAllRecords();

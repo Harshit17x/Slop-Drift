@@ -83,21 +83,23 @@ Go twice around in **Two-Realm Circuit** or link slides for two minutes in **Spe
 
 ![The garage](docs/screenshots/garage.png)
 
-Five cars, from scrappy to scary:
+Choose from seven cars.
 
 - 🚙 **Rally Hatch**, the AWD all-rounder that's ready for anything
 - 🛻 **Hill 4x4**, built to go where the road ends
 - 🚘 **Tokyo Sedan**, made for neon nights and long slides
 - ⚡ **Raijin GT**, lightning on four wheels
 - 🏎️ **Track GT3**, pure race-bred speed
+- **Strada V8**, a hybrid with an electric front axle
+- **Supra Mk4**, a rear-drive coupe for learning throttle control
 
-Then make it **yours**:
+Open the garage to make it yours.
 
 - 🎨 **Paint.** Gloss, satin, flip, carbon and metal finishes with names like *Tokyo Touge*, *Acid Splinter* and *Midnight Sakura*
-- 🛞 **Rims** to match your attitude
-- 💡 **Neon** underglow for the night runs
-- 💨 **Tyre smoke** colours and your own **door number**
-- 🔩 **Upgrades** for engine, tyres, nitrous and chassis
+- 🛞 **Rims** with 12 combinations of spokes, centre caps and finishes
+- 💡 **Neon** with separate Factory and Off settings, including the Raijin GT
+- 💨 **Details** offers Stock smoke, Sea mist at Level 2, Lilac haze at Level 4 and a one or two digit door number at Level 6
+- 🔩 **Tuning** shows changes for your fitted setup. Stage 2 chassis adds a carbon hood and brake hardware. Stage 3 keeps the hood and adds carbon-ceramic rotors and a cage. Visibility depends on the body, wheels and camera.
 
 Spin your ride 360° and check it at **dawn, day, dusk, night** or under the **lamps** before you hit the road.
 
@@ -118,14 +120,30 @@ Spin your ride 360° and check it at **dawn, day, dusk, night** or under the **l
 
 ## 🔥 Why You'll Keep Coming Back
 
-- 👻 **Race your ghost.** Your best run follows you as a see-through car. Beat yourself, again and again.
-- 🥊 **Rivals.** Every region has three named drivers: the rookie, the challenger and **the boss**. Take them down one by one.
+- 👻 **Race my best** uses the first available personal recording on that event. Before a timed record, Bronze pace can show the target line. Choosing another driver's online recording requires Level 3 and an available replay.
+- 🥊 **Regional duels** pit you against 36 generated pace ghosts across the 12 regions. They can speed up or ease off with the gap. The first to cross wins. APEX has its own racing grid.
 - 🥇 **Medals.** Bronze, Silver, Gold... and a secret Author time for the true legends.
 - 📅 **Daily Challenge.** A fresh twist every day. Keep the streak alive for bigger rewards.
-- 🎯 **Clipping Zones.** Glowing posts on the tightest corners. Drift through them for bonus points.
+- 🎯 **Clipping zones** give the largest bonus for an outside slide. At Mill Bend, straighten on the road through the exit to confirm a second bonus.
 - 🚦 **Traffic.** Thread the gap at full speed for a **near miss**!
-- 🏅 **47 Achievements** to hunt down.
-- 🌍 **Leaderboards.** Check the weekly and all-time standings, then pick a ghost to race.
+- 🏅 **46 achievements** are eligible in the solo build. Clean Sheet requires a sprint without a reset. A previously earned live award stays in the save.
+- 🌍 **Leaderboards** show local standings without a service. Weekly and all-time online boards need a reachable backend. Only some all-time entries have recordings.
+
+### Availability in this checkout
+
+| Feature | Status | How to try it |
+| --- | --- | --- |
+| First finish | Available | Storybook Sprint opens Two-Page Circuit and Pop-up Drift Attack together. A time extension makes the run ineligible for a ranked best. Web extensions are free. Portal rewards require an available ad. |
+| Regional mastery | Available | Events shows one permanent goal per region alongside rotating contracts. Linked slide and transition points count toward career totals. Wiping out loses the live slide. |
+| Corner practice | Available | In PaperRazzi select Practice in Events or pause a solo drive. Mill Bend, the orchard and Windmill Hairpin have rolling starts and a 30 s limit. Compare fixed gates with a compatible best lap. Use Try again within 3 km/h of the last entry for a matched comparison. Each car has a measured handling goal. Practice has no ranked rewards. Starting a test-drive task uses the selected trial. |
+| Computer rival | Experimental | Choose Club or Quick for a non-contact practice lap. The other car chooses a passing side and can back away from a blockage. A stranded driver can DNF. |
+| Replay and challenge | Limited | A recorded finish can offer Replay and a controlled slide can offer Highlight. Clip frames the view. Choose 16∶9 or 9∶16 at the moment you want. A full replay records from that point and a Highlight records from its entry. Stop early or let it run up to 12 seconds, then choose Download. Browsers with VP8 WebCodecs render at 24 fps even if encoding takes longer than playback. When Opus and offline audio are available and sound is on, the clip includes a synthesized engine track based on recorded speed. Muted and recorder-only exports are marked Silent. Manual framing stays available without encoding. Share sends a benchmark and setup link only when you choose to share it. |
+| Weekly Loaner | Local and development | The board rotates every Monday at 00:00 UTC. PaperRazzi rewards a recovered combo, Fujimi a linked combo and Tokyo the fastest Underground Echo. Everyone uses the stock Rally Hatch, automatic shifting, balanced handling, ABS and drift assist. The [local server](server/README.md) checks recordings and offers rival replays. The offline board stays in this browser. No solo records or XP. |
+| Driver Club and Race with Friends | Development only | Public builds show Coming Soon. See [local setup](server/README.md) for the loopback Worker test. Company on the Mountain is the 47th eligible award there. Pausing holds your car while the shared race clock continues. Friend race times and ghosts stay separate from solo bests. |
+| Camera options | Available | Settings includes closer chase framing, speed FOV strength, launch motion and gentle blur. Zero speed FOV keeps the separate boost effect. |
+| Units | Available | Choose km/h or mph for driving information. Records and scoring use the original metric values. Static map artwork can still use local units. |
+
+This table describes the source in this checkout. Hosted versions may differ.
 
 ---
 

@@ -103,3 +103,64 @@ export function shotCamera(shot, poseAt, time) {
       return { eye: { x: p.x - f.x * 7.5, y: p.y + 2.6, z: p.z - f.z * 7.5 }, target: { x: p.x + f.x * 6, y: p.y + 0.9, z: p.z + f.z * 6 }, fov: 62 };
   }
 }
+
+// Ephemeral metadata only. Older ghosts still play in full without a bookmark.
+export class DriftHighlight {
+  constructor() {
+    this.best = null;
+    this.linked = null;
+    this.reset(0);
+  }
+
+  reset(time) {
+    this.cut = time;
+    this.entry = this.chainStart = null;
+    this.pending = null;
+    this.transitions = 0;
+  }
+
+  sample(t, state, drift, hud) {
+    if (!drift || !Number.isFinite(t)) return;
+    if (hud?.wrongWay || hud?.offRoad || hud?.offRoadFor > 0 || state.impact > 4
+      || state.airborne || state.upsideDown || drift.event === 'wipeout') {
+      this.reset(t);
+      return;
+    }
+    if (drift.active) {
+      if (drift.event === 'drift_start') {
+        this.entry = this.chainStart = t;
+        this.transitions = 0;
+      }
+      if (drift.event === 'transition' && this.chainStart !== null) {
+        this.entry = this.chainStart;
+        this.transitions++;
+      }
+      this.pending = null;
+      return;
+    }
+    if (drift.event === 'drift_end') {
+      if (drift.outcome === 'bank' && drift.bankEvent?.slide > 0 && this.entry !== null) {
+        this.pending = { start: Math.max(this.cut, this.entry - 1.6, t - 10), exit: t,
+          points: drift.bankEvent.combo || drift.bankEvent.slide, transitions: this.transitions };
+      }
+      this.entry = null;
+    }
+    if (!this.pending) return;
+    if (!(state.forwardSpeed > 3) || Math.abs(drift.angleDeg) > 16) {
+      this.reset(t);
+      return;
+    }
+    const p = this.pending;
+    if (t - p.exit < 0.65) return;
+    const candidate = { ...p, end: t };
+    if (!this.best || p.points > this.best.points) this.best = candidate;
+    if (p.transitions && (!this.linked || p.points > this.linked.points)) this.linked = candidate;
+    this.pending = null;
+  }
+
+  window(ghost) {
+    if (!this.best || !ghost?.count || !(ghost.rate > 0)) return null;
+    const { start, end } = this.best;
+    return end - start > 2 && end <= (ghost.count - 1) / ghost.rate ? { start, end } : null;
+  }
+}

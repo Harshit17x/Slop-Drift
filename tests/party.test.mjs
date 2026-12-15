@@ -16,7 +16,7 @@ const {
   createParty, eventFromOp, isPartyCode, memberOrder, nextDeadline, normalizePartyCode, partyCodeOfRoom,
   partyModes, partyRoomName, randomPartyCode, rankResults, reduce, step,
 } = party;
-const { PartyRace, RouteProgress, buildResults, buildStandings, formatRaceTime } = await import('../src/game/PartyRace.js');
+const { PartyRace, syncPartyClock, RouteProgress, buildResults, buildStandings, formatRaceTime } = await import('../src/game/PartyRace.js');
 const { isPartyRoom } = await import('../server/src/validate.js');
 const { MAPS } = await import('../src/world/maps.js');
 
@@ -180,6 +180,77 @@ test('start: host only, countdown to now + 5 s, tick goes racing at startAt', ()
   state = reduce(state, { type: 'join', id: 'd', name: 'Later D' }, T0 + 9000);
   assert(!state.members.d.inRace, 'mid-race joiner waits');
   refused(state, { type: 'finish', id: 'd', time: 50 }, 'phase');
+});
+
+test('countdown exits are DNF only, with no grace countdown, duplicate or carryover to rematch', () => {
+  const exit = eventFromOp('b', { op: 'finish', round: 1, dnf: true });
+  let state = reduce(lobby(['a','b']), { type: 'start', id: 'a' }, T0);
+  refused(state, { type: 'finish', id: 'a', time: 0.2 }, 'phase');
+  state = ok(stepAt(state, exit, T0 + 1000));
+  assert(state.members.b.finished && state.members.b.dnf && state.finishDeadline === 0, 'withdrawal stored');
+  refused(state, exit, 'phase');
+  state = reduce(state, { type: 'tick' }, state.startAt);
+  assert(state.phase === 'racing' && state.members.b.dnf && !state.members.a.finished, 'remaining driver races');
+  refused(state, { type: 'finish', id: 'b', time: 84 }, 'phase');
+  state = reduce(state, { type: 'finish', id: 'a', time: 86 }, T0 + 91000);
+  assert(state.phase === 'results' && rankResults(state)[1].member.dnf, 'no wait for a quitter');
+  state = reduce(state, { type: 'rematch', id: 'a' }, T0 + 92000);
+  state = reduce(state, { type: 'start', id: 'a' }, T0 + 93000);
+  refused(state, exit, 'phase');
+  assert(!state.members.b.dnf, 'late round-one exit cannot affect round two');
+  for (const id of ['a','b']) state = reduce(state, { type: 'finish', round: 2, dnf: true, id }, T0 + 94000);
+  assert(reduce(state, { type: 'tick' }, state.startAt).phase === 'results', 'all quitters settle at GO');
+});
+
+test('shared race clock accounts for manual pause, lost focus, slow frames and late starts', async () => {
+  const { Game } = await import('../src/core/Game.js');
+  const game = new Game(null, { platform: { gameplayStop() {} } });
+  let live, driving;
+  game.hud = { showPause: (copy, active) => { live = active; } };
+  game.audio = { silence() {} };
+  game.input = { setDrivingEnabled: value => { driving = value; } };
+  game.partyRace = { runActive: true };
+  const doc = globalThis.document;
+  try {
+    globalThis.document = { hidden: true };
+    for (const pause of [() => game.pause(), game.onWindowBlur, game.onVisibility]) {
+      game.state = 'running';
+      driving = true;
+      live = false;
+      pause();
+      assert(game.state === 'paused' && live && !driving, 'motion held, HUD warns about the active clock');
+    }
+    game.partyRace.runActive = false;
+    game.state = 'running';
+    game.pause();
+    assert(!live && game.state === 'paused', 'solo pause unchanged');
+  } finally {
+    if (doc === undefined) delete globalThis.document;
+    else globalThis.document = doc;
+  }
+  const session = { kind: 'laps', elapsed: 5 };
+  assert(!syncPartyClock(session, T0, 0.1, T0 + 20000), 'timed race continues');
+  assert(session.elapsed + 0.1 === 20, '15 second gap charged once');
+  session.elapsed += 0.1;
+  syncPartyClock(session, T0, 0.016, T0 + 10000);
+  assert(session.elapsed === 20, 'clock cannot rewind');
+  session.elapsed = 0;
+  syncPartyClock(session, T0, 0.1, T0 + 1800);
+  assert(session.elapsed + 0.1 === 1.8, 'late green light preserves elapsed time');
+});
+
+test('expired party drift after focus loss settles its existing score without another input frame', async () => {
+  const { Game } = await import('../src/core/Game.js');
+  const { RaceSession } = await import('../src/game/RaceSession.js');
+  const session = new RaceSession({ world: fakeWorld(), mode: { id: 'drift', route: 'loop', timeLimit: 120 } });
+  session.elapsed = 115;
+  session.lastScore = 432;
+  const vehicle = { getState: () => ({ position: { x:100, y:0, z:0 }, speed:0 }) };
+  const events = [];
+  Game.prototype.updateRunning.call({ partyRace:{ runActive:true }, countdownStartAt:Date.now() - 122000,
+    vehicle, session, handleSessionEvent:e=>events.push(e) }, 0.1, { throttle:1 });
+  assert(session.finished && session.result.time === 120 && session.result.score === 432, 'bounded drift time and score');
+  assert(events.filter(e=>e.type === 'finish').length === 1, 'one finish only');
 });
 
 test('finish: validation, ordering by time, grace deadline, results when all done', () => {
@@ -478,6 +549,12 @@ test('PartyRace: quitting mid-race is a DNF; late joiners wait; refused joins sh
   assert(race.runActive, 'racing this round');
   race.onLeaveRun();
   assert(net.sent.at(-1).op === 'finish' && net.sent.at(-1).dnf === true, 'dnf on quit');
+  const exit = eventFromOp('me#1', net.sent.at(-1));
+  assert(exit.round === state.round, 'exit tagged with current round');
+  state = ok(stepAt(state, exit, T0 + 11000));
+  net.emit(state);
+  net.emit(reduce(state, { type: 'tick' }, state.startAt));
+  assert(state.members['me#1'].dnf && !race.runActive, 'withdrawn driver not restarted at GO');
   race.dispose();
 });
 

@@ -53,6 +53,7 @@ export class DriftLesson {
   /** A run starts (not free roam's menu idle). Returns whether the coach shows on this run. */
   startRun() {
     if (this.done) { this.showing = false; return false; }
+    this.resetAttempt();
     this.runs += 1;
     if (this.runs > LESSON_MAX_RUNS) {
       this.done = true;
@@ -63,6 +64,16 @@ export class DriftLesson {
     this.save();
     this.showing = true;
     return true;
+  }
+
+  resetAttempt() {
+    this.awaitingExit = false;
+    this.awaitRelease = false;
+    this.cleanTime = 0;
+    if (!this.done && this.step > 1) {
+      this.step = 1;
+      this.save();
+    }
   }
 
   stopRun() {
@@ -77,12 +88,25 @@ export class DriftLesson {
    */
   update(state, drift) {
     if (!this.showing || this.done) return null;
-    const banked = drift?.event === 'drift_end' && (drift.lastDriftScore || 0) > 0;
-    const passed = (this.step === 0 && (state?.speedKmh || 0) >= SPEED_KMH)
-      || (this.step === 1 && Boolean(drift?.active))
-      || (this.step === 2 && banked)
-      || (this.step === 3 && (state?.noKit ? banked : Boolean(state?.boosting)));
-    if (!passed) return null;
+    if (state.reset || state.offRoad || state.wrongWay || state.upsideDown || Math.abs(drift?.angleDeg || 0) >= 90 || drift?.event === 'wipeout') {
+      this.resetAttempt();
+      return null;
+    }
+    const aligned = state.onRoad === true && state.forward === true && Math.abs(drift?.angleDeg || 0) < 8
+      && !drift?.active && !state.airborne && (state.speedKmh || 0) > 15;
+    if (this.step === 0 && !(state.speedKmh >= SPEED_KMH)) return null;
+    if (this.step === 1 && !drift?.active) return null;
+    if (this.step === 2) {
+      if (drift?.active) this.awaitingExit = false;
+      if (drift?.event === 'drift_end' && drift.lastDriftScore > 0 && aligned && (!drift.outcome || drift.outcome === 'bank')) this.awaitingExit = true;
+      this.cleanTime = this.awaitingExit && aligned ? this.cleanTime + Math.min(0.1, state.dt || 0) : 0;
+      if (this.cleanTime < 0.25) return null;
+      this.awaitRelease = Boolean(state.boosting || state.boostHeld);
+    } else if (this.step === 3) {
+      if (!state.straight && (state.boosting || state.boostHeld)) this.awaitRelease = true;
+      if (this.awaitRelease && !state.boosting && !state.boostHeld) this.awaitRelease = false;
+      if (!aligned || !state.straight || (!state.noKit && (this.awaitRelease || !state.boosting))) return null;
+    }
     const step = this.step;
     this.step += 1;
     if (this.step >= LESSON_STEPS.length) this.done = true;

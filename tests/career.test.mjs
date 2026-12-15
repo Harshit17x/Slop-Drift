@@ -221,13 +221,16 @@ check('can pick a free paint', career.setCosmetic('paint', 'ember') === true && 
 check('an equipped paint replaces a trial wrap', career.activePaintId() === 'ember' && !career.trialPaint);
 check('custom number locked at level 1', career.setCosmetic('number', '9') === false);
 career.addXp(xpForLevel(6));
-check('custom number after level 6', career.setCosmetic('number', '9x9') === true && career.profile.cosmetics.number === '99');
+check('reject mixed or long numbers at level 6', !career.setCosmetic('number', '9x9') && !career.setCosmetic('number', '107'));
+check('preserve leading zeros at level 6', career.setCosmetic('number', '07') && career.profile.cosmetics.number === '07');
+check('stock smoke by default, two unlocked tints and stock selectable', career.profile.cosmetics.smoke === 'stock'
+  && ['sea-mist', 'lilac', 'stock'].every(id => career.setCosmetic('smoke', id)));
 check('retired smoke colours cannot be equipped', !career.setCosmetic('smoke', 'cyan'));
 check('silver rims always allowed', career.setCosmetic('rim', 'silver'));
 const garage = career.garage();
-check('garage lists every unlock plus silver rims, no neon and cars', garage.items.length === UNLOCKS.length + 2 + CARS.length
-  && garage.items.some((i) => i.id === 'rim:silver') && garage.items.some((i) => i.id === 'neon:off') && !garage.items.some((i) => i.slot === 'smoke'));
-check('neon is off by default and always switchable off', garage.selected.neon === 'off' && career.setCosmetic('neon', 'off'));
+check('garage lists every unlock plus silver rims, factory, no neon and cars', garage.items.length === UNLOCKS.length + 3 + CARS.length
+  && garage.items.some((i) => i.id === 'rim:silver') && garage.items.some((i) => i.id === 'neon:off') && garage.items.some((i) => i.slot === 'smoke'));
+check('neon defaults to factory and can be switched off explicitly', garage.selected.neon === 'factory' && career.setCosmetic('neon', 'off'));
 check('cyan neon fits at level 6', career.setCosmetic('neon', 'cyan') && career.profile.cosmetics.neon === 'cyan');
 check('ice neon locked until level 14', career.setCosmetic('neon', 'ice') === false && career.profile.cosmetics.neon === 'cyan');
 check('rainbow neon needs the night achievement', career.setCosmetic('neon', 'rainbow') === false);
@@ -287,6 +290,9 @@ function driftRun() {
     && contract().goal === 3000 && contract().progress === 1419 && !contract().done);
   check('drift payouts carry fractions between banks', run.lines.get('Drifting') === 14 && run.creditLines.get('Drifting') === 18);
   const saved = reload();
+  check('the full 1,419 combo unlocks Linked Up once and persists', stats.bestCombo === 1419
+    && run.achievements.filter((a) => a.id === 'combo-1k').length === 1
+    && saved.profile.stats.bestCombo === 1419 && saved.profile.achievements['combo-1k']);
   check('immediate reload keeps points, contract and paid rewards', saved.profile.stats.totalDriftPoints === 1419
     && contract(saved).progress === 1419 && saved.profile.xp === paidXp && saved.credits === paidCredits);
 }
@@ -327,6 +333,87 @@ function driftRun() {
     && run.lines.get('Drifting') === 59 && run.creditLines.get('Drifting') === 78);
   check('crossing 3,000 pays one contract reward and stays complete on reload', contract(reload()).done
     && run.lines.get('Contracts') === CONTRACT_REWARD.xp && run.creditLines.get('Contracts') === CONTRACT_REWARD.credits);
+}
+
+// At 60 Hz the first bank happens 14 steps into the gap. Re-entry needs 6 steps.
+// Confirm on either side of the 96-step link window, with identical slide inputs.
+for (const gap of [103, 105]) {
+  const { driver, scorer, drive } = driftRun();
+  const linked = gap === 103;
+  drive(372, 38);
+  drive(gap, 0);
+  const entry = drive(6, -38);
+  check(`second entry ${linked ? 'before' : 'after'} expiry follows the scorer timer`,
+    entry.event === (linked ? 'transition' : 'drift_start'));
+  drive(270, -38);
+  drive(120, 0);
+  const { stats, achievements } = driver.profile;
+  check(`only the connected pair qualifies (gap ${gap})`, stats.bestCombo === (linked ? 1592 : 466)
+    && Boolean(achievements['combo-1k']) === linked && stats.totalDriftPoints === scorer.bank);
+}
+
+// Fix only the live value just before recovery to exercise exact point boundaries.
+function bankSlide({ drive, scorer }, points) {
+  drive(60, 38);
+  drive(13, 0);
+  scorer.score = points;
+  const end = drive(1, 0);
+  if (end.event !== 'drift_end' || end.bankEvent?.slide !== points) throw new Error(`Expected a ${points}-point bank`);
+}
+
+{
+  const fixture = driftRun();
+  const { driver, run, reload } = fixture;
+  for (const [points, total] of [[600, 600], [399, 999], [1, 1000], [3999, 4999], [1, 5000]]) {
+    bankSlide(fixture, points);
+    const { stats, achievements } = driver.profile;
+    check(`combo awards at ${total}`, stats.bestCombo === total && stats.totalDriftPoints === total
+      && Boolean(achievements['combo-1k']) === (total >= 1000)
+      && Boolean(achievements['combo-5k']) === (total >= 5000));
+  }
+  const saved = reload();
+  check('both awards survive reload with one grant each', ['combo-1k', 'combo-5k'].every((id) =>
+    saved.profile.achievements[id] && run.achievements.filter((a) => a.id === id).length === 1));
+  driver.finishRun(result('drift', { score: 5000 }));
+  check('finishing pays no combo points twice', driver.profile.stats.totalDriftPoints === 5000
+    && reload().profile.stats.bestCombo === 5000);
+}
+
+for (const stop of ['linked', 'expiry', 'wipeout', 'respawn', 'finish']) {
+  const fixture = driftRun();
+  const { driver, scorer, drive } = fixture;
+  bankSlide(fixture, 600);
+  if (stop === 'expiry') drive(180, 0);
+  if (stop === 'wipeout') {
+    drive(60, 38);
+    scorer.score = 5000;
+    drive(1, 38, 12);
+  }
+  if (stop === 'finish') {
+    driver.finishRun(result('drift', { score: 600 }));
+    driver.beginRun({ modeId: 'drift', carId: 'hatch' });
+    scorer.reset();
+  }
+  if (stop === 'respawn') scorer.reset({ preserveBank: true });
+  bankSlide(fixture, 600);
+  const { stats, achievements } = driver.profile;
+  const linked = stop === 'linked';
+  check(`two 600s with ${stop} keep both deposits and the correct best`, stats.bestCombo === (linked ? 1200 : 600)
+    && stats.totalDriftPoints === 1200 && Boolean(achievements['combo-1k']) === linked && !achievements['combo-5k']);
+}
+
+{
+  const fixture = driftRun();
+  const { driver, drive, scorer, run } = fixture;
+  bankSlide(fixture, 850);
+  const transition = drive(6, -38);
+  const bank = scorer.bank;
+  check('a transition alone can carry a chain past 1,000', transition.event === 'transition'
+    && bank >= 1000 && driver.profile.stats.bestCombo === bank && driver.profile.achievements['combo-1k']);
+  drive(30, -38);
+  drive(1, -38, 12);
+  check('wipeout retains a linked record and its single payout', driver.profile.stats.bestCombo === bank
+    && driver.profile.stats.totalDriftPoints === bank && run.achievements.filter((a) => a.id === 'combo-1k').length === 1);
 }
 
 // --- DriftScorer wall tap & reverse entry detection

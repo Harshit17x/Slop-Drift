@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FittedParts } from './FittedParts.js';
 import { NitroJets } from './NitroJets.js';
 import { Cockpit, cockpitEye } from './Cockpit.js';
 import { createCarModel } from './ModelCar.js';
@@ -107,7 +108,7 @@ export class CarVisual {
     this.interior = on;
     this.ensureCockpit().visible = on;
     for (const child of this.model.chassis.children) {
-      if (child !== this.cockpit && child !== this.model.bodyMesh && child !== this.nitroJets) child.visible = !on;
+      if (child !== this.cockpit && child !== this.model.bodyMesh && child !== this.nitroJets && child !== this.parts?.cage) child.visible = !on;
     }
     for (const pivot of this.model.wheelPivots.values()) pivot.visible = !on;
   }
@@ -124,12 +125,16 @@ export class CarVisual {
    * Apply the player's cosmetics.
    * @param {{paint?: {color:number, metalness?:number, roughness?:number}, rimColor?: number, number?: string, neon?: {color:(number|null), cycle?:boolean}}} look
    */
-  setLook({ paint, rim, rimColor, number, neon } = {}) {
+  setLook({ paint, rim, rimColor, number, neon, chassisStage } = {}) {
     if (paint) this.model.setPaint(paint);
     if (rim || rimColor !== undefined) {
       this.model.setRimColor(rim || rimColor);
+      this.parts ??= new FittedParts(this.model, this.carId);
+      this.parts.setRim(rim || { color: rimColor, spokeStyle: 'five-spoke' });
+      this.parts.setNight(this.night);
       if (this.night) this.model.setNightFinish(true);
     }
+    if (chassisStage !== undefined) this.parts?.setStage(chassisStage);
     if (number) this.model.setNumber(number);
     if (neon !== undefined) this.model.setUnderglow(neon);
   }
@@ -171,6 +176,7 @@ export class CarVisual {
   setNight(night) {
     this.night = Boolean(night);
     this.model.setNightFinish(this.night);
+    this.parts?.setNight(this.night);
   }
 
   /**
@@ -227,6 +233,7 @@ export class CarVisual {
   }
 
   dispose() {
+    this.parts?.dispose();
     this.nitroJets.dispose();
     this.lights.dispose();
     this.cockpit?.dispose();

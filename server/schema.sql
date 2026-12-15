@@ -44,6 +44,20 @@ CREATE TABLE IF NOT EXISTS weekly_scores (
 CREATE INDEX IF NOT EXISTS weekly_by_time  ON weekly_scores (week, mode, time);
 CREATE INDEX IF NOT EXISTS weekly_by_score ON weekly_scores (week, mode, score DESC);
 
+-- Weekly stock events are independent of both normal boards. Lower sort key wins.
+CREATE TABLE IF NOT EXISTS loaner_scores (
+  event TEXT NOT NULL,
+  player_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  level INTEGER NOT NULL,
+  value REAL NOT NULL,
+  at INTEGER NOT NULL,
+  ghost TEXT NOT NULL,
+  PRIMARY KEY (event, player_id)
+);
+CREATE INDEX IF NOT EXISTS loaner_rank ON loaner_scores (event, value, at, player_id);
+CREATE INDEX IF NOT EXISTS loaner_expiry ON loaner_scores (at);
+
 -- Shadow bans: a banned player's runs still save and rank for them, but never show on /api/top or as a
 -- downloadable ghost, so a cheater gets no signal to start over under a new id. Managed by scripts/admin.mjs.
 CREATE TABLE IF NOT EXISTS bans (

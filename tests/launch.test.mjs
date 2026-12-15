@@ -77,12 +77,17 @@ check('one zone per hairpin, gentle road ignored', apexes.length === 2, apexes.m
 check('zones sit inside their hairpins', apexes[0].index >= 200 && apexes[0].index < 220 && apexes[1].index >= 600 && apexes[1].index < 610);
 check('posts go on the outside of each turn', apexes[0].side === -1 && apexes[1].side === 1);
 const clips = new ClipZones(fakeRoad);
-const at = (x) => ({ position: { x, z: 0 } });
+const at = (x, z = 0) => ({ position: { x, y: 0, z }, speed: 60 });
 const z0 = clips.zones[0];
-check('a drift through an apex pays once', clips.check(at(z0.x), { active: true })?.bonus > 0 && clips.check(at(z0.x), { active: true }) === null);
-check('driving through without drifting pays nothing', clips.check(at(clips.zones[1].x), { active: false }) === null);
-clips.check(at(z0.x + 100), { active: false });
-check('leaving the zone re-arms it', clips.check(at(z0.x), { active: true }) !== null);
+const cross = (x, z, active = true) => {
+  clips.check(at(x - 3, z), { active });
+  return clips.check(at(x + 3, z), { active });
+};
+check('a centre drift earns the modest bonus once', cross(z0.x, 0)?.bonus === 50 && !cross(z0.x, 0));
+check('driving through without drifting pays nothing', !cross(clips.zones[1].x, 0, false));
+check('reversing after a short loop cannot farm the zone', !cross(z0.x, -3));
+cross(z0.rearm.x, 0, false);
+check('a new lap can earn precision credit', cross(z0.x, -3)?.bonus === 250);
 
 // ---- traffic: layout, motion and near-miss judging
 const openRoute = { closed: false, direction: 1, startS: 100, finishS: 2100, length: 2000 };

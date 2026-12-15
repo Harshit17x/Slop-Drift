@@ -39,6 +39,7 @@
 // With no AudioContext, a context that failed to build, or after dispose(), every method is a silent no-op.
 
 import { SURFACE, SURFACE_PROPS } from '../config.js';
+import { scrubLevel, middleWind } from './driveCues.js';
 import { SPRITES } from './audioSprites.js';
 import { cycleHz, spoolTarget, synthWaves, whineHz } from './engineSynth.js';
 
@@ -411,6 +412,20 @@ export class AudioEngine {
     this._safe(() => {
       this._tone({ freq: 988, dur: 0.12, vol: 0.13, type: 'triangle' });
       this._tone({ freq: 1319, dur: 0.22, vol: 0.13, type: 'triangle', when: 0.08 });
+    });
+  }
+
+  passBy(pan, strength) {
+    if (!this._canPlay() || !this._cooldown('post', .36)) return;
+    this._safe(() => this._noise({ dur: .21, vol: .18 * strength, filter: 'bandpass', freq: 1550, freqEnd: 420,
+      attack: .035, q: .7, target: this._g.envBus, pan: .76 * pan }));
+  }
+
+  driftOutcome(reason) {
+    if (!this._canPlay() || !this._cooldown('driftOutcome', 0.1)) return;
+    this._safe(() => {
+      if (reason === 'bank') this._tone({ freq: 660, freqEnd: 1175, dur: 0.21, vol: 0.14, type: 'triangle' });
+      else this._tone({ freq: 240, freqEnd: 72, dur: 0.12, vol: 0.09 });
     });
   }
 
@@ -807,6 +822,9 @@ export class AudioEngine {
     // ---- tyres and surfaces
     const skidFilter = filter('lowpass', 6000, 0.5, tireBus);
     const skidGain = gain(0, skidFilter);
+    const scrubGain = gain(0, tireBus);
+    const scrubFilter = filter('bandpass', 1650, 1.15, scrubGain);
+    noiseSource(scrubFilter);
     const skidHeavyGain = gain(0, skidFilter);
     const gravelGain = gain(0, tireBus);
     const gravelFilter = filter('lowpass', 5000, 0.5, gravelGain);
@@ -830,7 +848,7 @@ export class AudioEngine {
     const nitroFilter = filter('highpass', 300, 0.6, nitroGain);
 
     beds.push(
-      engineAmp.gain, intakeGain.gain, fallbackGain.gain, clatterLevel.gain, turboGain.gain, skidGain.gain, skidHeavyGain.gain, gravelGain.gain,
+      engineAmp.gain, intakeGain.gain, fallbackGain.gain, clatterLevel.gain, turboGain.gain, scrubGain.gain, skidGain.gain, skidHeavyGain.gain, gravelGain.gain,
       roadGain.gain, grassGain.gain, scrapeGain.gain, windGain.gain, buffetGain.gain, nitroGain.gain,
       whooshGain.gain, whineGain.gain,
     );
@@ -842,7 +860,7 @@ export class AudioEngine {
       synthLevel, synthLp, synthPeak, synthClean, synthDriveMix, synthToIntake, synthLow, synthHigh, oscLow, oscHigh,
       synthRough, synthJitter, whooshGain, whooshFilter, whineGain, whineA, whineB, whineOscA, whineOscB,
       layers: null, // { rpm, on: [{src, gain}], off: [...] }
-      skidFilter, skidGain, skidHeavyGain, skidSrc: null, skidHeavySrc: null,
+      scrubGain, scrubFilter, skidFilter, skidGain, skidHeavyGain, skidSrc: null, skidHeavySrc: null,
       gravelGain, gravelFilter, gravelSrc: null,
       roadGain, roadFilter, grassGain, scrapeGain, scrapeFilter, scrapeSrc: null,
       windGain, windFilter, buffetGain, nitroGain, nitroFilter, nitroSrc: null,
@@ -1042,6 +1060,7 @@ export class AudioEngine {
     // ---- tyres and surfaces
     const wheels = Array.isArray(state.wheels) ? state.wheels : EMPTY;
     let screech = 0;
+    let peakSlip = 0, absActive = false;
     let asphalt = 0;
     let rough = 0;
     let crunch = 0;
@@ -1052,6 +1071,8 @@ export class AudioEngine {
       const surface = finite(w.surface, SURFACE.ASPHALT) | 0;
       const props = SURFACE_PROPS[surface] || SURFACE_PROPS[SURFACE.ASPHALT];
       const slip = Math.max(0, finite(w.slip, 0));
+      peakSlip = Math.max(peakSlip, slip);
+      absActive ||= w.absActive;
       if (surface === SURFACE.ASPHALT || surface === SURFACE.ROCK) {
         asphalt += 1;
         screech += saturate((slip - 0.9) / 1.3) * (surface === SURFACE.ROCK ? 0.5 : 1);
@@ -1062,6 +1083,9 @@ export class AudioEngine {
         if (surface === SURFACE.GRASS) grass += 1 + saturate(slip - 0.5);
       }
     }
+    const scrub = scrubLevel(state, peakSlip, absActive, options.drifting);
+    this._bed(g.scrubGain.gain, (asphalt > 0 ? .16 : .09) * scrub, .016, now);
+    g.scrubFilter.frequency.setTargetAtTime((asphalt > 0 ? 1400 : 650) + 650 * scrub, now, .02);
     let skid = saturate(screech / 2);
     if (options.drifting && asphalt > 0 && skid < 0.25) skid = 0.25;
     const speedGate = saturate((speed - 1.5) / 6);
@@ -1101,8 +1125,9 @@ export class AudioEngine {
     const windN = saturate(speed / 70);
     // Wind rush: a second, louder push from ~150 km/h (42 m/s) and while boosting, so top speed is heard.
     const rush = Math.pow(saturate((speed - 42) / 28), 1.4) + (boosting ? 0.35 * saturate(speed / 30) : 0);
-    this._bed(g.windGain.gain, 0.22 * windN * windN + 0.38 * rush, 0.15, now);
-    g.windFilter.frequency.setTargetAtTime(300 + speed * 16 + 900 * rush, now, 0.15);
+    const breeze = middleWind(speed);
+    this._bed(g.windGain.gain, 0.22 * windN * windN + .042 * breeze + 0.38 * rush, 0.15, now);
+    g.windFilter.frequency.setTargetAtTime(300 + speed * 16 + 170 * breeze + 900 * rush, now, 0.15);
     this._bed(g.buffetGain.gain, 0.12 * windN * windN + 0.18 * rush, 0.2, now);
 
     // ---- per-step collision events
@@ -1416,7 +1441,7 @@ export class AudioEngine {
   }
 
   /** Enveloped, filtered noise one-shot (UI cues and the no-sample fallback). */
-  _noise({ dur, vol, filter = 'lowpass', freq = 1000, freqEnd, q = 0.8, when = 0, attack = 0.004, target = this._g.sfxBus }) {
+  _noise({ dur, vol, filter = 'lowpass', freq = 1000, freqEnd, q = 0.8, when = 0, attack = 0.004, pan = 0, target = this._g.sfxBus }) {
     const ctx = this.ctx;
     const t = ctx.currentTime + when;
     const src = ctx.createBufferSource();
@@ -1432,11 +1457,17 @@ export class AudioEngine {
     env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(biquad);
     biquad.connect(env);
-    env.connect(target);
+    const stereo = pan && ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (stereo) {
+      stereo.pan.value = Math.max(-1, Math.min(1, pan));
+      stereo.connect(target);
+    }
+    env.connect(stereo || target);
     src.onended = () => {
       try {
         src.disconnect();
         biquad.disconnect();
+        stereo?.disconnect();
         env.disconnect();
       } catch {
         // ignore

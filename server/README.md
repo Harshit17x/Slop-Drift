@@ -1,9 +1,19 @@
 # Slop Drift backend (Cloudflare Workers free tier)
 
 One Worker: Hono REST under `/api/*`, one hibernating Durable Object room per event at
-`/parties/room/<modeId>` (partyserver), and D1 for leaderboards and ghosts. The game works without
-it: with no `VITE_API_HOST` the client uses tabs-of-this-browser multiplayer and a localStorage
-leaderboard.
+`/parties/room/<modeId>` (partyserver), and D1 for leaderboards and ghosts. With no `VITE_API_HOST` the game uses a browser-local leaderboard.
+Public multiplayer stays disabled. The local live test also needs a development build, an explicit
+loopback Worker URL and the opt-in flag below. A hosted leaderboard alone does not enable Driver Club.
+The same opt-in connects Weekly Loaner to its own local test board and replay store.
+Without it, the event uses a separate board in the current browser.
+
+## Weekly Loaner
+
+Run the idempotent schema command below for an existing local database too. The local race client sends its player token and a 10 Hz ghost to `POST /api/loaner`. The Worker checks the current UTC event, stock Hatch setup declaration, no resets or extensions, course corridor and the ordinary ghost validation rules. The timed event requires the ordered gates. Both drift events rescore quantized poses with the same surface and entry thresholds for all players. Neither handbrake nor wall bonuses are inferred from a recording. A recovered exit needs 0.7 seconds of forward driving. Fujimi requires a linked transition. Earliest submission breaks equal scores. Player ID breaks simultaneous ties.
+
+`GET /api/loaner?key=…` returns the first 50 for the current event. Add `&player=…` to retrieve a replay. Banned players are filtered. The board keeps one best per player and prunes entries older than two weeks on submission. Runs never update either regular score table. Regenerate the sampled road corridors after a route change with `node server/scripts/loaner-roads.mjs` from the game root.
+
+These are plausibility checks. Recorded poses cannot independently prove the exact client tuning or every collision. The board has no payouts. Public rollout and deployment are outside this local test.
 
 ## Run locally (no Cloudflare account needed)
 
@@ -18,7 +28,7 @@ npx wrangler dev                                    # http://127.0.0.1:8787
 Then run the game with the API pointed at it, from the repo root:
 
 ```sh
-VITE_API_HOST=http://127.0.0.1:8787 npm run dev
+VITE_LOCAL_MULTIPLAYER=1 VITE_API_HOST=http://127.0.0.1:8787 npm run dev -- --host 127.0.0.1
 NET_LIVE=http://127.0.0.1:8787 node tests/net.test.mjs   # includes live server tests
 ```
 

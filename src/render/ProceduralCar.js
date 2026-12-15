@@ -120,7 +120,7 @@ function strut(a, b, thickness, depth = thickness) {
   return geometry;
 }
 
-function numberTexture(text) {
+export function numberTexture(text) {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 160;
@@ -282,7 +282,7 @@ export class ProceduralCar extends THREE.Group {
       this.box(0.51, 0.012, 0.018, x, 0.858, -0.857, trim, { y: 0.13 });
     }
     // Door number boards.
-    const numberMaterial = this.material({ map: numberTexture(this.number), roughness: 0.5 });
+    const numberMaterial = this.material({ map: numberTexture(this.number), roughness: 0.5, alphaTest: 0.5 });
     this.numberMaterial = numberMaterial;
     for (const side of [-1, 1]) {
       const plate = new THREE.PlaneGeometry(0.62, 0.39);

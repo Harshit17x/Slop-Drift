@@ -1,19 +1,20 @@
-import { MODES, PAINT_OPTIONS, getMode, getNeon } from '../config.js';
+import { MULTIPLAYER_COMING_SOON, MODES, PAINT_OPTIONS, getMode, getNeon } from '../config.js';
 import { createRandom } from '../world/noise.js';
 import { CARS, getCar } from '../vehicle/cars.js';
 import {
   UPGRADE_SLOTS, MAX_UPGRADE_STAGE, effectiveCarRatings, effectiveClassInfo,
-  getUpgradeSlot, hasCarNitro, normalizeCarUpgrades,
+  getUpgradeSlot, hasCarNitro, normalizeCarUpgrades, upgradeEffect,
 } from '../vehicle/upgradeTuning.js';
 import {
   ACHIEVEMENTS, AD_CREDIT_PACK, CAR_UNLOCKS, CONTRACT_REWARD, CONTRACT_TEMPLATES, CREDITS, DAILY_CHECKIN_REWARDS,
   MASTERY_STARS, MASTERY_STAR_CREDITS, masteryStars, LEGACY_GATES, legacyLevelForXp, v3LevelForXp, RIVALS, RIVAL_TIERS,
   DAILY_TEMPLATES, streakBoost, FEATURE_UNLOCKS, MAP_UNLOCKS, MEDAL_LABELS, MEDAL_TARGETS, MEDAL_TIERS,
-  PRO_BONUS, RIM_OPTIONS, UNLOCKS, XP, levelForXp, medalTargets, xpForLevel,
+  PRO_BONUS, RIM_OPTIONS, SMOKE_OPTIONS, UNLOCKS, XP, levelForXp, medalTargets, xpForLevel,
 } from './catalog.js';
 import { LEGACY_MAP, parseTrackKey, trackKey } from './trackKey.js';
 import { MAPS } from '../world/maps.js';
 import { track } from '../net/telemetry.js';
+import { REGIONAL_GOALS, goalAtFinish } from './regionalGoals.js';
 import { saveStore } from '../platform/saveStore.js';
 import { isNameAllowed, NAME_PATTERN } from './nameFilter.js';
 
@@ -71,9 +72,7 @@ const DAILY_TOD_MAPS = new Set(['mussoorie', 'alpine', 'jungle', 'paper', 'pixel
 const LOOK_POOL = Object.freeze(['day', 'day', 'sunset', 'night']);
 const DAILY_TOD_POOLS = Object.freeze({ paper: LOOK_POOL, pixel: LOOK_POOL, clay: LOOK_POOL });
 const DAILY_TOD_WORDS = Object.freeze({ dawn: 'at dawn', sunset: 'at sunset', night: 'at night' });
-// Maps whose roads carry clipping zones (Scenery/ClipZones and Fujimi's authored ones; PaperRazzi gets Game's
-// universal ClipZones on its lap, so a clips contract can be done there too).
-const CLIP_MAPS = new Set(['mussoorie', 'alpine', 'fujimi', 'tokyo', 'hollow', 'jungle', 'apex', 'paper', 'pixel', 'clay', 'lunar']);
+
 
 /** Awards screen groups, from what the achievement is about. */
 export function achievementGroup(def) {
@@ -125,13 +124,15 @@ function newProfile(now) {
     },
     medals: {},
     achievements: {},
-    cosmetics: { paint: 'pearl', rim: 'silver', number: '27', neon: 'off', car: 'hatch' },
+    neonChoiceVersion: 1,
+    cosmetics: { paint: 'pearl', rim: 'silver', number: '27', neon: 'factory', smoke: 'stock', car: 'hatch' },
     favorites: [],
     daily: { date: '', done: false, lastDoneDate: null, streak: 0 },
     checkIn: { lastClaimDate: null, day: 0, cycle: 1, grandClaims: 0 },
     adRewards: { date: '', crCount: 0 },
     contracts: { date: '', progress: {}, done: {} },
     mastery: {},
+    regionalGoals: {},
     rivals: {},
     speedTraps: {},
     lastRanks: {},
@@ -145,10 +146,18 @@ function normalizeProfile(raw, now) {
   const base = newProfile(now);
   if (!raw || typeof raw !== 'object') return base;
   const profile = { ...base, ...raw };
+  profile.regionalGoals = {};
+  for (const key of Object.keys(REGIONAL_GOALS)) if (raw.regionalGoals?.[key] === true) profile.regionalGoals[key] = true;
   profile.stats = { ...base.stats, ...(raw.stats || {}) };
   profile.cosmetics = { ...base.cosmetics, ...(raw.cosmetics || {}) };
   if (!CARS.some((car) => car.id === profile.cosmetics.car)) profile.cosmetics.car = base.cosmetics.car;
-  delete profile.cosmetics.smoke; // Retired cosmetic in older saves.
+  // Until explicit Off existed, 'off' actually rendered the factory lights, even on Raijin.
+  const look = profile.cosmetics;
+  if ((!raw.neonChoiceVersion && look.neon === 'off') || getNeon(look.neon).id !== look.neon) look.neon = 'factory';
+  profile.neonChoiceVersion = 1;
+  if (!/^[0-9]{1,2}$/.test(String(look.number))) look.number = base.cosmetics.number;
+  else look.number = String(look.number);
+  if (!SMOKE_OPTIONS.some(s => s.value === look.smoke && s.level <= levelForXp(profile.xp))) look.smoke = 'stock';
   profile.favorites = Array.isArray(raw.favorites)
     ? [...new Set(raw.favorites.filter((id) => CARS.some((car) => car.id === id)))]
     : [];
@@ -194,6 +203,10 @@ function normalizeProfile(raw, now) {
       const kmh = Number(v);
       if (typeof k === 'string' && Number.isFinite(kmh) && kmh > 0) profile.speedTraps[k] = Math.round(kmh);
     }
+  }
+  profile.millExits = {};
+  for (const [key, value] of Object.entries(raw.millExits || {})) {
+    if (key.startsWith('mill:') && Number.isFinite(value) && value > 0) profile.millExits[key] = value;
   }
   const rc = raw.contracts;
   profile.contracts = rc && typeof rc === 'object' && typeof rc.date === 'string'
@@ -264,7 +277,8 @@ function normalizeProfile(raw, now) {
  * daily challenge, persists the profile, and queues CareerEvents for the HUD.
  */
 export class Career {
-  constructor({ storage = defaultStorage(), now = () => new Date(), mapId = LEGACY_MAP } = {}) {
+  constructor({ storage = defaultStorage(), now = () => new Date(), mapId = LEGACY_MAP, multiplayer = !MULTIPLAYER_COMING_SOON } = {}) {
+    this.multiplayer = multiplayer;
     this.storage = storage;
     this.now = now;
     this.mapId = mapId;
@@ -282,6 +296,7 @@ export class Career {
 
   setMap(mapId) {
     this.mapId = mapId || LEGACY_MAP;
+    this.clipRoute = null;
   }
 
   trackKey(modeId) {
@@ -493,6 +508,7 @@ export class Career {
   }
 
   activeCarId() {
+    if (this.weeklyLoaner) return 'hatch';
     if (this.trialCar && CARS.some((c) => c.id === this.trialCar)) return this.trialCar;
     const picked = this.profile.cosmetics.car;
     if (this.isCarUnlocked(picked)) return picked;
@@ -636,6 +652,7 @@ export class Career {
   // ------------------------------------------------------------------ upgrades
 
   carUpgrades(carId) {
+    if (this.weeklyLoaner && carId === 'hatch') return normalizeCarUpgrades({});
     return normalizeCarUpgrades(this.profile.upgrades?.[carId]);
   }
 
@@ -657,11 +674,12 @@ export class Career {
     if (!check.ok) return check;
     const next = check.stage;
     const current = this.carUpgrades(carId);
+    const detail = upgradeEffect(getCar(carId), current, slotId);
     current[slotId] = next.stage;
     this.profile.upgrades[carId] = current;
     this.profile.credits -= next.cost;
     this.profile.stats.upgradesBought = (this.profile.stats.upgradesBought || 0) + 1;
-    this.events.push({ type: 'unlock', title: `${getCar(carId).label}: ${next.label}`, detail: next.effect });
+    this.events.push({ type: 'unlock', title: `${getCar(carId).label}: ${next.label}`, detail });
     this.checkStatAchievements();
     if (UPGRADE_SLOTS.every((s) => current[s.id] >= MAX_UPGRADE_STAGE)) this.trigger('max-tune');
     this.save();
@@ -872,6 +890,7 @@ export class Career {
         rimRoughness = rim?.roughness ?? null;
         finishTag = rim?.finishTag ?? null;
       }
+      if (def.slot === 'smoke') color = SMOKE_OPTIONS.find(s => s.value === def.value)?.color ?? 0xe5e5e5;
       if (def.slot === 'neon') {
         const neonDef = getNeon(def.value);
         color = neonDef.color;
@@ -893,6 +912,8 @@ export class Career {
       unlocked: true, requirement: '',
     });
     items.splice(items.findIndex((item) => item.slot === 'neon'), 0, {
+      id: 'neon:factory', slot: 'neon', value: 'factory', label: 'Factory', color: 0xa7afb4, unlocked: true, requirement: '',
+    }, {
       id: 'neon:off', slot: 'neon', value: 'off', label: 'No neon', color: null, unlocked: true, requirement: '',
     });
     items.unshift(...CARS.map((car) => {
@@ -965,8 +986,8 @@ export class Career {
   setCosmetic(slot, value) {
     if (slot === 'number') {
       const custom = UNLOCKS.find((def) => def.id === 'number:custom');
-      const digits = String(value ?? '').replace(/\D/g, '').slice(0, 2);
-      if (!digits || !this.isUnlocked(custom)) return false;
+      const digits = String(value ?? '');
+      if (!/^[0-9]{1,2}$/.test(digits) || !this.isUnlocked(custom)) return false;
       this.profile.cosmetics.number = digits;
     } else if (slot === 'rim' && value === 'silver') {
       this.profile.cosmetics.rim = 'silver';
@@ -974,8 +995,8 @@ export class Career {
       if (!CARS.some((car) => car.id === value) || !this.isCarUnlocked(value)) return false;
       this.profile.cosmetics.car = value;
       this.trialCar = null;
-    } else if (slot === 'neon' && value === 'off') {
-      this.profile.cosmetics.neon = 'off';
+    } else if (slot === 'neon' && (value === 'off' || value === 'factory')) {
+      this.profile.cosmetics.neon = value;
     } else {
       const def = UNLOCKS.find((entry) => entry.slot === slot && entry.value === value);
       if (!def || !this.isUnlocked(def)) return false;
@@ -989,6 +1010,7 @@ export class Career {
   // ------------------------------------------------------------------ achievements
 
   unlockAchievement(id) {
+    if (id === 'multiplayer' && !this.multiplayer) return false;
     if (this.profile.achievements[id]) return false;
     const def = ACHIEVEMENTS.find((entry) => entry.id === id);
     if (!def) return false;
@@ -1016,7 +1038,7 @@ export class Career {
   achievements() {
     const stats = this.profile.stats;
     const medals = this.countMedals('bronze');
-    return ACHIEVEMENTS.map((def) => {
+    return ACHIEVEMENTS.filter((def) => this.multiplayer || def.id !== 'multiplayer').map((def) => {
       const unlocked = Boolean(this.profile.achievements[def.id]);
       let progress = null;
       if (def.stat) progress = { value: stats[def.stat] || 0, target: def.value };
@@ -1090,20 +1112,43 @@ export class Career {
       xp: Math.round(XP.dailyChallenge * boost),
       credits: Math.round(CREDITS.dailyChallenge * boost),
       contracts: this.contracts(date),
+      regional: this.regionalGoal(),
     };
+  }
+
+  regionalGoal() {
+    const goal = REGIONAL_GOALS[this.mapId];
+    if (!goal || !this.isMapUnlocked(this.mapId) || !this.targetsFor(goal.mode)) return null;
+    const done = Boolean(this.profile.regionalGoals[this.mapId]);
+    return { id: this.mapId, text: 'Mastery · ' + goal.text, progress: Number(done), goal: 1, done, ...CONTRACT_REWARD };
+  }
+
+  completeMastery(mapId) {
+    if (!this.run || this.mapId !== mapId || this.weeklyLoaner || this.run.modeId !== REGIONAL_GOALS[mapId]?.mode) return false;
+    const goal = this.regionalGoal();
+    if (!goal || goal.done) return false;
+    this.profile.regionalGoals[mapId] = true;
+    this.addXp(goal.xp, 'Regional mastery');
+    this.addCredits(goal.credits, 'Regional mastery');
+    this.events.push({ type: 'daily', title: 'Regional mastery', detail: goal.text, xp: goal.xp, credits: goal.credits });
+    this.save();
+    return true;
   }
 
   /** Today's two contracts with progress. Seeded by date so everyone gets the same pair. */
   contracts(date = utcDate(this.now())) {
     const random = createRandom(`contracts:${date}`);
-    const pool = CONTRACT_TEMPLATES.filter((t) => t.stat !== 'clips' || CLIP_MAPS.has(this.mapId));
+    // One global draw prevents switching regions to reroll the pair or the payout.
+    // The installed zone provider supplies a playable route or a PaperRazzi redirect.
+    const pool = MAPS[this.mapId] ? CONTRACT_TEMPLATES : CONTRACT_TEMPLATES.filter(t => t.stat !== 'clips');
     const first = pool[Math.floor(random() * pool.length)];
     const rest = pool.filter((t) => t !== first && t.stat !== first.stat);
     const second = rest[Math.floor(random() * rest.length)];
     const state = this.profile.contracts;
     const today = state.date === date;
     return [first, second].map((t) => ({
-      id: t.id, text: t.text, goal: t.goal,
+      id: t.id, goal: t.goal,
+      text: t.stat === 'clips' ? `4 outside clips · ${this.clipRoute || 'PaperRazzi'} · laps & maps count` : t.text,
       progress: Math.min(t.goal, today ? state.progress[t.id] || 0 : 0),
       done: Boolean(today && state.done[t.id]),
       xp: CONTRACT_REWARD.xp, credits: CONTRACT_REWARD.credits,
@@ -1176,6 +1221,7 @@ export class Career {
       pendingDistanceXp: 0,
       pendingDistanceCr: 0,
       lastDriftBankId: 0,
+      banks: 0,
       driftPoints: 0,
       airTime: 0,
       statClock: 0,
@@ -1191,6 +1237,7 @@ export class Career {
     const run = this.run;
     if (!run || !(dt > 0)) return;
     const stats = this.profile.stats;
+    if (state.impact > 6) run.hardHit = true;
     const metres = state.speed * dt;
     run.distance += metres;
     run.contractKm = (run.contractKm || 0) + metres / 1000;
@@ -1252,23 +1299,28 @@ export class Career {
     }
   }
 
-  creditDriftBank({ id, slide, transition = 0 }) {
+  creditDriftBank({ id, slide, transition = 0, exit = 0, combo = slide + transition + exit }) {
     const run = this.run;
-    const points = slide + transition;
+    const points = slide + transition + exit;
     if (!run || !(points > 0) || (id != null && id <= run.lastDriftBankId)) return;
     if (id != null) run.lastDriftBankId = id;
+    if (slide > 0) {
+      run.banks++;
+      if (run.banks === 3) this.completeMastery('sakura');
+    }
+    if (transition > 0) this.completeMastery('fujimi');
 
     const stats = this.profile.stats;
     stats.totalDriftPoints = (stats.totalDriftPoints || 0) + points;
     this.bumpContract('driftPoints', points);
-    // A bonus pays points but isn't another slide or a single-slide record.
     if (slide > 0) {
       stats.driftsBanked += 1;
-      stats.bestCombo = Math.max(stats.bestCombo, slide);
       this.trigger('drift');
-      if (slide >= 1000) this.trigger('combo:1000');
-      if (slide >= 5000) this.trigger('combo:5000');
     }
+    // Only the new deposit pays out. The whole linked bank counts towards combo awards.
+    stats.bestCombo = Math.max(stats.bestCombo, combo);
+    if (combo >= 1000) this.trigger('combo:1000');
+    if (combo >= 5000) this.trigger('combo:5000');
 
     // Carry fractions as integer points. Adding fractional XP can round just below a whole payout.
     const previous = run.driftPoints;
@@ -1281,6 +1333,8 @@ export class Career {
   }
 
   onSessionEvent(event) {
+    if (this.run && event.type === 'apexLimit') this.run.limits = true;
+    if (this.run && event.type === 'offRoad' && event.active) this.run.outside = true;
     if (event.type === 'checkpoint' || event.type === 'lap') this.addXp(XP.perCheckpoint, 'Checkpoints');
   }
 
@@ -1290,7 +1344,7 @@ export class Career {
   }
 
   onMultiplayer() {
-    this.trigger('multiplayer');
+    if (this.run && this.unlockAchievement('multiplayer')) this.save();
   }
 
   onBeatGhost() {
@@ -1307,19 +1361,32 @@ export class Career {
   }
 
   onClip() {
+    const before = this.profile.contracts.progress?.clips;
     this.bumpContract('clips');
+    if (before !== this.profile.contracts.progress.clips && !this.profile.contracts.done.clips) this.save();
+  }
+
+  recordMillExit(key, speedKmh) {
+    if (!Number.isFinite(speedKmh) || speedKmh <= 0) return null;
+    const bests = this.profile.millExits ||= {};
+    const prior = bests[key];
+    if (!Number.isFinite(prior) || speedKmh > prior) {
+      bests[key] = speedKmh;
+      this.save();
+    }
+    return Number.isFinite(prior) ? speedKmh - prior : null;
   }
 
   /** Record a Speed Trap crossing; rewards target clears and new trap speed records. */
-  recordSpeedTrap({ key, name, speedKmh, targetKmh = 140 } = {}) {
+  recordSpeedTrap({ key, name, speedKmh, targetKmh = 140, launch = false } = {}) {
     if (!key || !Number.isFinite(speedKmh) || speedKmh < 40) return null;
     const rounded = Math.round(speedKmh);
     const prev = this.profile.speedTraps[key] || 0;
     const isPb = rounded > prev;
-    const clearedNow = prev < targetKmh && rounded >= targetKmh;
+    const clearedNow = !launch && prev < targetKmh && rounded >= targetKmh;
     if (isPb) this.profile.speedTraps[key] = rounded;
     if (rounded > (this.profile.stats.bestTrapKmh || 0)) this.profile.stats.bestTrapKmh = rounded;
-    if (rounded >= targetKmh) this.bumpContract('traps');
+    if (!launch && rounded >= targetKmh) this.bumpContract('traps');
 
     let xp = 0;
     let credits = 0;
@@ -1327,7 +1394,7 @@ export class Career {
       this.profile.stats.speedTrapsCleared = (this.profile.stats.speedTrapsCleared || 0) + 1;
       xp = 20;
       credits = 30;
-    } else if (isPb && prev > 0) {
+    } else if (!launch && isPb && prev > 0) {
       xp = 8;
       credits = 10;
     }
@@ -1358,6 +1425,7 @@ export class Career {
   finishRun(result, options = {}) {
     const run = this.run || this.beginRun({ modeId: result.modeId });
     const before = this.levelInfo(run.startXp);
+    if (goalAtFinish(REGIONAL_GOALS[this.mapId], run, result, this.targetsFor(result.modeId))) this.completeMastery(this.mapId);
     const stats = this.profile.stats;
     stats.finishes += 1;
     if ((result.respawns || 0) === 0) stats.cleanRuns = (stats.cleanRuns || 0) + 1;

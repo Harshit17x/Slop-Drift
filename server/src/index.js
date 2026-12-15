@@ -12,6 +12,8 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { routePartykitRequest } from 'partyserver';
 import { Room } from './Room.js';
+import { validateLoaner } from './loaner.js';
+import { weeklyEvent, WEEK } from '../../src/net/loanerRules.js';
 import {
   PRIMARY_ROOMS, RANKED_MODES, ROOM_MODES, SUBMIT_INTERVAL_MS, isPartyRoom, isValidPlayerId, limitsFor, originAllowed,
   displayName, parseEventBatch, parseJoinParams, plausibleLevel, signToken, validateSubmission, verifyToken, weekKey,
@@ -129,6 +131,55 @@ app.post('/api/register', async (c) => {
     .bind(body.playerId, name, Date.now()).run();
   if (!result.meta?.changes) return c.json({ reason: 'already-registered' }, 409);
   return c.json({ token: await signToken(secretOf(c), body.playerId) });
+});
+
+// The server clock owns the rotation. Loaner submissions never update ordinary records.
+app.get('/api/loaner', async c => {
+  const event = weeklyEvent();
+  if (c.req.query('key') !== event.key) return c.json({ reason: 'wrong-event' }, 409);
+  const player = c.req.query('player');
+  const live = 'event = ?1 AND player_id NOT IN (SELECT player_id FROM bans)';
+  if (player != null) {
+    if (!isValidPlayerId(player)) return c.json({ reason: 'bad-player' }, 400);
+    const row = await c.env.DB.prepare(`SELECT ghost FROM loaner_scores WHERE ${live} AND player_id = ?2`)
+      .bind(event.key, player).first();
+    return row ? c.json({ key: event.key, ghost: row.ghost }) : c.json({ reason: 'missing-replay' }, 404);
+  }
+  const { results } = await c.env.DB.prepare(`SELECT player_id AS playerId, name, level, value, at
+    FROM loaner_scores WHERE ${live} ORDER BY value, at, player_id LIMIT 50`).bind(event.key).all();
+  return c.json({ key: event.key, entries: results.map(({value, ...row}) =>
+    ({ ...row, [event.kind]: Math.abs(value), hasGhost: true })) });
+});
+
+app.post('/api/loaner', async c => {
+  const body = await readJson(c);
+  if (!isValidPlayerId(body?.playerId) || !await verifyToken(secretOf(c), body.playerId, body.token)) {
+    return c.json({ accepted: false, reason: 'bad-token' }, 401);
+  }
+  if (c.env.EVENT_LIMITER && !(await c.env.EVENT_LIMITER.limit({ key: 'loaner:' + body.playerId })).success) {
+    return c.json({ accepted: false, reason: 'rate-limited' }, 429);
+  }
+  const now = Date.now();
+  const checked = validateLoaner(body, now);
+  if (!checked.ok) return c.json({ accepted: false, reason: checked.reason }, 400);
+  const { event, entry, sort } = checked;
+  const db = c.env.DB;
+  const player = await db.prepare('SELECT created_at FROM players WHERE id = ?1').bind(entry.playerId).first();
+  if (!player) return c.json({ accepted: false, reason: 'unregistered' }, 401);
+  const level = plausibleLevel(entry.level, player.created_at, now);
+  const [saved, position] = await db.batch([
+    db.prepare(`INSERT INTO loaner_scores (event, player_id, name, level, value, at, ghost)
+      VALUES (?1,?2,?3,?4,?5,?6,?7)
+      ON CONFLICT(event, player_id) DO UPDATE SET name=excluded.name, level=excluded.level,
+        value=excluded.value, at=excluded.at, ghost=excluded.ghost
+      WHERE excluded.value < loaner_scores.value`)
+      .bind(event.key, entry.playerId, entry.name, level, sort, now, entry.ghost),
+    db.prepare(`SELECT 1 + COUNT(*) AS rank FROM loaner_scores x JOIN loaner_scores me ON x.event = me.event
+      WHERE me.event = ?1 AND me.player_id = ?2 AND x.player_id NOT IN (SELECT player_id FROM bans)
+      AND (x.value,x.at,x.player_id) < (me.value,me.at,me.player_id)`).bind(event.key, entry.playerId),
+    db.prepare('DELETE FROM loaner_scores WHERE at < ?1').bind(now - 2 * WEEK),
+  ]);
+  return c.json({ accepted: true, key: event.key, improved: !!saved.meta.changes, rank: position.results[0].rank });
 });
 
 /** POST {modeId, playerId, token, name, level, time|score, ghost} -> {accepted, improved, rank, reason}. */

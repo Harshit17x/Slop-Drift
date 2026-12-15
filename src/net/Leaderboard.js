@@ -13,6 +13,7 @@
 // Every `modeId` here is a track key (src/meta/trackKey.js): 'sprint' is the Alpine loop,
 // 'mussoorie.sprint' the Mussoorie one. Each track key is its own board online and locally.
 
+import { weekKey } from '../../server/src/validate.js';
 import { levelForXp, medalTargets } from '../meta/catalog.js';
 import { ensureToken, fallbackStorage, fetchWithTimeout, normalizeHost, profileLevel } from './identity.js';
 
@@ -93,24 +94,33 @@ export class Leaderboard {
     const count = Math.max(1, Math.min(100, Math.floor(limit) || 50));
     if (this.host) {
       const week = window === 'week';
-      const key = `${modeId}|${count}|${week ? 'week' : 'all'}`;
+      const period = week ? weekKey() : 'all';
+      const key = `${modeId}|${count}|${period}`;
       const hit = this.cache.get(key);
       if (hit && Date.now() - hit.at < TOP_CACHE) return { status: 'online', entries: this.markMe(hit.entries) };
       try {
         const response = await fetchWithTimeout(`${this.host}/api/top?mode=${encodeURIComponent(modeId)}&limit=${count}${week ? '&window=week' : ''}`);
         if (!response.ok) throw new Error(`top ${response.status}`);
         const data = await response.json();
-        const entries = (Array.isArray(data.entries) ? data.entries : []).slice(0, count).map((row, index) => ({
+        if (!Array.isArray(data.entries) || (data.mode && data.mode !== modeId) || (data.kind && data.kind !== kind)
+          || (week && (data.window !== 'week' || data.week !== period || weekKey() !== period))
+          || (!week && data.window === 'week')) throw new Error('Wrong leaderboard scope');
+        const entries = data.entries.slice(0, count).map((row, index) => ({
           rank: Number(row.rank) || index + 1,
           playerId: String(row.playerId),
           name: String(row.name),
           level: Number(row.level) || 1,
           time: kind === 'time' ? Number(row.time) : null,
           score: kind === 'score' ? Number(row.score) : null,
-          hasGhost: Boolean(row.hasGhost),
+          hasGhost: !week && Boolean(row.hasGhost),
           at: Number(row.at) || 0,
           isMe: false,
         }));
+        for (const row of entries) {
+          if (!Number.isFinite(row[kind]) || (kind === 'time' ? row.time <= 0 : row.score < 0)) throw new Error('Invalid result');
+          if (!week) this.ghostCache.delete(`${modeId}|${row.playerId}`);
+        }
+        for (const id of this.cache.keys()) if (week && id.startsWith(`${modeId}|${count}|`) && !id.endsWith('|all')) this.cache.delete(id);
         this.cache.set(key, { at: Date.now(), entries });
         this.status = 'online';
         return { status: 'online', entries: this.markMe(entries) };
@@ -228,16 +238,16 @@ export class Leaderboard {
         hasGhost: Boolean(ghost),
         at: Date.now(),
       };
+      const ghostKey = `${GHOST_PREFIX}${modeId}:${playerId}`;
+      if (!ghost || !fallbackStorage().setItem(ghostKey, ghost)) {
+        row.hasGhost = false;
+        fallbackStorage().removeItem(ghostKey);
+      }
       const next = rankEntries(rows.filter((r) => r.playerId !== playerId).concat(row), kind)
         .slice(0, LOCAL_MAX_PER_MODE)
         .map(({ rank, isMe, ...rest }) => rest);
       board[modeId] = next;
       fallbackStorage().setItem(BOARD_KEY, JSON.stringify(board));
-      if (ghost) {
-        if (!fallbackStorage().setItem(`${GHOST_PREFIX}${modeId}:${playerId}`, ghost)) {
-          row.hasGhost = false; // quota: keep the time without the replay
-        }
-      }
     }
     const ranked = rankEntries(board[modeId] || rows, kind, playerId);
     const mine = ranked.find((entry) => entry.playerId === playerId);

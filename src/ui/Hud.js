@@ -7,8 +7,9 @@ import {
   DEFAULT_SETTINGS, HANDLING_ASSISTS, MODES, MULTIPLAYER_COMING_SOON, QUALITY_PRESETS, TIME_OF_DAY, UI_ACCENTS, getMode, modesForWorld, normalizeSettings,
 } from '../config.js';
 import { CARS, getCar } from '../vehicle/cars.js';
-import { UPGRADE_SLOTS, MAX_UPGRADE_STAGE, computeDynoTelemetry, effectiveCarRatings, effectiveClassInfo, hasCarNitro } from '../vehicle/upgradeTuning.js';
+import { UPGRADE_SLOTS, MAX_UPGRADE_STAGE, computeDynoTelemetry, upgradeEffect, effectiveCarRatings, effectiveClassInfo, hasCarNitro } from '../vehicle/upgradeTuning.js';
 import { ElevationStrip, Minimap } from './Minimap.js';
+import { speedStreaks } from './speedStreaks.js';
 import { CAR_UNLOCKS, MAP_UNLOCKS, MEDAL_LABELS, MEDAL_TARGETS, MEDAL_TIERS, medalTargets, raceTimeLimitFor, streakBoost, trackTimeOfDay } from '../meta/catalog.js';
 import { trackKey } from '../meta/trackKey.js';
 import { allTracksFinished, firstTrack, isRoamOpen, isTrackFinished, isTrackOpen, nextUnfinishedTrack, trackBefore } from '../meta/trackLock.js';
@@ -17,7 +18,7 @@ import { RECORD_BADGE, medalBadge as cardMedalBadge, renderShareCard } from './s
 import { canvasToPng, shareCard } from './share.js';
 import { track } from '../net/telemetry.js';
 import { LESSON_STEPS } from '../game/driftLesson.js';
-import { OFF_TRACK_RESET } from '../game/RaceSession.js';
+import { driftTotal, OFF_TRACK_RESET } from '../game/RaceSession.js';
 import { COACH_SCENES, COACH_TITLES } from './coachScenes.js';
 import { isNameAllowed, NAME_PATTERN } from '../meta/nameFilter.js';
 import {
@@ -34,9 +35,9 @@ const IS_CG_ADS = typeof __CG_ADS__ === 'undefined' ? true : Boolean(__CG_ADS__)
 /** Hub tabs a newcomer does not see until their first finished race (setRookie). */
 const ROOKIE_HIDDEN_TABS = Object.freeze(['party', 'leaderboard', 'achievements']);
 /** Garage tabs, in order (Hud.setGarageMode). */
-const GARAGE_TRAYS = Object.freeze(['paint', 'rim', 'neon', 'upgrades']);
+const GARAGE_TRAYS = Object.freeze(['paint', 'rim', 'neon', 'smoke', 'upgrades']);
 
-const KMH_TO_MPH = 0.621371;
+import { speedValue, distanceLabel, localizeUnits } from './units.js';
 const M_TO_FT = 3.28084;
 
 // ------------------------------------------------------------------ formatting (exported for tests)
@@ -576,6 +577,7 @@ export class Hud {
     this.onWatchReplay = noop;
     this.onReplayExit = noop;
     this.onCosmetic = noop;
+    this.onPreviewNumber = noop;
     this.onFavoriteCar = noop;
     this.onPreviewCar = noop;
     this.onBuyUpgrade = noop;
@@ -707,6 +709,7 @@ export class Hud {
             <div class="sdh-row" data-row="2"><span class="sdh-k"></span><span class="sdh-v sdh-num"></span></div>
           </div>
           <div class="sdh-progress"><i></i></div>
+          <div class="sdh-mill-speed sdh-num" role="status" hidden></div>
           <section class="sdh-standings" aria-label="Race standings" hidden>
             <div class="sdh-st-head"><span>ORDER</span><span class="sdh-st-count sdh-num"></span></div>
             <ol class="sdh-st-list"></ol>
@@ -723,6 +726,7 @@ export class Hud {
             <span>Driving needs the width: steering on the left, pedals on the right.</span>
             <button type="button" class="sdh-btn" data-act="portrait-ok" aria-label="Dismiss: play in portrait">OK</button>
           </div>
+          <div class="sdh-driving-cue" role="status"></div>
           <div class="sdh-howto sdh-coach" role="status" data-cur="0">
             <div class="sdh-coach-head">
               <span>DRIFT SCHOOL</span>
@@ -770,9 +774,14 @@ export class Hud {
               <span class="sdh-drift-angle sdh-num"></span>
               <span class="sdh-drift-mult sdh-num"></span>
             </div>
-            <div class="sdh-drift-bank sdh-num"></div>
+            <div class="sdh-drift-total">
+              <div>BANKED<span class="sdh-drift-bank sdh-num"></span></div>
+              <span aria-hidden="true">+</span>
+              <div>LIVE<span class="sdh-drift-live sdh-num"></span></div>
+              <span aria-hidden="true">=</span>
+              <div>TOTAL<span class="sdh-drift-score sdh-num"></span></div>
+            </div>
             <div class="sdh-drift-timer"><i></i></div>
-            <div class="sdh-drift-total"><span class="sdh-k">TOTAL</span><span class="sdh-drift-score sdh-num"></span></div>
           </div>
           <div class="sdh-stamp sdh-drift-stamp" aria-hidden="true">DRIVE SAFE</div>
         </section>
@@ -803,6 +812,9 @@ export class Hud {
         <b class="sdh-replay-name" data-rp="name"></b>
         <span class="sdh-num sdh-replay-clock" data-rp="clock">0:00.0</span>
         <button type="button" class="sdh-btn" data-act="replay-clip" title="Clip mode: no interface, then a 9:16 frame for vertical video">${ICON.camera}<span>Clip</span></button>
+        <span class="sdh-replay-note" data-rp="export"></span>
+        ${[['wide','16∶9'],['vertical','9∶16'],['stop','Stop'],['cancel','Cancel'],['save','Download']].map(([act,label]) =>
+          `<button type="button" hidden class="sdh-btn" data-act="replay-export" data-export="${act}">${label}</button>`).join('')}
         <button type="button" class="sdh-btn" data-act="replay-exit">${ICON.back}<span>Back</span><kbd>P</kbd></button>
       </div>
       <div class="sdh-touch" aria-hidden="true"></div>
@@ -821,10 +833,13 @@ export class Hud {
           <div class="sdh-fin-main">
             <button type="button" class="sdh-btn sdh-btn-primary sdh-fin-retry" data-act="restart" aria-keyshortcuts="R" title="Retry (R)">${ICON.restart}<span>RETRY</span></button>
             <button type="button" class="sdh-btn sdh-btn-primary" data-act="party-back" hidden>${ICON.party}<span>Back to party</span></button>
+            <button type="button" class="sdh-btn sdh-fin-continue" data-act="finish-drift" hidden>POP-UP DRIFT ATTACK</button>
             <button type="button" class="sdh-btn sdh-fin-continue" data-act="finish-next" hidden><span>CONTINUE</span><small data-fin="next">Next event</small></button>
             <button type="button" class="sdh-btn sdh-fin-continue" data-act="menu" data-fin="menuMain"><span>CONTINUE</span><small>Main menu</small></button>
           </div>
           <div class="sdh-fin-more" role="toolbar" aria-label="More">
+            <button type="button" class="sdh-fin-tool" data-act="paper-practice" hidden>${ICON.flag}<span>Practice</span></button>
+            <button type="button" class="sdh-fin-tool" data-act="watch-highlight" hidden>${ICON.camera}<span>Highlight</span></button>
             <button type="button" class="sdh-fin-tool" data-act="watch-replay" hidden title="Watch the replay">${ICON.camera}<span>Replay</span></button>
             <button type="button" class="sdh-fin-tool" data-act="race-ghost" title="Race your ghost">${ICON.ghost}<span>Ghost</span></button>
             <button type="button" class="sdh-fin-tool" data-act="finish-leaderboard" title="Leaderboard">${ICON.trophy}<span>Ranks</span></button>
@@ -912,7 +927,7 @@ export class Hud {
       rows: [0, 1, 2].map((i) => ({
         el: row(i),
         k: new Text(row(i).querySelector('.sdh-k')),
-        v: new Digits(row(i).querySelector('.sdh-v'), 8),
+        v: new Digits(row(i).querySelector('.sdh-v'), 11),
         show: new Flag(row(i), 'is-on'),
         good: new Flag(row(i), 'is-good'),
       })),
@@ -931,8 +946,12 @@ export class Hud {
       driftOn: new Flag(this.q('.sdh-drift'), 'is-on'),
       driftActive: new Flag(this.q('.sdh-drift'), 'is-active'),
       driftAngle: new Text(this.q('.sdh-drift-angle')),
+      driftBand: new Text(this.q('.sdh-drift-tag')),
+      driftInBand: new Flag(this.q('.sdh-drift-angle'), 'is-ideal'),
       driftMult: new Text(this.q('.sdh-drift-mult')),
-      driftBank: new Digits(this.q('.sdh-drift-bank'), 7),
+      driftBank: new Text(this.q('.sdh-drift-bank')),
+      driftLive: new Text(this.q('.sdh-drift-live')),
+      driftSettled: new Flag(this.q('.sdh-drift'), 'is-settled'),
       driftGrow: new Style(this.q('.sdh-drift'), '--grow'),
       driftStamp: new Flag(this.q('.sdh-drift-stamp'), 'is-on'),
       timing: new Flag(this.q('.sdh-tl'), 'is-timing'),
@@ -1047,7 +1066,8 @@ export class Hud {
                 <button type="button" class="sdh-btn sdh-daily-go" data-act="daily">${ICON.play}<span data-d="btn">Start</span></button>
               </section>
               <section class="sdh-rivals" aria-label="Rivals" hidden>
-                <div class="sdh-section-label">Rivals</div>
+                <div class="sdh-section-label">Pace ghosts</div>
+                <p class="sdh-copy">Generated rivals push when close behind. Easier rivals ease off with a big lead. Beat their actual finish time.</p>
                 <ul class="sdh-rival-list" data-rivals></ul>
               </section>
               <section class="sdh-quests" aria-label="Map adventures" hidden>
@@ -1074,6 +1094,7 @@ export class Hud {
             <div class="sdh-events-right">
               <div class="sdh-events-board-head">
                 <span class="sdh-eyebrow">Hill trials &amp; drift runs</span>
+                <button type="button" class="sdh-subpill" data-act="paper-practice" hidden>${ICON.flag} Practice</button>
                 <button type="button" class="sdh-subpill" data-act="hub-tab" data-hub-tab="map">${ICON.map}<span>REGION MAP</span></button>
               </div>
               <div class="sdh-mode-list" role="list" aria-label="Events">${cards}</div>
@@ -1094,6 +1115,7 @@ export class Hud {
         <div class="sdh-stack">
           <button type="button" class="sdh-btn sdh-btn-primary" data-act="resume">${ICON.play}<span>Resume</span><kbd>P</kbd></button>
           <button type="button" class="sdh-btn" data-act="restart">${ICON.restart}<span>Restart event</span></button>
+          <button type="button" class="sdh-btn" data-act="paper-practice" hidden>${ICON.flag}<span>Corner practice</span></button>
           <button type="button" class="sdh-btn" data-act="respawn">${ICON.respawn}<span>Reset to road</span><kbd>R</kbd></button>
           <button type="button" class="sdh-btn" data-act="cycle-tod" data-tod-pause hidden>${todIcon('day')}<span data-p="pauseTod">Time of day: Day</span><kbd>L</kbd></button>
           <button type="button" class="sdh-btn sdh-touch-only" data-act="pause-steer">${ICON.wheel}<span data-p="pauseSteer">Steering: Arrows</span></button>
@@ -1112,7 +1134,7 @@ export class Hud {
           <div class="sdh-to-progress" aria-hidden="true"><i data-to="bar"></i></div>
           <p class="sdh-to-copy" id="${this.uid}-to-copy" data-to="copy"></p>
           <button type="button" class="sdh-to-extend" data-act="extend-time">
-            <span class="sdh-to-play">${ICON.play}</span><span>WATCH AD</span><b class="sdh-num" data-to="secs">+10 S</b>
+            <span class="sdh-to-play">${ICON.play}</span><span data-to="cost">Continue free</span><b class="sdh-num" data-to="secs">+10 S</b>
           </button>
           <small class="sdh-to-left" data-to="left"></small>
           <div class="sdh-to-row">
@@ -1198,7 +1220,11 @@ export class Hud {
               ${Object.entries(UI_ACCENTS).map(([k, c]) => `<label title="${cap(k)}"><input type="radio" name="${name('uiAccent')}" value="${k}"><span style="--c:${c}" aria-label="${cap(k)}"></span></label>`).join('')}
             </div>
           </fieldset>
-          ${toggle('cameraShake', 'Camera shake', 'At speed and on impacts')}
+          ${slider('speedFovStrength', 'Speed FOV', 'Zero stops widening with speed. Boost keeps its own kick.')}
+          ${toggle('compactChase', 'Closer chase', 'Less pullback at high speed')}
+          ${toggle('launchInertia', 'Launch motion', 'A light pull on the first acceleration')}
+          ${toggle('halfBlur', 'Gentle blur', 'Halve edge blur when motion blur is on')}
+          ${toggle('cameraShake', 'Camera shake', 'At speed, on shifts and impacts')}
             </section>
             <section class="book-page" id="${name('Controls')}" data-sheet="Controls" hidden>
               <h3>Controls</h3>
@@ -1263,6 +1289,7 @@ export class Hud {
           track('name_prompt', { from: 'finish' });
           this.promptName(this.profile?.name || '');
           break;
+        case 'finish-drift': this.onStart('drift'); break;
         case 'finish-next': if (this.finishNextMode) this.onStart(this.finishNextMode); break;
         case 'title-start': this.onTitleStart('garage'); break;
         case 'title-maps': this.onTitleStart('map'); break;
@@ -1288,6 +1315,8 @@ export class Hud {
         case 'garage-mode': target.classList.remove('has-new'); this.setGarageMode(target.dataset.gmode); break;
         case 'garage-toggle-custom': this.stepGarageTray(1); break;
         case 'garage-time': this.onGaragePreviewTime(target.dataset.time); break;
+        case 'number-save': this.commitNumber(); break;
+        case 'number-cancel': this.cancelNumber(); break;
         case 'garage-rev': this.onGarageRev(); break;
         case 'garage-engine': {
           this.setEngineView(!this.inspectEngine);
@@ -1333,10 +1362,12 @@ export class Hud {
           this.onTestDriveCar(target.dataset.car);
           break;
         case 'lb-window':
-          this.lbWindow = target.dataset.window === 'week' ? 'week' : 'all';
+          this.lbWindow = target.dataset.window;
           this.syncLeaderboardWindow();
           if (this.lbMode) this.onLeaderboardRequest(this.lbMode);
           break;
+        case 'watch-loaner': this.onWatchLoaner?.(target.dataset.key, target.dataset.player); break;
+        case 'lb-loaner': this.onLoaner?.(target.dataset.key); break;
         case 'lb-near':
           this.lbNearMe = !this.lbNearMe;
           target.classList.toggle('is-on', this.lbNearMe);
@@ -1368,6 +1399,8 @@ export class Hud {
         case 'lb-ghost': this.onRaceLeaderboardGhost(target.dataset.lbMode, target.dataset.player); break;
         case 'lb-watch': this.onWatchReplay('leaderboard', { modeId: target.dataset.lbMode, playerId: target.dataset.player, name: target.dataset.name }); break;
         case 'watch-replay': this.onWatchReplay('finish', { modeId: this.finishModeId }); break;
+        case 'watch-highlight': this.onWatchReplay('finish', { modeId: this.finishModeId, highlight: true }); break;
+        case 'replay-export': this.onExport?.(target.dataset.export); break;
         case 'replay-exit': this.onReplayExit(); break;
         case 'replay-clip': this.cycleClipMode(); break;
         case 'achievements': this.openSub('achievements', 'menu'); break;
@@ -1418,6 +1451,7 @@ export class Hud {
         case 'name-skip': this.skipName(); break;
         case 'camera': this.onCamera(); break;
         case 'cycle-tod': this.onCycleTimeOfDay(); break;
+        case 'paper-practice': this.onPaperPractice?.(); break;
         case 'pause': this.onPause(); break;
         case 'fullscreen': this.onFullscreen(); break;
         case 'respawn': this.onRespawn(); break;
@@ -1517,11 +1551,24 @@ export class Hud {
         else partyInput.focus();
       });
     }
-    // The door-number field left the garage; the car keeps its saved number.
     const numberInput = this.q('.sdh-number-input');
-    numberInput?.addEventListener('change', () => this.commitNumber());
-    numberInput?.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') { event.preventDefault(); numberInput.blur(); }
+    numberInput?.addEventListener('input', () => {
+      const valid = /^[0-9]{1,2}$/.test(numberInput.value);
+      numberInput.setAttribute('aria-invalid', String(!valid));
+      this.onPreviewNumber(valid ? numberInput.value : this.garage.selected.number);
+      this.q('.sdh-number-note').textContent = valid ? 'Preview · Save to apply' : 'Enter 1–2 digits';
+    });
+    numberInput?.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.key === 'Enter') { event.preventDefault(); this.commitNumber(); numberInput.blur(); }
+      if (event.key === 'Escape') { event.preventDefault(); this.cancelNumber(); numberInput.blur(); }
+    });
+    // Safari can blur the input with a null relatedTarget before the Save click.
+    numberInput?.closest('.sdh-number-field')?.addEventListener('pointerdown', event => {
+      if (event.target.closest('button')) event.preventDefault();
+    });
+    numberInput?.closest('.sdh-number-field')?.addEventListener('focusout', event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) this.cancelNumber();
     });
     const upgList = this.q('[data-g="upgradesList"]');
     if (upgList) {
@@ -1581,6 +1628,7 @@ export class Hud {
 
     // Capture-phase so the game's Input never sees a pause key or hub shortcut that the overlays consumed.
     this.onKeyDown = (event) => {
+      if (this.practiceWindow?.open) return;
       if (this.adBlocking) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -2095,7 +2143,7 @@ export class Hud {
       this.mapStageStale = false;
       this.renderMapStage();
     }
-    if (this.mapId === 'lunar') {
+    if (this.mapId === 'lunar' || this.mapId === 'paper') {
       const stage = nextUnfinishedTrack(this.modes, this.records);
       if (stage) this.selectForzaMode(stage.id);
     }
@@ -2124,7 +2172,7 @@ export class Hud {
     if (!goals) return;
     const rows = [];
     if (d && !d.done) rows.push(`<button type="button" class="sdh-goal" data-act="daily">${ICON.flame}<span><small>Daily</small><b>${esc(d.text)}</b></span><em class="sdh-num">+${formatInt(d.xp)} XP</em></button>`);
-    if (rival) rows.push(`<button type="button" class="sdh-goal is-rival" data-act="duel" data-rival="${esc(rival.id)}">${ICON.play}<span><small>${esc(rival.tierLabel)} rival</small><b>${esc(rival.name)} · ${esc(rival.modeLabel)}</b></span><em class="sdh-num">+${formatInt(rival.credits)} CR</em></button>`);
+    if (rival) rows.push(`<button type="button" class="sdh-goal is-rival" data-act="duel" data-rival="${esc(rival.id)}">${ICON.play}<span><small>${esc(rival.tierLabel)} pace ghost</small><b>${esc(rival.name)} · ${esc(rival.modeLabel)}</b></span><em class="sdh-num">+${formatInt(rival.credits)} CR</em></button>`);
     if (contracts.length) rows.push(`<button type="button" class="sdh-goal" data-act="hub-tab" data-hub-tab="events">${ICON.check}<span><small>Contracts</small><b>${contracts.map((c) => `${esc(c.text)} ${formatContract(c.progress)}/${formatContract(c.goal)}`).join(' · ')}</b></span></button>`);
     goals.innerHTML = rows.length ? `<span class="sdh-section-label">Challenges</span>${rows.join('')}` : '';
     goals.dataset.empty = rows.length ? '' : '1';
@@ -2141,6 +2189,17 @@ export class Hud {
     this.screen = 'replay';
     this.sub = null;
     this.applyScreen();
+  }
+
+  setExport(status, audible = false) {
+    const sound = audible ? 'Engine audio' : 'Silent';
+    const idle = ['wide', 'vertical'];
+    const buttons = { idle, failed: idle, recording: ['stop', 'cancel'], saving: ['cancel'], ready: ['save', ...idle] };
+    for (const btn of this.el.querySelectorAll('[data-export]')) btn.hidden = !buttons[status]?.includes(btn.dataset.export);
+    this.q('[data-rp="export"]').textContent = {
+      idle: 'Record up to 12 s', recording: 'Recording · ' + sound, saving: 'Encoding…',
+      ready: 'Local video · ' + sound, failed: 'Recording failed · Retry', unsupported: 'Manual framing only',
+    }[status];
   }
 
   setReplayClock(time, duration) {
@@ -2193,7 +2252,36 @@ export class Hud {
     this.el?.querySelectorAll?.('[data-p="steerHint"]').forEach((el) => { el.textContent = mode === 'Slider' ? 'The slider' : 'Arrows'; });
   }
 
+  drivingCue(text) {
+    if (text === this.coachText) return;
+    this.coachText = text;
+    this.q('.sdh-driving-cue').textContent = text;
+    this.raceEl.classList.toggle('is-coaching', Boolean(text));
+  }
+
+  // Keep the original lesson on screen while the short, timed turn cue changes.
+  setCoachControls(pad, right = this.coachRight) {
+    if (pad === this.coachPad && right === this.coachRight) return;
+    this.coachPad = pad;
+    this.coachRight = right;
+    const coach = this.q('.sdh-coach');
+    coach.classList.toggle('is-pad', pad);
+    coach.classList.toggle('is-right', Boolean(right));
+    const labels = pad
+      ? { W: 'RT', A: right ? 'LS →' : 'LS ←', SPACE: 'A / ×', SHIFT: 'B / ○', Space: 'A / Cross', Shift: 'B / Circle' }
+      : { A: right ? 'D' : 'A' };
+    coach.querySelectorAll('.cc-k, .sdh-coach-keys kbd').forEach(key => {
+      key.dataset.original ??= key.textContent;
+      key.textContent = labels[key.dataset.original] || key.dataset.original;
+    });
+    coach.querySelectorAll('.cc-steer .cc-t').forEach(key => {
+      key.textContent = right ? '▶' : '◀';
+    });
+  }
+
   showHowTo(on) {
+    this.coachText = '';
+    this.raceEl?.classList?.remove('is-coaching');
     this.howToOn = Boolean(on);
     this.q('.sdh-howto')?.classList.toggle('is-on', this.howToOn);
     this.syncCoachScenes();
@@ -2258,15 +2346,37 @@ export class Hud {
     this.applyScreen();
   }
 
-  showPause(copyText = '') {
+  practicePicker({ heading, detail, actions }) {
+    this.practiceWindow?.remove();
+    const panel = document.createElement('dialog');
+    panel.className = 'sdh-practice';
+    panel.setAttribute('aria-label', heading);
+    panel.innerHTML = `<strong>PAPERRAZZI · UNRANKED</strong><h2>${esc(heading)}</h2><p>${esc(detail)}</p><div></div>`;
+    for (const [label, action] of actions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sdh-btn';
+      button.textContent = label;
+      button.onclick = () => { panel.close(); action(); };
+      panel.lastElementChild.append(button);
+    }
+    panel.onclose = () => { panel.remove(); if (this.practiceWindow === panel) this.practiceWindow = null; };
+    this.practiceWindow = panel;
+    this.el.append(panel);
+    panel.showModal();
+  }
+
+  showPause(copyText = '', liveRace = false) {
     this.syncPauseSteer();
     this.screen = 'pause';
     this.sub = null;
     this.timeoutOpen = false;
     const title = this.q('.sdh-pause-title');
-    if (title) title.textContent = 'Paused';
+    if (title) title.textContent = liveRace ? 'Race in progress' : 'Paused';
     const calm = this.mapId === 'lunar' ? 'Mission on hold. Earth is still in sight.' : this.mapId === 'tokyo' ? 'The city stays lit. Your line is waiting.' : this.mapId === 'paper' ? 'Take a breath. The pages will wait.' : this.mapId === 'pixel' ? 'Take a breath. Your save point will wait.' : this.mapId === 'clay' ? 'Even the windmill takes a breather.' : 'Take a breath. The mountain will wait.';
-    this.q('.sdh-pause-copy').textContent = copyText || calm;
+    this.q('.sdh-pause-copy').textContent = liveRace
+      ? 'Your car is on hold. The race clock keeps running. Leaving counts as a DNF.'
+      : copyText || calm;
     this.q('.sdh-pause-mode').textContent = this.v.modeLabel.raw || '';
     this.applyScreen();
   }
@@ -2276,7 +2386,7 @@ export class Hud {
    * rewarded ad for extra seconds (Game.extendRunTime); restart and menu sit under it.
    * @param {{extraSeconds?:number, canExtend?:boolean, used?:number, maxUses?:number, progress?:number}} info
    */
-  showTimeoutPause({ extraSeconds = 10, canExtend = true, used = 0, maxUses = 1, progress = null } = {}) {
+  showTimeoutPause({ extraSeconds = 10, access = 'free', canExtend = true, used = 0, maxUses = 1, progress = null } = {}) {
     this.syncPauseSteer();
     this.screen = 'pause';
     this.sub = null;
@@ -2286,10 +2396,12 @@ export class Hud {
     const raw = Number.isFinite(progress) ? Math.round(Math.max(0, Math.min(1, progress)) * 100) : null;
     const pct = raw >= 1 ? raw : null; // "0% of the way" says nothing
     set('mode', this.v.modeLabel.raw || '');
+    canExtend = canExtend && access !== 'unavailable';
+    set('cost', access === 'ad' ? 'Watch Ad' : 'Continue free');
     set('secs', `+${extraSeconds} S`);
     set('left', canExtend ? `${Math.max(0, maxUses - used)} of ${maxUses} left this run` : '');
     set('copy', canExtend
-      ? `${pct != null ? `You were ${pct}% of the way. ` : ''}Watch a short ad and keep driving.`
+      ? `${pct != null ? `You were ${pct}% of the way. ` : ''}${access === 'ad' ? 'Watch a short ad' : 'Continue free'} for ${extraSeconds}s. Extended runs cannot set records.`
       : `${pct != null ? `${pct}% of the way. ` : ''}Restart for a clean run at the record.`);
     const bar = box?.querySelector('[data-to="bar"]');
     if (bar) bar.style.transform = `scaleX(${pct != null ? pct / 100 : 0})`;
@@ -2306,11 +2418,13 @@ export class Hud {
    */
   showFinish(result = {}, rewards = null, options = {}) {
     const inParty = Boolean(options?.inParty);
+    const practiceButton = this.q('.sdh-fin-more [data-act="paper-practice"]');
+    if (practiceButton) practiceButton.hidden = this.mapId !== 'paper' || inParty || Boolean(rewards?.weekly);
     const mode = this.modes.find((m) => m.id === result.modeId);
     const kind = recordKind(mode || { id: result.modeId });
     const label = result.modeLabel || mode?.label || 'Event';
     const mph = this.settings.units === 'mph';
-    const top = Number.isFinite(result.topSpeedKmh) ? Math.round(result.topSpeedKmh * (mph ? KMH_TO_MPH : 1)) : null;
+    const top = Number.isFinite(result.topSpeedKmh) ? speedValue(result.topSpeedKmh, this.settings.units) : null;
     const laps = Array.isArray(result.laps) ? result.laps.filter(Number.isFinite) : [];
     const bestLap = laps.length ? Math.min(...laps) : null;
     // Hero number, then a personal-best row (best + how far this run was from it) like a race result card.
@@ -2332,12 +2446,22 @@ export class Hud {
     // How far to the next medal for this run: the reason to press Race again.
     const targets = kind === 'none' ? null : medalTargets(trackKey(this.mapId, result.modeId));
     const value = kind === 'score' ? Number(result.score) : Number(result.time);
+    const best = kind === 'score' ? result.bestScore : result.bestTime;
+    const chase = Number.isFinite(best) ? (kind === 'score' ? Math.max(value, best) : Math.min(value, best)) : value;
     const nextTier = targets && Number.isFinite(value)
-      ? MEDAL_TIERS.find((tier) => Number.isFinite(targets[tier]) && (kind === 'score' ? value < targets[tier] : value > targets[tier]))
+      ? MEDAL_TIERS.find((tier) => Number.isFinite(targets[tier]) && (kind === 'score' ? chase < targets[tier] : chase > targets[tier]))
       : null;
-    if (nextTier) {
+    if (rewards?.weekly) {
+      const { rank, value, error } = rewards.weekly;
+      hero = error ? '<div class="sdh-hero">Unranked</div>' : `<div class="sdh-hero sdh-num">${kind === 'score' ? formatInt(value) + ' pts' : formatTime(value)}</div>`;
+      compare = `<div class="sdh-fin-gap" data-loaner-result>Weekly loaner · ${esc(error || (rewards.weekly.pending ? 'Checking replay…' : rank ? 'Local best #' + rank : 'Outside local top 50'))}</div>`;
+    } else if (result.timeExtended || rewards?.trialEnded) {
+      compare += '<div class="sdh-fin-gap">' + (result.timeExtended ? 'Retry without extra time for a ranked best' : 'Trial over · Retry with your equipped car') + '</div>';
+    } else if (nextTier) {
       const gap = kind === 'score' ? `${formatInt(targets[nextTier] - value)} pts` : `${(value - targets[nextTier]).toFixed(2)} s`;
-      compare += `<div class="sdh-fin-gap"><b class="sdh-num">${esc(gap)}</b> to ${esc(MEDAL_LABELS[nextTier] || nextTier)}</div>`;
+      compare += `<div class="sdh-fin-gap"><b class="sdh-num">${esc(gap)}</b> to ${esc(MEDAL_LABELS[nextTier] || nextTier)} · ${kind === 'score' ? 'Link another slide' : (result.respawns ? 'Retry without a reset' : 'Carry speed through the exit')}</div>`;
+    } else if (kind !== 'none' && rewards?.canRaceBest) {
+      compare += '<div class="sdh-fin-gap">All medals earned · Race your best</div>';
     }
     const xpGain = Number(rewards?.xpGained) || 0;
     const crGain = Number(rewards?.creditsGained) || 0;
@@ -2358,7 +2482,7 @@ export class Hud {
     const stamp = result.isRecord ? { text: 'शाबाश!', cls: 'is-record', lang: 'hi' }
       : rewards?.medal?.tier ? { text: 'बढ़िया!', cls: 'is-medal', lang: 'hi' } : { text: 'PASS', cls: 'is-pass', lang: 'en' };
     this.ticketNo = ((this.ticketNo || 4817) + 1) % 100000;
-    const parts = this.rewardsParts(rewards, result.modeId, { xpGain, crGain });
+    const parts = this.rewardsParts(rewards?.weekly ? null : rewards, result.modeId, { xpGain, crGain });
     const statsHtml = stats.length ? `<dl class="sdh-fin-table">${stats.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd class="sdh-num">${esc(v)}</dd></div>`).join('')}</dl>` : '';
     const upNext = this.upNextMarkup(rewards?.upNext);
     const detailsHtml = `${statsHtml}${parts.details}${upNext}${lapRows}`;
@@ -2391,17 +2515,25 @@ export class Hud {
     if (partyBtn) partyBtn.hidden = !inParty;
     const next = this.q('[data-act="finish-next"]');
     next.hidden = !this.finishNextMode;
+    const fork = this.mapId === 'paper' && result.modeId === 'sprint' && this.finishNextMode === 'circuit'
+      && !isTrackFinished(this.records.drift) && !inParty;
+    this.q('[data-act="finish-drift"]').hidden = !fork;
+    next.querySelector('span').textContent = fork ? 'TWO-PAGE CIRCUIT' : 'CONTINUE';
+    this.q('[data-fin="next"]').hidden = fork;
     this.q('[data-fin="next"]').textContent = this.finishNextMode ? `Next: ${rewards.upNext.modeLabel}` : 'Next event';
     // CONTINUE goes to the next event when there is one (then Menu moves to the small row), else to the menu.
     this.q('[data-fin="menuMain"]').hidden = Boolean(this.finishNextMode) || inParty;
     this.q('[data-fin="menuMore"]').hidden = !this.finishNextMode && !inParty;
     const restartBtn = this.q('[data-panel="finish"] [data-act="restart"]');
     if (restartBtn) restartBtn.hidden = inParty;
-    this.q('[data-act="race-ghost"]').hidden = kind === 'none';
+    this.hasPersonalGhost = Boolean(rewards?.canRaceBest && !inParty);
+    this.q('[data-act="race-ghost"]').hidden = !this.hasPersonalGhost;
+    this.q('[data-act="race-ghost"]').title = 'Retry against the local personal best';
+    this.q('[data-act="watch-highlight"]').hidden = !options?.canHighlight;
     this.q('[data-act="watch-replay"]').hidden = kind === 'none' || !options?.canReplay;
     this.ghostAhead = null;
-    this.q('[data-act="race-ghost"] span').textContent = 'Ghost';
-    this.prepareShare(kind === 'none' ? null : { result, rewards, kind, label, top, mph });
+    this.q('[data-act="race-ghost"] span').textContent = 'Race my best';
+    this.prepareShare(kind === 'none' || rewards?.weekly ? null : { result, rewards, kind, label, top, mph });
     this.q('[data-act="share-result"]').hidden = !this.share;
     this.q('[data-act="finish-leaderboard"]').hidden = kind === 'none';
     const dbl = this.q('[data-act="double-rewards"]');
@@ -2417,7 +2549,7 @@ export class Hud {
       trial.hidden = !offer || inParty || this.profile?.testDriveReady === false;
       if (offer) {
         trial.dataset.car = offer.carId;
-        trial.querySelector('span').textContent = `Test drive ${offer.label}${typeof __CRAZYGAMES_BUILD__ !== 'undefined' && __CRAZYGAMES_BUILD__ ? ' (Ad)' : ''}`;
+        trial.querySelector('span').textContent = `Test drive ${offer.label}${this.profile?.rewardAccess === 'ad' ? ' (Ad)' : ' (Free)'}`;
       }
     }
     this.q('[data-panel="finish"]').classList.toggle('is-record', Boolean(result.isRecord));
@@ -2452,7 +2584,7 @@ export class Hud {
 
   /** After a top-10 finish: the ghost button races the driver one place ahead (MetaLayer.offerGhostAhead). */
   offerGhostAhead({ modeId, playerId, name, rank, gap, timed }) {
-    if (this.screen !== 'finish' || this.finishModeId !== modeId) return;
+    if (this.screen !== 'finish' || this.finishModeId !== modeId || this.hasPersonalGhost) return;
     this.ghostAhead = { modeId, playerId };
     const btn = this.q('[data-act="race-ghost"]');
     btn.hidden = false;
@@ -2491,7 +2623,7 @@ export class Hud {
       : `I ran ${label} on ${mapLabel} in ${value} in Slop Drift. Can you beat it?`;
     const share = { mapId, modeId: result.modeId, medal: tier || null, text, png: null, url: null, format: globalThis.matchMedia?.('(pointer: coarse)').matches ? 'story' : 'wide' };
     const run = {
-      mapId, modeId: result.modeId, time: isScore ? null : result.time, score: isScore ? result.score : null,
+      mapId, modeId: result.modeId, setup: this.runSetup, time: isScore ? null : result.time, score: isScore ? result.score : null,
       name: name && !/^driver\b/i.test(name) ? name : null, // a default 'Driver 1234' reads better as 'A friend'
     };
     share.url = Promise.resolve().then(() => this.getShareUrl(run)).catch(() => null);
@@ -2585,6 +2717,8 @@ export class Hud {
   /** @param {object|null} view see the Party view contract; null = not in a party. */
   setParty(view) {
     this.party = view && typeof view === 'object' ? view : null;
+    // A host can start the next round while a guest has the rewards dialog open.
+    if (this.checkinOpen && this.party?.status === 'countdown') this.closeCheckIn();
     this.renderParty();
   }
 
@@ -2737,7 +2871,10 @@ export class Hud {
     const youWon = rows.some((x) => x.isYou && x.position === 1 && !x.dnf);
     const cell = (x) => {
       if (x.dnf) return '<span class="sdh-pr-dnf">DNF</span>';
-      return r.isScore ? `<span class="sdh-pr-val sdh-num">${formatInt(x.score)}<small>pts</small></span>` : `<span class="sdh-pr-val sdh-num">${formatTime(x.time)}</span>`;
+      if (r.isScore) return `<span class="sdh-pr-val sdh-num">${formatInt(x.score)}<small>pts</small></span>`;
+      const gap = x.time - rows[0]?.time;
+      const behind = gap > .005 ? `<small>+${gap.toFixed(2)} s</small>` : '';
+      return `<span class="sdh-pr-val sdh-num">${formatTime(x.time)}${behind}</span>`;
     };
     this.ticketNo = ((this.ticketNo || 4817) + 1) % 100000;
     body.innerHTML = `
@@ -2761,6 +2898,7 @@ export class Hud {
       this.toast('Party results are in. Open Race with friends to view them.', 'good');
       return;
     }
+    if (this.checkinOpen) this.closeCheckIn();
     this.screen = 'party-results';
     this.sub = null;
     this.currentPanel = null;
@@ -2844,6 +2982,8 @@ export class Hud {
     n('abs').checked = s.abs;
     n('motionBlur').checked = s.motionBlur;
     n('cameraShake').checked = s.cameraShake;
+    n('speedFovStrength').value = String(Math.round(s.speedFovStrength * 100));
+    for (const key of ['compactChase', 'launchInertia', 'halfBlur']) n(key).checked = s[key];
     const vibEl = n('vibration');
     if (vibEl) vibEl.checked = s.vibration;
     const vibStrEl = n('vibrationStrength');
@@ -2891,6 +3031,8 @@ export class Hud {
     out.abs = n('abs').checked;
     out.motionBlur = n('motionBlur').checked;
     out.cameraShake = n('cameraShake').checked;
+    out.speedFovStrength = Number(n('speedFovStrength').value) / 100;
+    for (const key of ['compactChase', 'launchInertia', 'halfBlur']) out[key] = n(key).checked;
     const vibEl = n('vibration');
     if (vibEl) out.vibration = vibEl.checked;
     const vibStrEl = n('vibrationStrength');
@@ -3104,10 +3246,11 @@ export class Hud {
     const find = (slot, val) => g.items.find((it) => it.slot === slot && it.value === val);
     const paint = find('paint', sel.paint);
     const rim = find('rim', sel.rim);
-    const neon = find('neon', sel.neon);
+    const neonId = sel.neon === 'factory' ? getCar(sel.car || 'hatch').neon || 'off' : sel.neon;
+    const neon = find('neon', neonId);
     return {
       paint: paint?.color !== undefined ? { color: paint.color } : null,
-      rim: rim ? { color: rim.color, metalness: rim.rimMetalness, roughness: rim.rimRoughness } : null,
+      rim: rim ? { spokeStyle: rim.spokeStyle, centerLock: rim.centerLock, color: rim.color, metalness: rim.rimMetalness, roughness: rim.rimRoughness } : null,
       rimColor: rim?.color,
       neon: neon ? {
         color: neon.color,
@@ -3302,6 +3445,8 @@ export class Hud {
         <div class="sdh-lb-window" role="group" aria-label="Period">
           <button type="button" class="sdh-subpill is-on" data-act="lb-window" data-window="all" aria-pressed="true">ALL TIME</button>
           <button type="button" class="sdh-subpill" data-act="lb-window" data-window="week" aria-pressed="false">THIS WEEK</button>
+          <button type="button" class="sdh-subpill" data-act="lb-window" data-window="local" aria-pressed="false">LOCAL</button>
+          <button type="button" class="sdh-subpill" data-act="lb-window" data-window="loaner" aria-pressed="false">WEEKLY LOANER</button>
           <button type="button" class="sdh-subpill" data-act="lb-near" aria-pressed="false">NEAR ME</button>
         </div>
         <div class="sdh-lb-status" role="status"></div>
@@ -3370,7 +3515,7 @@ export class Hud {
           <ol class="sdh-checkin-track" data-checkin="grid" aria-label="Seven-day rewards"></ol>
           <p class="sdh-checkin-grand" data-checkin="grand"></p>
           <div class="sdh-checkin-actions">
-            <button type="button" class="sdh-btn sdh-btn-bonus" data-act="checkin-rescue" hidden>${ICON.play}<span>Restore streak (Ad)</span></button>
+            <button type="button" class="sdh-btn sdh-btn-bonus" data-act="checkin-rescue" hidden>${ICON.play}<span>Restore streak</span></button>
             <button type="button" class="sdh-btn sdh-btn-primary sdh-checkin-claim" data-act="checkin-claim">${ICON.check}<span>Claim</span></button>
           </div>
         </div>
@@ -3399,6 +3544,7 @@ export class Hud {
   maybeAutoOpenCheckIn() {
     if (
       !this.checkInAutoShown
+      && !this.party
       && this.checkInCanAutoOpen
       && this.checkin?.claimable
       && !this.loadingActive
@@ -3495,7 +3641,10 @@ export class Hud {
       const today = (s.days || []).find((d) => d.active);
       claimBtn.querySelector('span').textContent = today ? `Claim ${formatInt(today.credits)} CR` : 'Claim';
     }
-    if (rescueBtn) rescueBtn.hidden = !(s.streakBroken && this.checkInRewardedReady);
+    if (rescueBtn) {
+      rescueBtn.hidden = !(s.streakBroken && this.checkInRewardedReady);
+      rescueBtn.querySelector('span').textContent = this.profile?.rewardAccess === 'ad' ? 'Restore streak (Ad)' : 'Restore streak free';
+    }
     // Nothing to claim (opened from the chip later): no buttons, only the countdown and the close cross.
     this.q('.sdh-checkin-actions')?.toggleAttribute('hidden', !s.claimable && !(rescueBtn && !rescueBtn.hidden));
   }
@@ -3659,6 +3808,7 @@ export class Hud {
     if (!id) return;
     const src = source || (this.sub === 'leaderboard' ? this.subSource : (this.screen === 'finish' ? 'finish' : 'menu'));
     this.lbMode = id;
+    this.syncLeaderboardWindow();
     for (const tab of this.el.querySelectorAll('[data-panel="leaderboard"] [role="tab"]')) {
       const on = tab.dataset.tab === id;
       tab.setAttribute('aria-selected', String(on));
@@ -3677,6 +3827,7 @@ export class Hud {
   /** The map being driven: leaderboard medals and headings are for its tracks. */
   setMap(mapId) {
     this.mapId = mapId;
+    this.el?.querySelectorAll?.('[data-act="paper-practice"]').forEach(b => { b.hidden = mapId !== 'paper'; });
     if (this.el) this.syncLightingPills();
     this.previewMapId = mapId;
     const hubMap = this.q('[data-hub="mapName"]');
@@ -3872,7 +4023,7 @@ export class Hud {
     if (chipsEl) {
       chipsEl.innerHTML = [
         `<li class="sdh-map-chip is-count">${this.eventCount(map)} events</li>`,
-        ...(map.highlights || []).map((text) => `<li class="sdh-map-chip">${esc(text)}</li>`),
+        ...(map.highlights || []).map((text) => `<li class="sdh-map-chip">${esc(localizeUnits(text, this.settings.units))}</li>`),
       ].join('');
     }
     const picker = this.q('[data-region-select]');
@@ -3993,7 +4144,7 @@ export class Hud {
         rows.push(`<div class="sdh-sr-type"><dt>${ICON.flag}</dt><dd><span class="sdh-fe-cat ${cat.cls}">${esc(cat.tag)}</span>${esc(pickKind === 'score' ? 'DRIFT EVENT' : 'RACE EVENT')}</dd></div>`);
         const tod = stageTimeOfDay(map.id, pick.id, (!here && map.defaultTimeOfDay) || this.settings?.timeOfDay);
         if (tod) rows.push(`<div class="sdh-sr-tod"><dt>TIME OF DAY</dt><dd>${todIcon(tod)}${TOD_LABEL[tod]}</dd></div>`);
-        if (km) rows.push(`<div><dt>LENGTH</dt><dd class="sdh-num">${km.toFixed(1)} km${pick.laps > 1 ? ` <small>× ${pick.laps} LAPS</small>` : ''}</dd></div>`);
+        if (km) rows.push(`<div><dt>LENGTH</dt><dd class="sdh-num">${distanceLabel(km * 1000, this.settings.units)}${pick.laps > 1 ? ` <small>× ${pick.laps} LAPS</small>` : ''}</dd></div>`);
         if (targets?.gold != null) rows.push(`<div><dt>TARGET</dt><dd class="sdh-num">${esc(formatTarget(targets.kind, targets.gold))}</dd></div>`);
         if (limit) rows.push(`<div><dt>TIME LIMIT</dt><dd class="sdh-num">${Math.floor(limit / 60)}:${String(limit % 60).padStart(2, '0')} <small>${esc(this.carClassCode())}</small></dd></div>`);
         if (!pickOpen) rows.push(`<div class="sdh-sr-lock"><dt>${ICON.lock}</dt><dd>FINISH ${esc((trackBefore(mapModes, pick.id)?.label || 'the stage before').toUpperCase())} TO UNLOCK</dd></div>`);
@@ -4063,7 +4214,7 @@ export class Hud {
       go.classList.toggle('sdh-btn-primary', mapOwned);
       go.innerHTML = mapUnlocked
         ? `${ICON.car}<span>TRAVEL &amp; LOAD ${esc(map.label.toUpperCase())}</span>`
-        : `${ICON.play}<span>TEST DRIVE · 1 VISIT${IS_CRAZY_BUILD ? ' (AD)' : ''}</span>`;
+        : `${ICON.play}<span>TEST DRIVE · 1 VISIT${this.profile?.rewardAccess === 'ad' ? ' (AD)' : ' (FREE)'}</span>`;
     }
   }
 
@@ -4087,6 +4238,11 @@ export class Hud {
   }
 
   /** @param {{status:'loading'|'online'|'local'|'error', entries: import('../core/contracts.js').LeaderboardEntry[]}} data */
+  setLoanerResult(message) {
+    const row = this.q('[data-loaner-result]');
+    if (row) row.textContent = 'Weekly loaner · ' + message;
+  }
+
   syncLeaderboardWindow() {
     for (const btn of this.el.querySelectorAll('[data-act="lb-window"]')) {
       const on = btn.dataset.window === this.lbWindow;
@@ -4105,13 +4261,19 @@ export class Hud {
     const data = this.leaderboards[id] || { status: 'loading', entries: [] };
     const status = this.q('.sdh-lb-status');
     const list = this.q('.sdh-lb-list');
-    const kind = MEDAL_TARGETS[id]?.kind || (recordKind(this.modes.find((m) => m.id === id)) === 'score' ? 'score' : 'time');
+    const kind = data.event?.kind || MEDAL_TARGETS[id]?.kind || (recordKind(this.modes.find((m) => m.id === id)) === 'score' ? 'score' : 'time');
     const entries = Array.isArray(data.entries) ? data.entries : [];
     const mapLabel = MAPS[this.mapId]?.label;
     const msg = {
       loading: 'Loading…',
-      online: `${mapLabel ? `${esc(mapLabel)} · ` : ''}${data.window === 'week' ? 'This week (resets Monday)' : 'Global leaderboard'} · ${entries.length} ${entries.length === 1 ? 'driver' : 'drivers'}`,
-      local: '<b>Local only.</b> These are this browser’s runs. Online leaderboards are not configured.',
+      online: `${mapLabel ? `${esc(mapLabel)} · ` : ''}${data.window === 'week' ? 'Online · Monday 00:00 UTC reset · No ghosts' : 'Online · All time'} · ${entries.length} ${entries.length === 1 ? 'driver' : 'drivers'}`,
+      loaner: data.event ? `<b>${esc(data.event.label)} · ${data.shared ? 'Shared test board' : data.offline ? 'Offline · Local prototype' : 'Local prototype'}</b>
+        <br>${esc(data.event.rule)} · Stock Rally Hatch · Auto · Balanced · ABS and drift assist · No resets, off-road or wrong way
+        <br>${kind === 'score' ? 'Highest replay combo · Hold a clean exit for 0.7 s' : 'Lowest time to 0.01 s'} · Earliest tie wins
+        <br>Monday 00:00 UTC reset · ${data.shared ? 'Local server' : 'This browser only'} · No XP or PBs
+        ${data.rival ? '<br>Beat ' + esc(data.rival.name) + ' · ' + (kind === 'score' ? formatInt(data.rival.score) + ' pts' : formatTime(data.rival.time)) : ''}
+        <br><button type="button" class="sdh-btn" data-act="lb-loaner" data-key="${esc(data.event.key)}">Race loaner</button>` : '',
+      local: data.explicit ? 'Local only · All time · This browser' : `<b>Local only · All time.</b> This browser’s runs. ${data.configured ? 'Online standings unavailable.' : 'No online board configured.'}`,
       error: '<b>Couldn’t reach the leaderboard.</b> Check your connection and try again.',
     }[data.status] || '';
     status.innerHTML = msg;
@@ -4132,10 +4294,11 @@ export class Hud {
         <li class="sdh-lb-row${e.isMe ? ' is-me' : ''}">
           <span class="sdh-lb-rank sdh-num">${esc(e.rank)}</span>
           <span class="sdh-lb-name"><b>${esc(e.name)}</b>${e.isMe ? '<em>you</em>' : ''}<small>Lv ${esc(e.level)}</small></span>
-          ${medalBadge(medalFor(id, value, this.mapId))}
+          ${data.event ? '' : medalBadge(medalFor(id, value, this.mapId))}
           <span class="sdh-lb-value sdh-num">${shown}</span>
-          ${e.hasGhost ? `<button type="button" class="sdh-icon sdh-icon-sm" data-act="lb-watch" data-lb-mode="${esc(id)}" data-player="${esc(e.playerId)}" data-name="${esc(e.name)}" aria-label="Watch ${esc(e.name)}’s run" title="Watch replay">${ICON.camera}</button>` : ''}
-          ${e.hasGhost ? `<button type="button" class="sdh-icon sdh-icon-sm" data-act="lb-ghost" data-lb-mode="${esc(id)}" data-player="${esc(e.playerId)}" aria-label="Race ${esc(e.name)}’s ghost" title="Race ghost">${ICON.ghost}</button>` : '<span class="sdh-icon-sm" aria-hidden="true"></span>'}
+          ${data.event && e.hasGhost ? `<button type="button" class="sdh-icon sdh-icon-sm" data-act="watch-loaner" data-key="${esc(data.event.key)}" data-player="${esc(e.playerId)}" aria-label="Watch weekly replay">${ICON.camera}</button>` :
+            e.hasGhost ? `<button type="button" class="sdh-icon sdh-icon-sm" data-act="lb-watch" data-lb-mode="${esc(id)}" data-player="${esc(e.playerId)}" data-name="${esc(e.name)}" aria-label="Watch ${esc(e.name)}’s run" title="Watch replay">${ICON.camera}</button>` : ''}
+          ${!data.event && e.hasGhost ? `<button type="button" class="sdh-icon sdh-icon-sm" data-act="lb-ghost" data-lb-mode="${esc(id)}" data-player="${esc(e.playerId)}" aria-label="Race ${esc(e.name)}’s ghost" title="Race ghost">${ICON.ghost}</button>` : '<span class="sdh-icon-sm" aria-hidden="true"></span>'}
         </li>`;
     }).join('');
   }
@@ -4166,7 +4329,7 @@ export class Hud {
     previous?.setAttribute('aria-pressed', 'false');
     button?.setAttribute('aria-pressed', 'true');
     const tip = this.q('.sdh-award-tip');
-    tip.textContent = button?.dataset.description || 'Select a challenge to see how to earn it.';
+    tip.textContent = localizeUnits(button?.dataset.description, this.settings.units) || 'Select a challenge to see how to earn it.';
     tip.classList.toggle('is-active', Boolean(button));
   }
 
@@ -4223,7 +4386,7 @@ export class Hud {
     const items = this.garage.items || [];
     const sel = this.garage.selected || {};
     const metalTags = new Set(['BRUSHED', 'CHROME', 'FACTORY', 'HERITAGE', 'LEGEND']);
-    for (const slot of ['paint', 'rim', 'neon']) {
+    for (const slot of ['paint', 'rim', 'neon', 'smoke']) {
       const grid = this.q(`[data-slot-grid="${slot}"]`);
       if (!grid) continue;
       const list = items.filter((it) => {
@@ -4285,10 +4448,11 @@ export class Hud {
     const enabled = Boolean(custom?.unlocked);
     if (input) {
       input.disabled = !enabled;
-      if (document.activeElement !== input) input.value = sel.number ?? '';
+      for (const button of this.el.querySelectorAll('.sdh-number-field button')) button.disabled = !enabled;
+      if (!input.closest('.sdh-number-field').contains(document.activeElement)) input.value = sel.number ?? '';
     }
     const note = this.q('.sdh-number-note');
-    if (note) note.textContent = enabled ? 'Two digits, shown on the doors' : `Locked · ${custom?.requirement || 'not available'}`;
+    if (note) note.textContent = enabled ? '1–2 digits · Both doors' : `Locked · ${custom?.requirement || 'not available'}`;
     this.q('.sdh-number-field')?.classList.toggle('is-locked', !enabled);
     this.renderGarageShowcase();
     if (this.hubTab === 'map') this.renderForzaMap();
@@ -4365,7 +4529,7 @@ export class Hud {
   }
 
   stepGarageTray(delta) {
-    const trays = this.el.classList.contains('is-rookie') ? GARAGE_TRAYS.filter((t) => t !== 'upgrades') : GARAGE_TRAYS;
+    const trays = GARAGE_TRAYS;
     const idx = Math.max(0, trays.indexOf(this.garageTray));
     this.setGarageMode(trays[(idx + delta + trays.length) % trays.length]);
   }
@@ -4393,7 +4557,7 @@ export class Hud {
     const item = (this.garage?.items || []).find((it) => it.slot === 'paint' && it.value === this.selectedLockedPaint && !it.unlocked);
     const canOffer = Boolean(item && this.garage?.rewardedReady !== false && this.garage?.trialPaint !== item.value);
     btn.hidden = !canOffer;
-    if (canOffer) btn.querySelector('span').textContent = `Try ${item.label} (1 Run${IS_CRAZY_BUILD ? ' Ad' : ''})`;
+    if (canOffer) btn.querySelector('span').textContent = `Try ${item.label} (1 Run${this.profile?.rewardAccess === 'ad' ? ' Ad' : ' Free'})`;
   }
 
   toggleFavorite(carId) {
@@ -4626,6 +4790,7 @@ export class Hud {
     }
     if (trialBtn) {
       trialBtn.hidden = unlocked || isTrial || this.profile?.testDriveReady === false;
+      trialBtn.querySelector('span').textContent = 'TEST DRIVE · 1 RUN' + (this.profile?.rewardAccess === 'ad' ? ' (AD)' : ' (FREE)');
     }
 
     const floatBadge = this.q('[data-g="floatBadge"]');
@@ -4659,7 +4824,7 @@ export class Hud {
         <div class="sdh-stat-row">
           <div class="sdh-stat-head">
             <span class="sdh-stat-label">${row.icon}<span>${esc(row.label)}</span></span>
-            <span class="sdh-stat-val sdh-num">${row.value.toFixed(1)}${delta >= 0.05 ? `<em class="sdh-stat-gain">+${delta.toFixed(1)}</em>` : ''}</span>
+            <span class="sdh-stat-val sdh-num">${row.value.toFixed(1)}/10${delta >= 0.05 ? `<em class="sdh-stat-gain">+${delta.toFixed(1)}</em>` : ''}</span>
           </div>
           <div class="sdh-stat-bar">${delta >= 0.05 ? `<i class="sdh-stat-delta" style="transform:scaleX(${nextScale})"></i>` : ''}<i style="transform:scaleX(${curScale})"></i></div>
         </div>`;
@@ -4760,6 +4925,9 @@ export class Hud {
     const previewSlot = this.hoveredUpgradeSlot || selectedSlot;
     const detail = this.q('[data-g="upgradeDetail"]');
     const adReady = Boolean(this.garage?.adCredits?.ready && this.garage?.rewardedReady !== false);
+    if (adReady) for (const btn of this.el.querySelectorAll('[data-act="garage-ad-credits"]')) {
+      btn.querySelector('span').textContent = '+100 CR' + (this.profile?.rewardAccess === 'ad' ? ' (AD)' : ' (FREE)');
+    }
     const earlyCost = CAR_UNLOCKS[car.id]?.earlyCost || 0;
 
     if (pinsEl && isTuning && carUnlocked) {
@@ -4773,8 +4941,8 @@ export class Hud {
       const nitro = previewSlot === 'nitro';
       set('left', chassis ? 'WEIGHT' : 'TYRE GRIP');
       set('grip', chassis ? `${change('massKg')} KG` : `${change('grip', 2)}μ`);
-      set('lock', chassis ? `BRAKING ${change('brakeG', 1)}g` : `LOCK ${change('lockDeg')}°`);
-      set('right', nitro ? 'NITROUS' : 'PEAK POWER');
+      set('lock', chassis ? `BRAKE ${change('brakeForceN')} N` : `LOCK ${change('lockDeg')}°`);
+      set('right', nitro ? 'NITROUS' : 'EST. POWER');
       set('power', nitro ? `${change('nitroTank')} TANK` : `${change('peakHp')} HP`);
       set('torque', nitro ? `BOOST ${change('nitroThrustPct')}%` : `${formatInt(now.peakTorqueNm)} NM · ${(now.redlineRpm / 1000).toFixed(1)}K RPM`);
       for (const [side, slot] of [['left', chassis ? 'chassis' : 'tires'], ['right', nitro ? 'nitro' : 'engine']]) {
@@ -4788,7 +4956,7 @@ export class Hud {
     if (detail) {
       const slot = UPGRADE_SLOTS.find(s => s.id === previewSlot);
       const part = slot.stages[u[slot.id] || 0];
-      detail.textContent = !carUnlocked ? '' : part ? `${part.label} · ${part.effect}` : `${slot.label} · Maximum spec fitted`;
+      detail.textContent = !carUnlocked ? '' : part ? `${part.label} vs fitted · ${upgradeEffect(car, u, slot.id)}` : `${slot.label} · Maximum spec fitted`;
     }
     if (!list) return;
     if (!carUnlocked) {
@@ -4836,7 +5004,7 @@ export class Hud {
         : slot.id === 'tires' ? 'TIRES & ANGLE'
           : slot.label.toUpperCase();
       const stageTag = `STAGE ${stage}/${MAX_UPGRADE_STAGE}`;
-      const effectText = next ? next.effect : 'Maximum spec fitted';
+      const effectText = upgradeEffect(car, u, slot.id);
       const part = next || slot.stages[stage - 1];
       const priceHint = crBlocked && !lvBlocked ? ` · ${formatInt(next.cost - credits)} CR short` : '';
       return `
@@ -4848,7 +5016,7 @@ export class Hud {
             </span>
             <span class="sdh-upg-art">${tuningPartSvg(slot.id, stage)}</span>
             <span class="sdh-upg-foot">
-              <small class="sdh-upg-stage sdh-num">${esc(stageTag)}</small>
+              <small class="sdh-upg-stage sdh-num">${esc(stageTag)}${next ? ' · VS FITTED' : ''}</small>
               <span class="sdh-upg-part">${esc(part.label)}</span>
               <span class="sdh-upg-effect">${esc(effectText)}</span>
             </span>
@@ -4860,15 +5028,25 @@ export class Hud {
     }).join('');
   }
 
+  cancelNumber() {
+    const input = this.q('.sdh-number-input');
+    if (!input || input.disabled) return;
+    input.value = this.garage.selected.number;
+    input.removeAttribute('aria-invalid');
+    this.onPreviewNumber(input.value);
+    this.q('.sdh-number-note').textContent = '1–2 digits · Both doors';
+  }
+
   commitNumber() {
     const input = this.q('.sdh-number-input');
-    const v = input.value.trim();
+    const v = input.value;
     if (!/^[0-9]{1,2}$/.test(v)) {
-      input.value = this.garage?.selected?.number ?? '';
+      this.cancelNumber();
       this.toast('Door numbers are 1–2 digits', 'warn');
       return;
     }
     if (v !== this.garage?.selected?.number) this.onCosmetic('number', v);
+    this.q('.sdh-number-note').textContent = 'Saved · Both doors';
   }
 
   // ---------------------------------------------------------------- player bar, rename, first-run name
@@ -4919,14 +5097,14 @@ export class Hud {
   }
 
   /**
-   * Rookie hub (no finished race yet): Party, Leaderboard, Awards, the medal counter and Upgrades wait (hud.css).
+   * Rookie hub (no finished race yet): Party, Leaderboard, Awards and the medal counter wait (hud.css).
    * When a finish ends rookie mode they come back with a one-time dot until opened.
    */
   setRookie(on) {
     const was = this.el.classList.contains('is-rookie');
     this.el.classList.toggle('is-rookie', on);
     if (was && !on) {
-      this.el.querySelectorAll('.sdh-hub-tab[data-hub-tab="party"], .sdh-hub-tab[data-hub-tab="leaderboard"], .sdh-hub-tab[data-hub-tab="achievements"], [data-gmode="upgrades"]')
+      this.el.querySelectorAll('.sdh-hub-tab[data-hub-tab="party"], .sdh-hub-tab[data-hub-tab="leaderboard"], .sdh-hub-tab[data-hub-tab="achievements"]')
         .forEach((node) => node.classList.add('has-new'));
     }
   }
@@ -5086,7 +5264,7 @@ export class Hud {
     card.classList.toggle('is-empty', !d);
     card.classList.toggle('is-done', Boolean(d?.done));
     const set = (k, v) => { this.q(`[data-d="${k}"]`).textContent = v; };
-    this.q('[data-d="contracts"]').innerHTML = (d?.contracts || []).map((c) => `
+    this.q('[data-d="contracts"]').innerHTML = [...(d?.contracts || []), ...(d?.regional ? [d.regional] : [])].map((c) => `
       <li class="${c.done ? 'is-done' : ''}"><span>${c.done ? ICON.check : ''}${esc(c.text)}</span><b class="sdh-num">${c.done ? 'Done' : `${formatContract(c.progress)}/${formatContract(c.goal)}`}</b><i style="transform:scaleX(${c.goal ? c.progress / c.goal : 0})"></i></li>`).join('');
     if (!d) {
       set('text', 'No challenge today');
@@ -5146,8 +5324,8 @@ export class Hud {
     const g = this.ghost;
     chip.classList.toggle('is-on', Boolean(g));
     chip.classList.toggle('is-hidden-ghost', Boolean(g) && g.visible === false);
-    chip.querySelector('span').textContent = g ? (g.kind === 'pb' ? 'Ghost · Your best' : g.kind === 'rival' ? `Rival · ${g.name}` : `Ghost · ${g.name || 'Rival'}`) : '';
-    this.q('.sdh-ghost-delta .sdh-k').textContent = g?.kind === 'rival' ? 'RIVAL' : 'GHOST';
+    chip.querySelector('span').textContent = g ? (g.visible === false ? 'Ghost off' : g.kind === 'pb' ? 'Local best' : g.kind === 'rival' ? `Pace ghost · ${g.name}` : g.kind === 'pace' ? 'Bronze pace' : `Recording · ${g.name}`) : '';
+    this.q('.sdh-ghost-delta .sdh-k').textContent = ({ rival: 'PACE RIVAL', pb: 'MY BEST', pace: 'BRONZE PACE', leaderboard: 'RECORDING' })[g?.kind] || 'GHOST';
   }
 
   /** @param {import('../core/contracts.js').CareerEvent} event Queued: one card at a time. */
@@ -5220,7 +5398,7 @@ export class Hud {
     el.innerHTML = `
       <span class="sdh-cp-cap">${esc(cp.label || 'CHECKPOINT')}</span>
       ${count ? `<b class="sdh-cp-big sdh-num">${esc(count)}</b>` : ''}
-      ${km != null ? `<span class="sdh-cp-sub sdh-num">${km} KM</span>` : ''}${split}`;
+      ${km != null ? `<span class="sdh-cp-sub sdh-num">${distanceLabel(km * 1000, this.settings.units).toUpperCase()}</span>` : ''}${split}`;
     this.q('.sdh-checkpoints').appendChild(el);
     this.later(() => el.classList.add('is-leaving'), 1500);
     this.later(() => {
@@ -5242,6 +5420,21 @@ export class Hud {
     if (this.sloganTimer) clearTimeout(this.sloganTimer);
     this.sloganTimer = this.later(() => board.classList.remove('is-on'), 2500);
     return line;
+  }
+
+  millSpeed(text) {
+    const chip = this.q('.sdh-mill-speed');
+    if (!chip) return;
+    clearTimeout(this.millTimer);
+    chip.textContent = text;
+    chip.hidden = !text;
+    if (text) this.millTimer = this.later(() => { chip.hidden = true; }, 2600);
+  }
+
+  driftOutcome(reason, bank) {
+    const label = { bank: 'Banked', expired: 'Link expired', impact: 'Impact · slide lost',
+      spin: 'Spin · slide lost', roll: 'Roll · slide lost', air: 'Airborne · slide lost', water: 'Water · slide lost' }[reason];
+    if (label) this.flashStyleCallout({ kind: reason === 'bank' ? 'bank' : 'lost', label, bonus: reason === 'bank' ? bank : 0 });
   }
 
   flashDriveSafe() {
@@ -5292,21 +5485,29 @@ export class Hud {
     const laps = session.laps || 0;
     const kind = laps > 0 ? 'time' : (session.timeLimit != null || session.timeLeft != null) ? 'score' : 'roam';
     const hasRaceLimit = kind === 'time' && session.timeLeft != null;
-    const key = `${session.modeId}|${kind}|${laps}|${hasRaceLimit ? 1 : 0}`;
+    const key = `${this.mapId}|${session.modeId}|${kind}|${laps}|${hasRaceLimit ? 1 : 0}|${this.profile?.rookie}`;
     if (key === this.modeKey) return;
     this.modeKey = key;
     this.modeKind = kind;
     this.hasRaceLimit = hasRaceLimit;
     const [a, b, c] = this.v.rows;
+    this.medalGoal = null;
+    if (kind === 'time' && hasRaceLimit && this.profile?.rookie && !this.records?.[session.modeId]?.time) {
+      const bronze = medalTargets(trackKey(this.mapId, session.modeId))?.bronze;
+      if (Number.isFinite(bronze)) this.medalGoal = bronze;
+    }
     c.el.classList.remove('is-warn', 'is-crit');
     if (kind === 'time') {
-      a.k.set('LAST'); b.k.set('BEST');
+      a.k.set(this.medalGoal ? 'BRONZE' : 'LAST'); b.k.set('BEST');
+      a.el.classList.toggle('is-goal', Boolean(this.medalGoal));
+      a.show.set(true); b.show.set(!this.medalGoal);
       if (hasRaceLimit) {
         c.k.set('TIME LEFT'); c.show.set(true);
       } else {
         c.k.set('TOTAL'); c.show.set(laps > 1);
       }
     } else if (kind === 'score') {
+      a.el.classList.toggle('is-goal', false);
       a.k.set('SCORE'); b.k.set('BEST'); c.k.set('');
       a.show.set(true); b.show.set(true); c.show.set(false);
     } else {
@@ -5343,12 +5544,15 @@ export class Hud {
     const mph = this.settings.units === 'mph';
 
     // Speedometer -----------------------------------------------------
-    const speed = Math.round(Math.abs(f.speedKmh || 0) * (mph ? KMH_TO_MPH : 1));
+    const speed = speedValue(Math.abs(f.speedKmh || 0), this.settings.units);
     v.speed.setKey(speed, String);
     v.speedFast.set(speed >= (mph ? 102 : 165) || Boolean(f.boosting));
-    // Wind streaks: in from 160 km/h, full by 240.
+    // The pulse is tied to boost onset and ends even while the button is held.
     const kmh = Math.abs(f.speedKmh || 0);
-    const fx = Math.round(Math.max(0, Math.min(1, (kmh - 160) / 80)) * 10) / 10;
+    const fxTime = performance.now();
+    if (f.boosting && !this.fxBoosting) this.fxStarted = fxTime;
+    this.fxBoosting = Boolean(f.boosting);
+    const fx = speedStreaks(kmh, fxTime - (this.fxStarted ?? -Infinity), this.reducedMotion?.matches);
     if (fx !== this.speedFx) {
       this.speedFx = fx;
       this.speedFxEl ??= this.q('.sdh-speedfx');
@@ -5397,6 +5601,8 @@ export class Hud {
 
     // Session -----------------------------------------------------------
     const s = f.session;
+    const d = f.drift;
+    const total = driftTotal(d);
     if (s) {
       this.setModeLayout(s);
       const kind = this.modeKind;
@@ -5406,7 +5612,7 @@ export class Hud {
         v.mainTime.setKey(Math.floor((s.lapTime || 0) * 100), (cs) => formatTime(cs / 100));
         v.mainWarn.set(false);
         const [a, b, c] = v.rows;
-        a.v.setKey(s.lastLap ?? -1, (t) => (t < 0 ? '--:--.--' : formatTime(t)));
+        a.v.setKey(this.medalGoal ?? s.lastLap ?? -1, (t) => (t < 0 ? '--:--.--' : formatTime(t)));
         b.v.setKey(s.bestLap ?? -1, (t) => (t < 0 ? '--:--.--' : formatTime(t)));
         a.good.set(s.lastLap != null && s.lastLap === s.bestLap);
         if (this.hasRaceLimit) {
@@ -5424,7 +5630,7 @@ export class Hud {
         v.mainTime.setKey(Math.floor(left * 100), (cs) => formatTime(cs / 100));
         v.mainWarn.set(left < 10);
         const [a, b] = v.rows;
-        a.v.setKey(Math.round(f.drift?.score || 0), formatInt);
+        a.v.setKey(total, formatInt);
         const best = this.records[s.modeId]?.score;
         b.v.setKey(Number.isFinite(best) ? best : -1, (n) => (n < 0 ? '—' : formatInt(n)));
       } else {
@@ -5447,7 +5653,7 @@ export class Hud {
 
     // Live Ghost Split Delta ---------------------------------------------
     const gd = f.ghostDelta;
-    const hasDelta = Number.isFinite(gd) && s && this.modeKind === 'time';
+    const hasDelta = this.ghost?.visible !== false && Number.isFinite(gd) && s && this.modeKind === 'time';
     v.ghostDeltaOn.set(hasDelta);
     if (hasDelta) {
       const q = Math.round(gd * 100);
@@ -5457,24 +5663,25 @@ export class Hud {
     }
 
     // Drift combo --------------------------------------------------------
-    const d = f.drift;
     if (d) {
       const alive = d.active || (d.bank > 0 && d.comboTimer > 0);
-      v.driftOn.set(alive);
+      // Drift Attack keeps the breakdown after a loss or timeout, without the combo meter.
+      v.driftOn.set(alive || (this.modeKind === 'score' && d.bank > 0));
+      v.driftSettled.set(!alive && this.modeKind === 'score');
+      v.driftBank.setKey(d.bank || 0, formatInt);
+      v.driftLive.setKey(d.score || 0, formatInt);
+      v.driftScore.setKey(total, formatInt);
       v.driftActive.set(Boolean(d.active));
-      // A combo that dies with time still on its clock was broken (spin, crash), not banked.
-      const prevBank = this.driftPrevBank || 0;
-      if (prevBank > 0 && !(d.bank > 0) && !d.active && (this.driftPrevTimer || 0) > 0.2) this.flashDriveSafe();
-      this.driftPrevBank = d.bank || 0;
-      this.driftPrevTimer = d.comboWindow > 0 ? (d.comboTimer || 0) / d.comboWindow : 0;
       if (alive) {
-        v.driftGrow.setKey(Math.round(Math.min(5, d.multiplier || 1) * 10), (k) => String(1 + Math.min(0.24, (k / 10 - 1) * 0.06)));
+        const ideal = Math.round(d.idealAngleDeg ?? 38);
+        v.driftBand.setKey(ideal, (n) => `AIM ${n - 8}–${n + 8}°`);
+        v.driftInBand.set(Math.abs(Math.round(Math.abs(d.angleDeg || 0)) - ideal) <= 8);
+        const tenths = Math.floor(Math.min(5, Math.max(1, d.multiplierExact ?? d.multiplier ?? 1)) * 10);
+        v.driftGrow.setKey(tenths, (k) => String(1 + Math.min(0.24, (k / 10 - 1) * 0.06)));
         v.driftAngle.setKey(Math.round(Math.abs(d.angleDeg || 0)), (n) => `${n}°`);
-        v.driftMult.setKey(Math.round((d.multiplier || 1) * 10), (n) => `×${(n / 10).toFixed(1)}`);
-        v.driftBank.setKey(Math.round(d.bank || 0), formatInt);
+        v.driftMult.setKey(tenths, (n) => `×${(n / 10).toFixed(1)}`);
         const t = d.comboWindow > 0 ? Math.max(0, Math.min(1, d.comboTimer / d.comboWindow)) : 0;
         v.driftTimer.setKey(Math.round(t * 200), (k) => `scaleX(${k / 200})`);
-        v.driftScore.setKey(Math.round(d.score || 0), formatInt);
       }
     }
 

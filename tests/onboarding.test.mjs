@@ -85,9 +85,20 @@ check('takeChallenge prefers CrazyGames invite params', (() => {
   check('step 1: build speed', lesson.update({ speedKmh: 60 }, {})?.step === 0 && lesson.step === 1);
   check('step 2: kick the back out', lesson.update({ speedKmh: 60 }, { active: true })?.step === 1 && lesson.step === 2);
   check('a wipeout does not count as banking', lesson.update({}, { event: 'wipeout', lastDriftScore: 0 }) === null);
-  check('step 3: bank it', lesson.update({}, { event: 'drift_end', lastDriftScore: 340 })?.step === 2 && !lesson.done);
-  check('step 4 waits for the nitro to be fired', lesson.update({ boosting: false }, {}) === null);
-  const last = lesson.update({ boosting: true }, {});
+  const road = { speedKmh: 161, onRoad: true, forward: true, straight: true, dt: .1 };
+  const bank = { event: 'drift_end', lastDriftScore: 340 };
+  check('wipeout cleared slide credit', lesson.step === 1);
+  lesson.update(road, { active: true });
+  lesson.update(road, bank);
+  lesson.update({ ...road, offRoad: true, boosting: true }, {});
+  check('a late slide into the field cannot complete the lesson', lesson.step === 1 && !lesson.done);
+  lesson.update(road, { active: true });
+  lesson.update(road, bank);
+  lesson.update(road, {});
+  check('step 3 requires time to recover', lesson.update({ ...road, boosting: true }, {})?.step === 2 && !lesson.done);
+  check('early boost must be released', !lesson.update({ ...road, boosting: true }, {}));
+  check('step 4 waits for the nitro to be fired', lesson.update(road, {}) === null);
+  const last = lesson.update({ ...road, boosting: true }, {});
   check('step 4: fire the nitro, and the lesson is done', last?.step === 3 && last.done === true && lesson.done);
   const again = new DriftLesson(store);
   check('done is remembered across sessions', again.done && again.startRun() === false);
@@ -109,9 +120,11 @@ check('four steps, each with keyboard and touch copy', LESSON_STEPS.length === 4
   lesson.startRun();
   lesson.update({ speedKmh: 60 }, {});
   lesson.update({}, { active: true });
-  lesson.update({}, { event: 'drift_end', lastDriftScore: 200 });
-  check('no N2O kit: the nitro step passes on the next banked drift', lesson.update({ noKit: true }, {}) === null
-    && lesson.update({ noKit: true }, { event: 'drift_end', lastDriftScore: 150 })?.done === true);
+  const road = { speedKmh: 80, onRoad: true, forward: true, straight: true, dt: .1, noKit: true };
+  lesson.update(road, { event: 'drift_end', lastDriftScore: 200 });
+  lesson.update(road, {});
+  lesson.update(road, {});
+  check('no N2O kit: the clean exit succeeds without boost', lesson.update(road, {})?.done === true);
 }
 const { COACH_SCENES, COACH_TITLES } = await import('../src/ui/coachScenes.js');
 check('every Drift School step has an animated scene and a title', COACH_SCENES.length === LESSON_STEPS.length && COACH_TITLES.length === LESSON_STEPS.length && COACH_SCENES.every((svg) => svg.startsWith('<svg') && svg.includes('<animate')));
@@ -123,6 +136,29 @@ check('storage blocked: the lesson still works for the session', (() => {
   const lesson = new DriftLesson(broken);
   return lesson.startRun() && lesson.update({ speedKmh: 99 }, {})?.step === 0;
 })());
+
+// A road cue must not dismiss the illustrated lesson after GO.
+{
+  const { Hud } = await import('../src/ui/Hud.js');
+  const classes = new Set(), cue = {};
+  const classList = {
+    toggle(key, on) { if (on) classes.add(key); else classes.delete(key); },
+    remove(key) { classes.delete(key); },
+    add(key) { classes.add(key); },
+  };
+  const hud = Object.assign(Object.create(Hud.prototype), {
+    raceEl: { classList }, q: selector => selector === '.sdh-driving-cue' ? cue : { classList },
+    syncCoachScenes() {},
+  });
+  hud.showHowTo(true);
+  hud.drivingCue('S · Brake for RIGHT');
+  check('a turn reminder keeps the Drift School card on screen', hud.howToOn && classes.has('is-on') && classes.has('is-coaching'));
+  hud.drivingCue('');
+  check('clearing the reminder leaves the illustrated step visible', classes.has('is-on') && !classes.has('is-coaching'));
+  hud.showHowTo(false);
+  hud.drivingCue('Practice');
+  check('a practice prompt works without Drift School', !classes.has('is-on') && classes.has('is-coaching'));
+}
 
 // --- title intent (Game.titleIntent): challenge, first race, daily, next event, free roam
 {

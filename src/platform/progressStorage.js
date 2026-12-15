@@ -46,6 +46,8 @@ export function mergeProfiles(aText, bText) {
   for (const [car, xp] of Object.entries(other.mastery || {})) out.mastery[car] = Math.max(Number(out.mastery[car]) || 0, Number(xp) || 0);
   out.rivals = { ...(base.rivals || {}) };
   for (const [id, time] of Object.entries(other.rivals || {})) out.rivals[id] = Math.min(Number(out.rivals[id]) || Infinity, Number(time) || Infinity);
+  out.millExits = { ...(base.millExits || {}) };
+  for (const [k, v] of Object.entries(other.millExits || {})) out.millExits[k] = Math.max(Number(out.millExits[k]) || 0, Number(v) || 0);
   out.speedTraps = { ...(base.speedTraps || {}) };
   for (const [k, kmh] of Object.entries(other.speedTraps || {})) out.speedTraps[k] = Math.max(Number(out.speedTraps[k]) || 0, Number(kmh) || 0);
   // The daily streak is whichever copy played the most recent daily; never lose a longer streak to an older copy.

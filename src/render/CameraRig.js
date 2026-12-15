@@ -57,7 +57,7 @@ const TUNING = Object.freeze({
   driftFov: 3.2,
   boostFov: 5.5,
   chaseDistance: 6.0,
-  chaseDistanceGain: 2.8,
+  chaseDistanceGain: 1.8,
   chaseHeight: 2.12,
   chaseHeightGain: -0.2,
   farDistance: 11.4,
@@ -116,6 +116,11 @@ export class CameraRig {
     this.cockpitEye = (({ x, y, z }) => ({ x, y: y + 0.13, z }))(cockpitEye('drift'));
     this.shake = 0;
     this.shakeEnabled = true;
+    this.compactChase = true;
+    this.speedFovStrength = 1;
+    this.launchInertia = false;
+    this.launchTime = 0;
+    this.launchOffset = 0;
     this.kick = 0; // redline-shift tilt, decays to 0
     this.kickVel = 0;
     this.orbitAngle = 0;
@@ -146,23 +151,36 @@ export class CameraRig {
 
   /** Ease from wherever the camera is now into whatever it is asked to show next. */
   startBlend() {
+    this.resetMotion();
     this.blendFromPosition.copy(this.camera.position);
     this.blendFromQuaternion.copy(this.camera.quaternion);
     this.blendTime = 0;
   }
 
   /** Drop all smoothing on the next update (after a teleport or respawn). */
+  resetMotion() {
+    this.kickVel = this.kick = this.shake = 0;
+    this.launchTime = this.launchOffset = 0;
+  }
+
+  launch() {
+    if (this.launchInertia && this.mode === 'chase') this.launchTime = 1;
+  }
+
   snap() {
+    this.resetMotion();
     this.needsSnap = true;
   }
 
   addShake(amount) {
-    this.shake = Math.min(1.2, this.shake + amount);
+    if (this.shakeEnabled) this.shake = Math.min(0.9, Math.max(this.shake, amount));
   }
 
   /** A redline upshift jolts the camera: a quick nose-up tilt that springs back. */
   shiftKick(amount = 1) {
-    if (this.shakeEnabled) this.kickVel += 0.9 * amount;
+    if (this.shakeEnabled && this.mode === 'chase' && this.shake < 0.3) {
+      this.kickVel = Math.min(0.72, this.kickVel + 0.72 * amount);
+    }
   }
 
   resize(width, height) {
@@ -259,10 +277,20 @@ export class CameraRig {
     // ---- framing
     const far = this.mode === 'far';
     const diorama = this.mode === 'diorama';
+    if (!this.shakeEnabled || this.shake >= 0.3) this.kick = this.kickVel = 0;
+    // Only the first second after GO can excite this longitudinal damper.
+    if (!this.launchInertia || state.brake || state.handbrake || (this.launchOffset > .01 && !state.throttle)) {
+      this.launchTime = 0; // A lift or braking ends the launch. Reapplying power cannot retrigger it.
+    }
+    this.launchTime = Math.max(0, this.launchTime - dt);
+    const pull = this.launchTime
+      ? 0.32 * smoothstep(0, 4, planarSpeed) * this.launchTime * (state.throttle || 0) : 0;
+    this.launchOffset = damp(this.launchOffset, pull, 10, dt);
+    const chaseGain = this.compactChase ? TUNING.chaseDistanceGain : 2.8;
     const distanceTarget = diorama
       ? TUNING.dioramaDistance + TUNING.dioramaDistanceGain * speedT
       : (far ? TUNING.farDistance : TUNING.chaseDistance)
-        + (far ? TUNING.farDistanceGain : TUNING.chaseDistanceGain) * speedT
+        + (far ? TUNING.farDistanceGain : chaseGain) * speedT
         + TUNING.driftPull * this.drift + TUNING.boostPull * this.boost;
     const heightTarget = diorama
       ? TUNING.dioramaHeight + TUNING.dioramaHeightGain * speedT
@@ -294,7 +322,8 @@ export class CameraRig {
       this.roll = damp(this.roll, rollTarget, TUNING.rollRate, dt);
     }
 
-    const speedFov = CONFIG.camera.fovSpeedGain * smoothstep(TUNING.speedFovStart, TUNING.speedFovEnd, planarSpeed);
+    const speedFov = CONFIG.camera.fovSpeedGain * this.speedFovStrength
+      * (this.mode === 'chase' ? smoothstep(TUNING.speedFovStart, 51, planarSpeed) : speedT);
     let fovTarget;
     if (this.mode === 'hood' || this.mode === 'cockpit') {
       const cockpit = this.mode === 'cockpit';
@@ -313,7 +342,8 @@ export class CameraRig {
       fovTarget = CONFIG.camera.fovBase + interiorSpeedFov + (cockpit ? 7 : 3) + 4.5 * this.boost;
     } else {
       const yaw = this.yaw + (lookBack ? Math.PI : 0) - this.lookYaw;
-      const pitchLift = -this.lookPitch * this.distance;
+      const distance = this.distance + (this.mode === 'chase' && !lookBack ? this.launchOffset : 0);
+      const pitchLift = -this.lookPitch * distance;
       const dirX = Math.sin(yaw);
       const dirZ = -Math.cos(yaw);
       const rightX = Math.cos(yaw);
@@ -322,9 +352,9 @@ export class CameraRig {
       // Behind a climbing car the road is lower, so the camera drops with the slope to keep the
       // horizon in view. Nitro and slides pull it back a touch for a wider, faster frame.
       position.set(
-        state.position.x - dirX * this.distance + rightX * lateral,
+        state.position.x - dirX * distance + rightX * lateral,
         this.anchorY + this.height - this.slope * this.distance * (lookBack ? -0.7 : 0.7) + pitchLift,
-        state.position.z - dirZ * this.distance + rightZ * lateral,
+        state.position.z - dirZ * distance + rightZ * lateral,
       );
       const floor = this.world.heightAt(position.x, position.z, state.position.y) + 0.85;
       if (position.y < floor) position.y = floor;
@@ -508,7 +538,7 @@ export class CameraRig {
     if (state.landing > 2) this.addShake(Math.min(0.6, state.landing * 0.06));
     // Squaring the trauma makes big hits dramatic and small scrapes almost imperceptible.
     const trauma = this.shake * this.shake * 0.09;
-    const rough = state.wheelsOnGround > 0 && state.surface !== 0 ? 0.03 : 0.005;
+    const rough = state.wheelsOnGround > 0 && state.surface !== 0 ? 0.018 : 0.002;
     const amount = trauma + rough * smoothstep(8, 55, state.speed);
     if (amount > 0) {
       const t = this.clock;

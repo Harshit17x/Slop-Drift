@@ -244,10 +244,10 @@ export class ApexPark extends ApexWoodland{
     this.board.position.copy(a.p(176.91,-25,17));this.board.rotation.y=Math.PI/2;this.group.add(this.board);
     this.timing(0,0,0);
   }
-  timing(elapsed,lap,speed){
+  timing(elapsed,lap,speed,units){
     const second=Math.floor(elapsed),key=second+'-'+lap+'-'+speed;if(key===this.boardKey)return;this.boardKey=key;
     const ctx=this.boardCtx;ctx.fillStyle='#151817';ctx.fillRect(0,0,160,480);ctx.textAlign='center';
-    for(const [s,v,y] of [['APEX','GP',47],['LAP',lap||'—',178],['KM/H',speed,305]]){
+    for(const [s,v,y] of [['APEX','GP',47],['LAP',lap||'—',178],[units==='mph'?'MPH':'KM/H',speed,305]]){
       ctx.font='bold 27px Arial';ctx.fillStyle='#e3e0d4';ctx.fillText(s,80,y);ctx.font='bold 63px monospace';ctx.fillStyle='#f9ad48';ctx.fillText(v,80,y+65);
     }
     ctx.font='bold 39px monospace';ctx.fillStyle='#e4b56e';ctx.fillText(Math.floor(second/60)+':'+String(second%60).padStart(2,'0'),80,451);this.boardMap.needsUpdate=true;

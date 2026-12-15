@@ -850,6 +850,21 @@ export class NetClient {
     }
   }
 
+  // A roster entry can outlive a car. Require consecutive fresh moving poses in this event.
+  hasMovingPeer(modeId, now = this.now()) {
+    if (!modeId || modeId === 'menu' || modeId !== this.currentMode || !this.modeId
+      || this.mode !== 'online' || this.status !== 'connected') return false;
+    for (const [id, peer] of this.peers) {
+      if (!peer.playerId || peer.playerId === this.profile.id || peer.modeId !== modeId) continue;
+      const track = this.tracks.get(id);
+      if (!track || track.count < 2 || now - track.lastSeen > 750) continue;
+      const a = track.at(track.count - 2);
+      const b = track.newest;
+      if (b.t - a.t < 750 && Math.abs(b.speed) > 1 && Math.hypot(b.x - a.x, b.z - a.z) > 0.05) return true;
+    }
+    return false;
+  }
+
   setMode(modeId) {
     this.currentMode = modeId || 'menu';
     if (this.transport && typeof this.transport.sendProfile === 'function') {
@@ -1132,6 +1147,7 @@ export class NetClient {
     if (info.number !== undefined) peer.number = String(info.number ?? '');
     if (info.neon !== undefined) peer.neon = String(info.neon ?? '');
     if (info.car !== undefined) peer.car = String(info.car ?? '');
+    if (existing && info.modeId && info.modeId !== peer.modeId) this.tracks.set(key, new Track());
     peer.modeId = info.modeId || peer.modeId || 'menu';
     if (!existing) {
       this.peers.set(key, peer);

@@ -310,10 +310,12 @@ export function step(state, event, now) {
 
     case 'finish': {
       if (!member) return reject(state, 'not-member');
-      if (state.phase !== 'racing') return reject(state, 'phase');
-      if (!member.inRace) return reject(state, 'phase');
-      if (member.finished) return reject(state, 'phase');
+      // A driver may exit during the countdown. Keep that DNF for the round
+      // without allowing a time or score to be posted before the green light.
       const dnf = event.dnf === true;
+      if (state.phase !== 'racing' && !(state.phase === 'countdown' && dnf)) return reject(state, 'phase');
+      if (event.round !== undefined && event.round !== state.round) return reject(state, 'phase');
+      if (!member.inRace || member.finished) return reject(state, 'phase');
       const score = isScoreMode(state.modeId);
       if (!dnf) {
         if (!finite(event.time, 1e-3, MAX_TIME)) return reject(state, 'bad-input');
@@ -371,7 +373,8 @@ export function eventFromOp(id, message, { allowJoin = false } = {}) {
     case 'select': return { type: 'select', id, mapId: message.mapId, modeId: message.modeId };
     case 'ready': return { type: 'ready', id, ready: message.ready };
     case 'start': return { type: 'start', id };
-    case 'finish': return { type: 'finish', id, time: message.time, score: message.score, dnf: message.dnf };
+    case 'finish': return { type: 'finish', id, time: message.time, score: message.score, dnf: message.dnf,
+      ...(message.round === undefined ? {} : { round: message.round }) };
     case 'rematch': return { type: 'rematch', id };
     case 'join': return allowJoin ? { type: 'join', id, name: message.name, level: message.level, paint: message.paint, car: message.car, peer: message.peer } : null;
     case 'leave': return allowJoin ? { type: 'leave', id } : null;

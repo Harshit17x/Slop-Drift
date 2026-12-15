@@ -922,6 +922,30 @@ if (LIVE) {
     assert(week.data.window === 'week' && mine && mine.time === time && mine.hasGhost === false, JSON.stringify(week.data).slice(0, 300));
   });
 
+  test('live: two drift identities, weekly and all-time ranking, retrieval and local fallback', async () => {
+    const { decodeGhost } = await import('../src/ghost/ghostCodec.js');
+    const ghost = decodeGhost(readFileSync(new URL('./fixtures/ghost-mussoorie-drift.txt', import.meta.url), 'utf8').trim());
+    const key = 'mussoorie.drift';
+    const boards = [0,1].map(i => new Leaderboard({ host: LIVE, profile: { id: 'live-drift-' + run + '-' + i, name: 'Drifter ' + i, level: 1 } }));
+    for (const [i, board] of boards.entries()) {
+      const score = 236 + i;
+      const reply = await board.submit(key, {score}, encodeGhost({ ...ghost, score }));
+      assert(reply.accepted && reply.status === 'online', JSON.stringify(reply));
+    }
+    const board = boards[0];
+    for (const period of ['all','week']) {
+      const response = await board.top(key,100,period);
+      const rows = response.entries.filter(r => boards.some(b => b.profile.id === r.playerId));
+      assert(response.status === 'online' && rows.length === 2 && rows[0].score === 237 && rows[1].isMe, JSON.stringify(rows));
+      assert(rows.every(r => r.hasGhost === (period === 'all')), 'ghost scope');
+    }
+    assert(decodeGhost(await board.ghost(key, boards[1].profile.id)).score === 237);
+    assert(!await board.ghost(key,'absent-driver'));
+    board.host = '';
+    const local = await board.top(key,100,'week');
+    assert(local.status === 'local' && local.entries.some(r => r.isMe && r.score === 236));
+  });
+
   test('live: register, duplicate claim, CORS', async () => {
     const a = await api('/api/register', { playerId: idA, name: 'Live A' });
     assert(a.status === 200 && a.data.token, `register ${a.status}`);
@@ -1045,7 +1069,8 @@ if (LIVE) {
     await wait(300);
     const countdown = b.text.filter((m) => m.t === 'party' && m.state).at(-1);
     assert(countdown.state.phase === 'countdown' && countdown.state.startAt - countdown.now > 4000, JSON.stringify(countdown));
-    await wait(5500);
+    // Durable Object alarms are asynchronous, including under local emulation.
+    for (let i = 0; i < 100 && b.text.filter((m) => m.t === 'party' && m.state).at(-1).state.phase === 'countdown'; i += 1) await wait(100);
     const racing = b.text.filter((m) => m.t === 'party' && m.state).at(-1);
     assert(racing.state.phase === 'racing', `alarm moved the party on: ${racing.state.phase}`);
     a.ws.close();
@@ -1132,7 +1157,7 @@ if (LIVE) {
     assert(again.status === 'online' && !again.accepted && again.reason === 'rate-limited', `again ${JSON.stringify(again)}`);
     const top = await board.top('descent', 50);
     const me = top.entries.find((e) => e.isMe);
-    assert(top.status === 'online' && me && me.time === 95.25 && me.hasGhost && me.level === 5, `top ${JSON.stringify(me)}`);
+    assert(top.status === 'online' && me && me.time === 95.25 && me.hasGhost && me.level === validate.plausibleLevel(5, me.at, me.at), `top ${JSON.stringify(me)}`);
     assert((await board.ghost('descent', `live-lb-${run}`)) === ghost, 'ghost');
   });
 

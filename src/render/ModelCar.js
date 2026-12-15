@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createGLTFLoader } from './gltf.js';
 import { hasRallyKit, loadRallyKit } from './RallyKit.js';
 import { ExteriorDriver, removeStaticWheel } from './ExteriorDriver.js';
-import { ProceduralCar } from './ProceduralCar.js';
+import { ProceduralCar, numberTexture } from './ProceduralCar.js';
 import { computeCarPaintBounds, PAINT_MODES, patchCarPaint, setCarPaintUniforms } from './carPaintShader.js';
 import { patchUnderglow } from './underglowLight.js';
 import { prepareGT3R } from './GT3R.js';
@@ -12,6 +12,12 @@ import { CARS, getCar } from '../vehicle/cars.js';
 // wheel_RR in the game's frame (metres, front toward -Z, wheels on y = 0). ModelCar keeps the
 // ProceduralCar interface (steering, wheel spin, suspension, paint, underglow), so CarVisual,
 // RemotePlayers and the network code treat every car the same.
+
+// Door centre Z, height and width in metres. Keep clear of handles, glazing and wheel arches.
+const DOOR_FIT = {
+  gt: [-0.03, 0.555, 0.56], thar: [-0.19, 0.83, 0.60], tokyo: [-0.30, 0.59, 0.56],
+  raijin: [-0.04, 0.58, 0.57], strada: [-0.17, 0.485, 0.45], supra: [-0.07, 0.55, 0.56],
+};
 
 const WHEEL_NODES = { frontLeft: 'wheel_FL', frontRight: 'wheel_FR', rearLeft: 'wheel_RL', rearRight: 'wheel_RR' };
 const RIG_WHEEL_NODES = {
@@ -207,7 +213,7 @@ function makeFinish(material, car, hasVertexColors) {
     copy.userData.paintDefaults = finish;
     copy.userData.idleEmissive = finish.emissiveIntensity ?? 0.15;
 
-    if (finish.paintMode || useAo || finish.grainStrength) {
+    if (finish.paintMode || useAo || finish.grainStrength || name === 'Tokyo_Carbon') {
       patchCarPaint(copy, {
         mode, panelMask: finish.panelMask,
         paintMetalness: finish.defaultMetalness ?? finish.metalness ?? 0.35,
@@ -263,7 +269,7 @@ export class ModelCar extends ProceduralCar {
     this.chassis.name = 'CarChassis';
     this.chassis.position.y = this.chassisOffsetY;
     this.add(this.chassis);
-    // Present for the ProceduralCar setters; this model has no door number, livery stripe or lamp parts of its own.
+    // Present for the ProceduralCar setters; these materials are optional on imported cars.
     this.cockpit = new THREE.Group();
     this.steeringWheel = new THREE.Group();
     this.stripeMaterial = new THREE.MeshStandardMaterial();
@@ -278,12 +284,15 @@ export class ModelCar extends ProceduralCar {
 
     // Every instance gets its own material copies (paint colour, remote-car fading); geometry is shared.
     const copies = new Map();
-    const own = (material, hasVertexColors) => {
-      const key = `${material.uuid}:${hasVertexColors ? 1 : 0}`;
+    const own = (material, hasVertexColors, bonnet = false) => {
+      const key = `${material.uuid}:${hasVertexColors ? 1 : 0}:${bonnet}`;
       if (!copies.has(key)) {
         const copy = makeFinish(material, car, hasVertexColors);
         if (copy.userData.gtLamp) (this.gtLamps ??= {})[copy.userData.gtLamp] = copy;
+        if (copy.name === 'Tokyo_Carbon') this.carbonMaterial = copy;
+        if (copy.name === 'GT3R_Number') copy.visible = false; // superseded by the fitted door artwork
         if (copy.userData.role === 'paint') {
+          copy.userData.bonnet = bonnet;
           this.paintSlot = this.paintSlot || copy;
           this.paintMaterials.push(copy);
         }
@@ -314,7 +323,7 @@ export class ModelCar extends ProceduralCar {
         const hasColors = Boolean(child.geometry?.attributes?.color);
         child.material = Array.isArray(child.material)
           ? child.material.map((m) => own(m, hasColors))
-          : own(child.material, hasColors);
+          : own(child.material, hasColors, Boolean(car.bonnet && child.name.startsWith(car.bonnet)));
         child.castShadow = true;
         child.receiveShadow = true;
       });
@@ -537,7 +546,19 @@ export class ModelCar extends ProceduralCar {
     return this;
   }
 
-  setNumber() {
+  setNumber(number) {
+    const text = String(number);
+    if (!/^[0-9]{1,2}$/.test(text) || (this.doorBoard && this.number === text)) return this;
+    this.number = text;
+    if (!this.paintMaterials?.length) return this;
+    this.doorBoard?.dispose();
+    this.doorBoard = numberTexture(text);
+    for (const material of this.paintMaterials) {
+      const uniforms = material.userData.carPaintUniforms;
+      if (!uniforms || material.userData.bonnet) continue;
+      uniforms.uDoorFit.value.fromArray(DOOR_FIT[this.carDef.id]);
+      uniforms.uDoorBoard.value = this.doorBoard;
+    }
     return this;
   }
 
@@ -550,6 +571,7 @@ export class ModelCar extends ProceduralCar {
 
   dispose() {
     // The template's geometry and textures are shared by every instance: only drop this car's copies.
+    this.doorBoard?.dispose();
     new Set(this.ownMaterials).forEach((material) => material.dispose());
     this.ownGeometries.forEach((geometry) => geometry.dispose());
     this.materials.length = 0;

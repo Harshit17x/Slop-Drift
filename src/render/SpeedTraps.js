@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { clamp } from '../core/math.js';
 
-const IDLE = new THREE.Color(0x35e6ff);
+const IDLE = new THREE.Color(0xffba36);
 const CLEAR = new THREE.Color(0xc7ff52);
 const MISS = new THREE.Color(0xf2b01e);
 const PYLONS = 2;
@@ -58,14 +58,17 @@ export function findSpeedTraps(road, { count = 3, gap = 240, prefix = 'road' } =
 
 export class SpeedTraps {
   constructor(road, options = {}) {
-    this.traps = findSpeedTraps(road, options).map((trap) => ({
+    this.road = road;
+    this.traps = findSpeedTraps(road, options).map((trap, i) => ({
+      launch: options.prefix === 'paper:r0' && i === 0,
       ...trap, armed: true, glow: 0, hitColor: CLEAR,
     }));
+    this.reset();
     this.mesh = null;
     this.color = new THREE.Color();
     if (!this.traps.length) return;
 
-    const geometry = new THREE.BoxGeometry(0.18, 2.7, 0.18).translate(0, 1.35, 0);
+    const geometry = new THREE.BoxGeometry(0.58, 1.1, 0.24).translate(0, 1.35, 0);
     this.mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial({ toneMapped: false }), this.traps.length * PYLONS);
     this.mesh.frustumCulled = false;
     const matrix = new THREE.Matrix4();
@@ -88,10 +91,65 @@ export class SpeedTraps {
   }
 
   /** Check once per simulation frame; returns { key, name, speedKmh, targetKmh } when crossed at speed. */
-  check(state) {
+  reset() {
+    for (const trap of this.traps) {
+      trap.armed = true;
+      trap.previewed = false;
+      trap.lap = 0;
+      trap.last = null;
+      trap.glow = trap.glow ? Number.EPSILON : 0;
+    }
+  }
+
+  // Only the first Paper gate uses two challenges. A second pass requires the next
+  // official lap or, in untimed free driving and score attack, the far side of the loop.
+  checkStart(trap, state, session, preview) {
+    const road = this.road;
+    const { x, y, z } = state.position;
+    const i = trap.index;
+    const dx = x - trap.x, dz = z - trap.z;
+    const d = dx * road.rz[i] - dz * road.rx[i];
+    const last = trap.last;
+    trap.last = d;
+    if (!trap.armed) {
+      if (session?.mode?.id === 'circuit' || session?.mode?.id === 'sprint') {
+        if (!(session.lapsDone > trap.lap)) return null;
+        trap.lap = session.lapsDone;
+      } else {
+        const k = (i + Math.floor(road.count / 2)) % road.count;
+        if (Math.hypot(x - road.px[k], z - road.pz[k]) > 12 || Math.abs(y - road.py[k]) > 3
+          || state.velocity.x * road.rz[k] - state.velocity.z * road.rx[k] < 1) return null;
+        trap.lap++;
+      }
+      trap.previewed = false;
+      trap.armed = true;
+    }
+    if (Math.abs(dx) > 115 || Math.abs(dz) > 115 || Math.abs(y - road.py[i]) > 4
+        || !(state.speedKmh > 5) || state.gear === 'R' || state.airborne || state.upsideDown
+        || !(state.velocity.x * road.rz[i] - state.velocity.z * road.rx[i] > 0)) return null;
+    const flying = trap.lap > 0;
+    if (!trap.previewed && d > -105 && d < -14) {
+      trap.previewed = true;
+      preview?.(flying ? trap.targetKmh : null, trap.key + ':launch');
+    }
+    if (!(last < 0 && d >= 0 && d - last <= 12) || Math.abs(dx * road.rx[i] + dz * road.rz[i]) > road.halfWidth[i]) return null;
+    trap.armed = false;
+    if (state.speedKmh < 40) return null;
+    const speedKmh = Math.round(state.speedKmh);
+    trap.hitColor = !flying || speedKmh >= trap.targetKmh ? CLEAR : MISS;
+    trap.glow = 1;
+    return flying ? { key: trap.key, name: trap.name, speedKmh, targetKmh: trap.targetKmh }
+      : { key: trap.key + ':launch', name: 'Standing start', speedKmh, targetKmh: null, launch: true };
+  }
+
+  check(state, session, preview) {
     if (!state?.position || !this.traps.length) return null;
     let triggered = null;
     for (const trap of this.traps) {
+      if (trap.launch) {
+        triggered = this.checkStart(trap, state, session, preview) || triggered;
+        continue;
+      }
       const d = Math.hypot(state.position.x - trap.x, state.position.z - trap.z);
       if (d > 38) trap.armed = true;
       else if (trap.armed && d < 12 && (state.speedKmh || 0) >= 40) {
@@ -119,6 +177,7 @@ export class SpeedTraps {
   }
 
   dispose() {
+    this.mesh?.dispose();
     this.mesh?.geometry?.dispose();
     this.mesh?.material?.dispose();
   }

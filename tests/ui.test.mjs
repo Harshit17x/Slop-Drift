@@ -72,6 +72,45 @@ test('formatInt groups thousands without locale', () => {
   assert.equal(formatInt(-48210), '-48,210');
 });
 
+test('Drift Attack SCORE and TOTAL track bank plus live points through release and wipeout', () => {
+  // Drive the real HUD writers without mounting a browser or drawing the minimap.
+  const slot = () => ({
+    set(value) { this.value = value; },
+    setKey(key, format) { this.set(format(key)); },
+  });
+  const rows = [0, 1, 2].map(() => ({
+    v: slot(), k: slot(), show: slot(), good: slot(), el: { classList: { remove() {}, toggle() {} } },
+  }));
+  const v = new Proxy({ rows }, { get: (obj, name) => obj[name] ??= slot() });
+  const hud = Object.assign(Object.create(Hud.prototype), {
+    v, settings: {}, records: { drift: { score: 1800 } }, speedFx: 0,
+    rpmMax: 7000, gaugeMax: 7560, tachLit: 0, touchTank: 0, offRoadBack: null,
+  });
+  const session = { modeId: 'drift', modeLabel: 'Drift Attack', timeLeft: 60, laps: 0 };
+  function display(bank, score, multiplierExact, comboTimer = 1.6) {
+    hud.update({ session, drift: { bank, score, active: score > 0, multiplier: 1, multiplierExact, comboTimer, comboWindow: 1.6 } });
+    assert.equal(rows[0].k.value, 'SCORE');
+    assert.equal(rows[0].v.value, formatInt(bank + score));
+    assert.equal(rows[1].v.value, '1,800');
+    assert.equal(v.driftScore.value, rows[0].v.value);
+    assert.equal(v.driftBank.value, formatInt(bank));
+    assert.equal(v.driftLive.value, formatInt(score));
+    assert.equal(v.driftOn.value, true);
+  }
+  display(0, 267, 1.14);
+  display(267, 0, 1.64);
+  assert.equal(v.driftMult.value, '×1.6');
+  display(267, 50, 1.99);
+  assert.equal(v.driftMult.value, '×1.9');
+  display(267, 0, 1, 0);
+  display(267, 50, 2);
+  assert.equal(v.driftMult.value, '×2.0');
+  display(267, 50, 5);
+  assert.equal(v.driftMult.value, '×5.0');
+  display(267, 50, undefined);
+  assert.equal(v.driftMult.value, '×1.0');
+});
+
 test('recordKind per mode', () => {
   const kinds = Object.fromEntries(MODES.map((m) => [m.id, recordKind(m)]));
   assert.deepEqual(kinds, { sprint: 'time', farside: 'time', tycho: 'time', circuit: 'time', climb: 'time', descent: 'time', drift: 'score', peak: 'time', peakdown: 'time', gp:'time', ridge:'time', international:'time', bowl:'time', academy:'time', quarter:'time', vanishing:'time', shibuya:'time', express:'time', bay:'time', parkade:'time', parkdown:'time', underground:'time', tour:'time', roam: 'none' });
@@ -456,7 +495,7 @@ test('race, pause and timeout titles follow the region when the event layout sta
   hud.v = {
     modeLabel: field(), lap: field(), progressOn: field(),
     rows: Array.from({ length: 3 }, () => ({
-      k: field(), v: field(), show: field(), el: { classList: { remove() {} } },
+      k: field(), v: field(), show: field(), el: { classList: { remove() {}, toggle() {} } },
     })),
   };
   const pauseMode = {};

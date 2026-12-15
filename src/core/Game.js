@@ -4,6 +4,11 @@ import {
   hasSavedSettings, loadRecords, loadSettings, normalizeSettings, saveRecords, saveSettings,
 } from '../config.js';
 import { clamp } from './math.js';
+import { rewardAccess } from '../platform/rewardAccess.js';
+import { bendAhead, drivingCue } from '../game/roadCoach.js';
+import { RoadPasses } from '../audio/driveCues.js';
+import { MillExit, millKey } from '../game/MillExit.js';
+import { formatSpeed, localizeUnits } from '../ui/units.js';
 import { loadSkinTexture } from '../render/carPaintShader.js';
 import { nextFrame } from './yield.js';
 import { prefetchMap } from './prefetch.js';
@@ -13,11 +18,15 @@ import { RENDER_SCALE, TOUCH_PIXEL_CAP, createRenderScale, pixelRatioBounds, ste
 import { mergeProfiles } from '../platform/progressStorage.js';
 import { attachCloudSave, cloudSaveAttached, saveStore, savesAreCloudOnly, setRacing, suspendForAccountChange } from '../platform/saveStore.js';
 import { endRun, startRun, track } from '../net/telemetry.js';
-import { challengeUrl, challengeParams, compareChallenge, storeChallenge, storedChallenge, takeChallenge } from '../game/challenge.js';
+import { challengeSetup, challengeUrl, challengeParams, compareChallenge, storeChallenge, storedChallenge, takeChallenge } from '../game/challenge.js';
 import { DriftLesson, LESSON_STEPS } from '../game/driftLesson.js';
 import { GhostPlayer } from '../ghost/GhostPlayer.js';
+import { weeklyEvent, LOANER_ASSISTS } from '../net/WeeklyLoaner.js';
+import { ReplayClip } from '../game/ReplayClip.js';
 import { lapWindow, planShots, shotAt, shotCamera } from '../game/replayDirector.js';
 import { Vehicle } from '../vehicle/Vehicle.js';
+import { GhostCar } from '../render/GhostCar.js';
+import { PaperPractice, HandlingTask, paperSectors, describeSector, TASKS } from '../game/PaperPractice.js';
 import { DriftScorer } from '../vehicle/DriftScorer.js';
 import { OFF_TRACK_RESET, RaceSession } from '../game/RaceSession.js';
 import { synthWaves } from '../audio/engineSynth.js';
@@ -50,7 +59,7 @@ import { loadCarModels, hasCarModel, trimCarModels } from '../render/ModelCar.js
 import { CARS, getCar } from '../vehicle/cars.js';
 import { applyCarUpgrades, effectiveClassInfo, effectiveNitroStats, hasCarNitro } from '../vehicle/upgradeTuning.js';
 import { allTracksFinished, isRoamOpen, isTrackOpen, nextUnfinishedTrack, trackBefore } from '../meta/trackLock.js';
-import { PartyRace } from '../game/PartyRace.js';
+import { PartyRace, syncPartyClock } from '../game/PartyRace.js';
 import { Traffic, NEAR_MISS_BONUS } from '../game/Traffic.js';
 import { CrazyGamesPlatform } from '../platform/CrazyGames.js';
 
@@ -174,16 +183,20 @@ export class Game {
     this.disposed = false;
     this.courseClips = [];
     this.courseTraps = [];
-    // Frames stop in a background tab or iframe focus loss in solo runs; never auto-pause an active shared party race.
+    // Stop local inputs on focus loss. Party time stays tied to the shared GO timestamp.
     // CrazyGames: focus loss is the platform's to report, so these pauses send no gameplayStop (pause({ focusLoss })).
     this.onVisibility = () => {
+      if (document.hidden && this.clip?.rec) {
+        this.clip.clear();
+        if (this.replay) this.replay.exportStart = null;
+        this.hud.setExport('idle');
+      }
       if (document.hidden) this.haptics?.silence?.();
-      if (!document.hidden || this.partyRace?.runActive) return;
+      if (!document.hidden) return;
       this.pause({ focusLoss: true });
     };
     this.onWindowBlur = () => {
       this.haptics?.silence?.();
-      if (this.partyRace?.runActive) return;
       this.pause({ focusLoss: true });
     };
   }
@@ -660,6 +673,7 @@ export class Game {
     const host = import.meta.env?.VITE_API_HOST || '';
     const profile = this.meta.publicProfile();
     this.leaderboard = new Leaderboard({ host, profile });
+    this.loanerBoard = MULTIPLAYER_COMING_SOON ? null : this.leaderboard;
     if (MULTIPLAYER_COMING_SOON) {
       this.net = null;
       this.remotePlayers = null;
@@ -679,6 +693,16 @@ export class Game {
 
   bindHud() {
     const hud = this.hud;
+    hud.onLoaner = async (key) => {
+      const event = weeklyEvent();
+      if (this.career.trialCar || this.career.trialPaint) return hud.toast('Finish your current trial first', 'info');
+      if (event.key !== key) return hud.toast('Week changed · Reopen the loaner board', 'info');
+      if (this.partyRace?.inParty || this.state !== 'menu') return hud.toast('Return to the solo menu first', 'info');
+      if (!this.career.isMapUnlocked(event.mapId)) return hud.toast('Unlock ' + MAPS[event.mapId].label + ' first', 'info');
+      if (this.map.id !== event.mapId && !await this.switchMap(event.mapId)) return;
+      if (!isTrackOpen(this.modes, this.records, event.modeId)) return hud.toast('Open this track in solo first', 'info');
+      this.beginRun(event.modeId, { weekly: event });
+    };
     hud.onStart = (modeId) => {
       // Picked tracks open in order: the map's first track has to be finished once before the rest.
       if (!this.world?.apex && !isTrackOpen(this.modes || [], this.records, modeId)) {
@@ -690,10 +714,12 @@ export class Game {
       this.maybeShowMidgameAd(() => this.beginRun(modeId), { allowFromMenu: true });
     };
     hud.onStartQuest = (questId) => this.startQuest(questId);
+    hud.onPaperPractice = () => this.openPractice();
     hud.onPause = () => this.pause();
     hud.onResume = () => this.resume();
     hud.onExtendTime = () => this.extendRunTime();
     hud.onRestart = () => {
+      if (this.paperPractice) return this.retryPractice();
       if (this.partyRace?.inParty && this.partyRace?.state) {
         if (this.partyRace.state.phase === 'results') {
           if (this.partyRace.isHost) this.partyRace.rematch();
@@ -717,6 +743,30 @@ export class Game {
     hud.onCamera = () => this.cameraRig.cycle();
     // CrazyGames forbids outbound links: a shared result points at the game's CrazyGames page instead.
     hud.captureFrame = () => this.captureFrame();
+    this.clip = new ReplayClip((status, audible) => hud.setExport(status, audible));
+    hud.onExport = (action) => {
+      if (!this.replay) return;
+      if (action === 'stop') this.clip.stop();
+      else if (action === 'cancel') {
+        this.clip.clear();
+        this.replay.exportStart = null;
+        hud.setExport('idle');
+      } else if (action === 'save') this.clip.download();
+      else if (this.clip.start(action === 'vertical', {
+        volume: this.audio.muted ? 0 : this.audio.volume * this.settings.engineVolume,
+        synth: getCar(this.carId).sound?.synth,
+      })) {
+        this.cameraRig.resetMotion();
+        const r = this.replay;
+        // Re-export a saved clip in the other orientation from the same mark.
+        // Highlights always begin at their entry. Full laps start at the playhead.
+        r.exportStart ??= r.segment || r.end - r.time < .5 ? r.start : r.time;
+        r.time = r.exportStart;
+        r.player.poseAt(r.time, r.last, r.pose.quaternion);
+        for (const wheel of r.state.wheels) wheel.spinAngle = 0;
+        r.shot = null;
+      }
+    };
     // CrazyGames menu banner: shown on eligible menus (Hud.activeBannerId) and cleared before races/ads.
     hud.onBannerVisible = (nextId, prevId) => {
       if (prevId) this.platform?.hideBanner?.(prevId);
@@ -730,7 +780,7 @@ export class Game {
     // CrazyGames forbids outbound links, so there it is a CrazyGames invite link carrying the same params.
     hud.getShareUrl = (run) => (typeof __CRAZYGAMES_BUILD__ !== 'undefined' && __CRAZYGAMES_BUILD__
       ? this.platform?.inviteLink?.(challengeParams(run)) ?? null
-      : challengeUrl('https://www.slopdrift.xyz/', run));
+      : challengeUrl(import.meta.env?.DEV ? new URL('/', location.href) : 'https://www.slopdrift.xyz/', run));
     hud.onFullscreen = () => this.toggleFullscreen();
     // The homepage map picker: a different map means a different world, built in place (switchMap).
     hud.onSelectMap = (mapId) => this.selectMap(mapId);
@@ -831,7 +881,7 @@ export class Game {
       if (this.hud.isGarageShowcaseActive?.()) this.warmGarageCars();
       return;
     }
-    if (source === 'pause' && this.state === 'paused') this.hud.showPause();
+    if (source === 'pause' && this.state === 'paused') this.hud.showPause('', this.partyRace?.runActive);
     else this.hud.showMenu();
   }
 
@@ -910,8 +960,8 @@ export class Game {
       this.remotePlayers?.setNeonLevel?.(neonLevel(timeOfDay));
       this.remotePlayers?.setNight?.(isNight, timeOfDay === 'sunset' || timeOfDay === 'dawn');
     }
-    this.vehicle?.setAssists?.(this.settings);
-    this.input?.setManualShift?.(this.settings.transmission === 'manual');
+    this.vehicle?.setAssists?.(this.weekly ? LOANER_ASSISTS : this.settings);
+    this.input?.setManualShift?.(!this.weekly && this.settings.transmission === 'manual');
     this.input?.setTouchSteer?.(this.settings.touchSteer);
     this.audio?.setVolume?.(this.settings.volume);
     syncMusicVolume(this);
@@ -919,7 +969,12 @@ export class Game {
     this.audio?.setMuted?.(this.settings.muted);
     this.haptics?.setEnabled?.(this.settings.vibration);
     this.haptics?.setIntensity?.(this.settings.vibrationStrength);
-    if (this.cameraRig) this.cameraRig.shakeEnabled = this.settings.cameraShake;
+    if (this.cameraRig) {
+      this.cameraRig.shakeEnabled = this.settings.cameraShake;
+      this.cameraRig.compactChase = this.settings.compactChase;
+      this.cameraRig.speedFovStrength = this.settings.speedFovStrength;
+      this.cameraRig.launchInertia = this.settings.launchInertia;
+    }
     if (settings !== this.hud?.settings || !save) this.hud?.setSettings?.(this.settings);
   }
 
@@ -928,8 +983,7 @@ export class Game {
    * reloads into the new one (applySettings shows the loading screen before the reload).
    */
   isRewardedReady() {
-    if (IS_CRAZY_BUILD) return Boolean(this.platform?.rewardedAvailable);
-    return !this.platform?.initialized || Boolean(this.platform?.rewardedAvailable);
+    return rewardAccess(this.platform) !== 'unavailable';
   }
 
   selectMap(mapId, { skipAd = false } = {}) {
@@ -1053,8 +1107,78 @@ export class Game {
 
   // ---------------------------------------------------------------- state changes
 
+  openPractice() {
+    if (!this.world.paper || this.partyRace?.inParty || this.weekly) return this.hud.toast('Leave the event for solo PaperRazzi practice', 'info');
+    const trial = this.career.trialCar;
+    if ((this.career.run || this.paperPractice) && (trial || this.career.trialPaint)) return this.hud.toast('Finish the active trial first', 'info');
+    const sectors = paperSectors(this.world);
+    const setup = challengeSetup(this.career.activeCarId(), this.career.carUpgrades(this.career.activeCarId()));
+    const reference = this.meta.sectorReference(setup);
+    const review = this.paperReview?.car === setup.car && this.paperReview.kit === setup.kit ? this.paperReview : null;
+    const worst = review && sectors.find(sec => sec.id === review.id);
+    const id = trial || this.career.activeCarId();
+    const label = getCar(id).label;
+    const detail = [trial ? 'Use one trial run with ' + label + '? Your own car returns after this attempt.' : label + ' · No records, XP or payouts.',
+      this.taskCue(id),
+      worst ? worst.name + ' · +' + review.loss.toFixed(2) + ' s vs previous best lap\n' + describeSector(review.sample, review.reference, this.settings.units)
+        : '20–30 s drills start at ' + formatSpeed(79.2, this.settings.units) + '. The computer rival drives a full, non-contact lap.',
+      this.career.run ? 'Starting practice ends the current run.' : ''].filter(Boolean);
+    const choose = practice => this.beginRun('sprint', { practice, reference, retry: true, timeOfDay: 'day' });
+    const actions = sectors.map(sec => [sec.name + (sec === worst ? ' · Try this' : ''), () => choose(sec.id)]);
+    actions.push(['Club rival', () => choose('club')], ['Quick rival', () => choose('quick')], ['Back', () => {}]);
+    this.hud.practicePicker({ heading: 'Corner practice', detail: detail.join('\n'), actions });
+  }
+
+  taskCue(id = this.carId) {
+    return this.settings.units === 'mph' ? TASKS[id].replace('0.5 m', '1.6 ft') : TASKS[id];
+  }
+
+  retryPractice() {
+    const p = this.paperPractice;
+    if (p.trial) return this.enterMenu();
+    this.beginRun('sprint', { practice: p.id, reference: { [p.id]: p.reference }, previous: p.attempt || p.previous, retry: true, timeOfDay: 'day' });
+  }
+
+  endPractice() {
+    if (!this.paperPractice) return;
+    this.paperPractice.visual?.dispose();
+    this.paperPractice = null;
+    this.hud.practiceWindow?.close();
+    this.hud.showHowTo(false);
+    this.meta.consumeTrial();
+    if (this.career.clearTrialPaint?.()) this.meta.applyLook(this.car);
+  }
+
+  updatePractice(dt, state, drift) {
+    const p = this.paperPractice;
+    this.session.update(dt, state, drift);
+    const outcome = p.update(dt, state, this.session, this.settings.units, this.controls);
+    if (p.rival) {
+      const rival = p.rival.state;
+      p.visual.setPose(rival.position, rival.quaternion, rival.steerAngle, p.age);
+      p.visual.update(this.cameraRig.camera, state.position);
+    }
+    this.effects.emit(dt, state);
+    this.audioFlags.drifting = drift.active;
+    this.audioFlags.boosting = false;
+    this.audio.update(dt, state, this.audioFlags);
+    if (state.shifted) this.audio.shift();
+    if (!outcome) return state;
+    p.finished = true;
+    this.pause();
+    this.hud.practicePicker({
+      heading: p.name, detail: outcome + '\n' + (p.trial ? 'Trial finished. Return to your own car.' : p.rival ? 'Non-contact · No ranked rewards' : this.taskCue()),
+      actions: p.trial ? [['Main menu', () => this.enterMenu()]] :
+        [['Try again', () => this.retryPractice()], ['Choose a turn', () => this.openPractice()],
+         ['Storybook Sprint', () => this.beginRun('sprint')], ['Main menu', () => this.enterMenu()]],
+    });
+    return state;
+  }
+
   enterMenu() {
-    if (this.session && ['running', 'countdown', 'paused'].includes(this.state)) {
+    this.endPractice();
+    this.partyRun = false;
+    if (!this.mode?.practice && this.session && ['running', 'countdown', 'paused'].includes(this.state)) {
       track('run_quit', { map: this.map.id, mode: this.mode?.id, from: this.state, elapsed: Math.round(this.session.elapsed ?? 0) });
     }
     endRun();
@@ -1070,6 +1194,15 @@ export class Game {
     }
     this.platform?.gameplayStop();
     this.partyRace?.onLeaveRun();
+    if (this.weekly) {
+      this.weekly = null;
+      this.career.weeklyLoaner = false;
+      this.vehicle.setAssists(this.settings);
+      this.input.setManualShift?.(this.settings.transmission === 'manual');
+      this.meta.applyLook(this.car);
+      this.applyActiveVehicleTuning();
+      this.meta.syncNetProfile();
+    }
     this.meta?.leaveRun();
     this.meta?.leaveRoom();
     this.traffic?.clear();
@@ -1119,16 +1252,38 @@ export class Game {
     }
     const listed = this.modes?.find(mode => mode.id === modeId);
     if (this.world.apex && !listed && !meeting) return false;
-    const mode = meeting ? meeting.mode() : listed || getMode(modeId);
+    const base = meeting ? meeting.mode() : listed || getMode(modeId);
+    if (options.practice && (!this.world.paper || modeId !== 'sprint' || this.partyRace?.inParty || this.weekly ||
+      !['mill', 'orchard', 'windmill', 'quick', 'club'].includes(options.practice))) return false;
+    this.endPractice();
+    const practice = options.practice ? new PaperPractice(this.world, base, options.practice, options.reference) : null;
+    this.paperPractice = practice;
+    if (practice) {
+      if (this.career.run) this.meta.leaveRun();
+      this.meta.leaveRoom();
+      this.meta.hideGhost();
+      practice.trial = Boolean(this.career.trialCar || this.career.trialPaint);
+      if (practice.rival) {
+        practice.visual = new GhostCar({ name: practice.name, detail: 'Computer · Non-contact' });
+        practice.visual.setVisible(true);
+        this.scene.add(practice.visual.group);
+      }
+    }
+    const mode = practice ? { ...base, practice: true, label: practice.name + ' · Unranked' } : base;
     const route = this.world.routes[mode.route];
     if (!route) {
       this.hud.toast(`${mode.label} is not on ${this.map.label}`, 'warn');
       return false;
     }
+    this.partyRun = Boolean(options.party);
+    this.weekly = options.weekly || (options.retry && this.weekly?.modeId === modeId ? { ...this.weekly, invalid: false } : null);
+    this.career.weeklyLoaner = Boolean(this.weekly);
+    this.vehicle.setAssists(this.weekly ? LOANER_ASSISTS : this.settings);
+    this.input.setManualShift?.(!this.weekly && this.settings.transmission === 'manual');
     startRun();
     this.finishReplay = null;
     this.hud.setDriving?.(true);
-    track('run_start', { map: this.map.id, mode: modeId, car: this.carId });
+    if (!practice) track('run_start', { map: this.map.id, mode: modeId, car: this.carId });
     this.enterMobileLandscape();
     this.startingRun = true;
     try {
@@ -1140,7 +1295,7 @@ export class Game {
     if (this.isLowQuality()) this.trimGarageCars([]);
     this.syncEngineProfile();
     this.applyActiveVehicleTuning();
-    this.partyRace?.onRunStart(modeId, options);
+    if (!practice) this.partyRace?.onRunStart(modeId, options);
     this.audio.unlock();
     this.mode = mode;
     // Party races keep the shared sky; everything else runs at the track's (or the daily challenge's) hour.
@@ -1149,11 +1304,16 @@ export class Game {
     const raceTimeLimit = soloTimed ? raceTimeLimitFor(trackKey(this.map.id, mode.id), this.carRank()) : null;
     this.session = new RaceSession({
       world: this.world,
-      mode: this.mode,
-      records: meeting ? (meeting.sessionType === 'timeTrial' ? meeting.trialRecords(mode.route) : {}) : this.records,
+      mode: practice?.rival ? { ...mode, practice: false } : this.mode,
+      records: practice || this.weekly || this.partyRun ? {} : meeting ? (meeting.sessionType === 'timeTrial' ? meeting.trialRecords(mode.route) : {}) : this.records,
       raceTimeLimit,
     });
-    const spawn=this.session.getStartPose(this.pose);
+    this.hud.runSetup = challengeSetup(this.carId, this.career?.carUpgrades?.(this.carId));
+    if (practice?.sector) {
+      practice.task = new HandlingTask(this.carId, this.vehicle.tuning.inertiaBox.width);
+      practice.previous = options.previous;
+    }
+    const spawn = practice?.sector ? this.world.getSpawn('loop', practice.sector.start, this.pose) : this.session.getStartPose(this.pose);
     if(mode.id==='roam' && this.world.sites){
       const p=this.world.sites.garage;
       Object.assign(spawn.position,{x:p.x-4*p.rx,y:this.world.heightAt(p.x-4*p.rx,p.z-4*p.rz),z:p.z-4*p.rz});
@@ -1167,11 +1327,11 @@ export class Game {
       meeting.start(this.mode, Boolean(options.party));
       this.meta.leaveRun(); // weekend sessions keep their own timing and ghosts, outside career rewards
       meeting.beginTrial();
-    } else {
+    } else if (!practice) {
       if (this.apexMeeting?.service) this.apexMeeting.reset();
       this.meta.beginRun(this.mode.id, this.atmosphere.timeOfDay);
     }
-    this.meta.joinRoom(this.mode.id);
+    if (!practice) this.meta.joinRoom(this.mode.id);
     this.drift.reset();
     this.effects.clear();
     this.damage.reset();
@@ -1181,7 +1341,19 @@ export class Game {
     this.nitroCapacity = nitroStats.capacity;
     this.nitro = 0; // earned by drifting (CONFIG.nitro)
     this.fujimiClipsHit = new Set();
-    if (this.traffic && this.settings.traffic) {
+    this.roadPasses?.reset();
+    for (const provider of this.clipProviders || []) provider.reset();
+    this.millExit?.reset();
+    this.scenery?.resetMill?.();
+    this.hud.millSpeed?.('');
+    if (this.millExit) this.millKey = millKey(this.session, this.carId, upgrades || {}, this.settings);
+    for (const traps of this.courseTraps || []) traps.reset?.();
+    this.trapPreview = (target, key) => {
+      const best = this.career?.profile?.speedTraps?.[key];
+      const launch = best ? 'Launch best · ' + formatSpeed(best, this.settings.units) : 'Standing start · Set a launch best';
+      this.hud.toast(target ? 'Flying lap · ' + formatSpeed(target, this.settings.units) : launch, 'info', { race: 'keep' });
+    };
+    if (!practice && this.traffic && this.settings.traffic && !this.weekly) {
       this.traffic.start(this.world, mode, `${this.map.id}:${mode.id}`);
       this.traffic.update(0, { position: { x: Infinity, z: Infinity }, speed: 0 });
     } else {
@@ -1200,7 +1372,11 @@ export class Game {
     if (this.roads.gates?.children.length) this.prewarmShaders(this.roads.gates);
     this.hud.setActiveRoad(this.world.lunar && mode.id === 'roam' ? null : route.roadId);
     this.hud.showRace();
-    this.startHowTo();
+    if (practice) {
+      this.lesson?.stopRun();
+      this.hud.showHowTo(false);
+      this.hud.drivingCue(practice.rival ? 'Computer rival · One lap · Non-contact' : this.taskCue());
+    } else this.startHowTo();
     // Free roam is the calm, explore-the-mountain HUD; timed events get full telemetry.
     this.hud.setHudMode?.(this.mode.id === 'roam' ? 'calm' : 'race');
     // Diorama is a deliberate per-map choice: keep it across runs while this map offers it; other views reset to chase.
@@ -1612,31 +1788,45 @@ export class Game {
     this.courseClips = [];
     if (!this.scenery?.clipZone) {
       for (const road of this.world?.lunar ? mainRoads : mainRoads.slice(0, 2)) {
-        const clips = new ClipZones(road);
+        const clips = new ClipZones(road, this.map?.id);
         if (clips.mesh) this.scene.add(clips.mesh);
         this.courseClips.push(clips);
       }
     }
+    this.millExit = this.world.paper && this.map?.id === 'paper' ? new MillExit(this.world) : null;
+    this.clipProviders = this.scenery?.clips || (this.scenery?.clipPasses ? [this.scenery.clipPasses] : this.courseClips);
+    this.roadPasses = new RoadPasses(this.world.roads, this.clipProviders, this.scenery?.mill?.tabs);
+    // Contracts follow the same providers that score hits, including authored and third-road gates.
+    if (this.career) {
+      const routes = this.world.routes || {};
+      const available = this.modes?.filter(m => !m.practice && this.clipProviders.some(c =>
+        c.zones.length && c.road.id === routes[m.route]?.roadId));
+      const first = available?.find(m => this.world.apex || isTrackOpen(this.modes, this.records || {}, m.id));
+      this.career.clipRoute = first?.label || (available?.length ? 'Unlock ' + available[0].label : null);
+    }
   }
 
-  checkCourseClips(state, drift) {
+  checkCourseClips(state, drift, box, dt) {
     let paid = null;
-    for (const clips of this.courseClips) paid = clips.check(state, drift) || paid;
+    for (const clips of this.courseClips) paid = clips.check(state, drift, this.session, box, dt) || paid;
     return paid;
   }
 
   checkCourseTraps(state) {
+    if (this.mode?.practice || this.weekly || this.partyRun) return;
     let hit = null;
-    for (const traps of this.courseTraps) hit = traps.check(state) || hit;
+    for (const traps of this.courseTraps) hit = traps.check(state, this.session, this.trapPreview) || hit;
     if (!hit) return;
     const res = this.career?.recordSpeedTrap(hit);
-    const label = res?.clearedNow ? `${hit.speedKmh} KM/H ★ TARGET` : `${hit.speedKmh} KM/H`;
-    this.hud.flashStyleCallout?.({ kind: 'speedTrap', label, bonus: res?.credits || 0 });
+    const units = this.settings.units;
+    const speed = formatSpeed(hit.speedKmh, units);
+    const label = hit.launch ? 'START · ' + speed : speed + (res?.clearedNow ? ' ★ TARGET' : '');
+    this.hud.flashStyleCallout?.({ kind: 'speedTrap', label: label.toUpperCase(), bonus: res?.credits || 0 });
     this.audio.stylePing?.('transition');
     this.haptics?.cue?.('clip');
-    if (res?.clearedNow) this.hud.toast(`${hit.name} cleared · ${hit.speedKmh} km/h (target ${hit.targetKmh}) · +${res.credits} CR`, 'good', { race: 'keep' });
-    else if (res?.isPb) this.hud.toast(`${hit.name} PB · ${hit.speedKmh} km/h (target ${hit.targetKmh})`, 'good', { race: 'keep' });
-    else this.hud.toast(`${hit.name} · ${hit.speedKmh} km/h (target ${hit.targetKmh})`, 'info');
+    const target = hit.launch ? 'Flying lap for target' : 'Target ' + formatSpeed(hit.targetKmh, units);
+    const pb = res?.prevKmh ? ' · ' + formatSpeed(hit.speedKmh - res.prevKmh, units, true) : '';
+    this.hud.toast(`${hit.name}${res?.isPb ? ' PB' : ''} · ${speed}${pb} · ${target}${res?.credits ? ' · +' + res.credits + ' CR' : ''}`, res?.isPb ? 'good' : 'info', { race: 'keep' });
   }
 
   refreshMapQuests() {
@@ -1760,11 +1950,12 @@ export class Game {
    * @param {object} ghost  GhostData from ghostCodec.decodeGhost or GhostRecorder.finish
    * @param {{label?: string, from?: 'finish'|'leaderboard', modeId?: string}} [options]
    */
-  startReplay(ghost, { label = '', from = 'finish', modeId = null } = {}) {
+  startReplay(ghost, { label = '', from = 'finish', modeId = null, segment = null } = {}) {
     if (this.state !== 'finished' && this.state !== 'menu') return false;
-    const r = this.makeReplay(ghost);
+    const r = this.makeReplay(ghost, segment || {});
     if (!r) return false;
-    Object.assign(r, { from, modeId, label, returnState: this.state });
+    Object.assign(r, { from, modeId, label, segment: Boolean(segment), returnState: this.state });
+    this.cameraRig.resetMotion();
     this.replay = r;
     this.state = 'replay';
     this.input.setDrivingEnabled(false);
@@ -1772,6 +1963,7 @@ export class Game {
     this.audio.silence();
     this.meta?.hideGhost?.();
     this.hud.showReplay?.({ label, duration: r.end - r.start });
+    this.hud.setExport?.(this.clip?.supported ? 'idle' : 'unsupported');
     track('replay_start', { from, map: this.map.id, mode: modeId, seconds: Math.round(r.end - r.start) });
     return true;
   }
@@ -1791,9 +1983,15 @@ export class Game {
   updateReplay(r, dt) {
     r.time += dt;
     if (r.time >= r.end + 0.8) {
-      if (!r.loop) { this.stopReplay(); return this.vehicle.getState(); }
-      r.time = r.start;
-      r.shot = null; // a hard cut back to the opening shot
+      if (!r.loop && (this.clip?.rec || this.clip?.file)) {
+        this.clip.stop();
+        r.time = r.end;
+      } else if (!r.loop) { this.stopReplay(); return this.vehicle.getState(); }
+      else {
+        this.cameraRig.resetMotion();
+        r.time = r.start;
+        r.shot = null; // a hard cut back to the opening shot
+      }
     }
     const t = Math.min(r.time, r.end);
     const result = r.player.poseAt(t, r.pose.position, r.pose.quaternion);
@@ -1827,7 +2025,12 @@ export class Game {
     const r = this.replay;
     if (!r) return;
     this.replay = null;
+    this.clip?.clear();
     this.state = r.returnState;
+    if (r.loaner) {
+      this.career.weeklyLoaner = false;
+      this.meta.applyLook(this.car);
+    }
     this.cameraRig.snap();
     this.cameraRig.startBlend();
     if (this.finishReplay) this.finishReplay.shot = null; // pick the background replay's shot up cleanly
@@ -1841,7 +2044,7 @@ export class Game {
   }
 
   challengeTarget(challenge = this.challenge) {
-    if (!challenge) return '';
+    if (!challenge || (challenge.time == null && challenge.score == null)) return '';
     return challenge.time != null ? formatTime(challenge.time) : `${Math.round(challenge.score).toLocaleString('en-US')} pts`;
   }
 
@@ -1856,10 +2059,12 @@ export class Game {
     if (this.challenge) {
       const who = this.challenge.by || 'A friend';
       const target = this.challengeTarget();
+      const setup = this.challenge.setup;
+      const setupHint = setup ? ` · ${getCar(setup.car).label} · Engine/tyres/nitro/chassis ${setup.kit.split('').join('/')} · Your setup stays equipped.` : '';
       return {
         id: 'challenge', label: 'TAKE THE CHALLENGE',
-        hint: target ? `${who} set ${target} in ${modeLabel(this.challenge.mode)} on ${this.map.label}. Beat it.` : `${who} sent you ${modeLabel(this.challenge.mode)} on ${this.map.label}.`,
-        title: up(modeLabel(this.challenge.mode)), goals: [target ? `BEAT ${target}` : 'BEAT THEIR RUN', `FROM ${up(who).slice(0, 14)}`],
+        hint: target ? `${who} set ${target} in ${modeLabel(this.challenge.mode)} on ${this.map.label}. Beat it.${setupHint}` : `${who} sent you ${modeLabel(this.challenge.mode)} on ${this.map.label}.`,
+        title: up(modeLabel(this.challenge.mode)), goals: [target ? `BEAT ${target}` : 'BEAT THEIR RUN', `FROM ${up(who).slice(0, 14)}`, ...(setup ? [up(getCar(setup.car).label) + ' · ' + setup.kit] : [])],
       };
     }
     if ((this.career?.profile.stats?.finishes || 0) === 0 && this.map.id !== 'hollow') {
@@ -1872,11 +2077,11 @@ export class Game {
         };
       }
     }
-    if (this.map.id === 'lunar') {
+    if (this.map.id === 'lunar' || this.map.id === 'paper') {
       const stage = nextUnfinishedTrack(this.modes, this.records);
       if (stage) return {
         id: 'next', label: 'NEXT STAGE', modeId: stage.id, title: up(stage.label),
-        hint: stage.tagline, goals: [`STAGE ${this.modes.indexOf(stage) + 1}`, stage.timeLimit ? 'DRIFT' : 'TIME TRIAL'],
+        hint: stage.tagline, goals: [this.map.id === 'paper' ? 'UNFINISHED' : `STAGE ${this.modes.indexOf(stage) + 1}`, stage.timeLimit ? 'DRIFT' : 'TIME TRIAL'],
       };
     }
     // Today's challenge first, then the next unmedalled event.
@@ -1910,7 +2115,18 @@ export class Game {
 
   startChallenge() {
     const challenge = this.challenge;
-    if (!challenge || !this.beginRun(challenge.mode)) { this.beginRun('roam'); return; }
+    if (!challenge || (challenge.until && Number(challenge.until) <= Date.now())) {
+      storeChallenge(null);
+      this.challenge = null;
+      this.hud.toast('Challenge unavailable or expired', 'warn');
+      return;
+    }
+    if (!isTrackOpen(this.modes, this.records, challenge.mode)) {
+      this.hud.toast('Finish ' + (trackBefore(this.modes, challenge.mode)?.label || 'the previous track') + ' to open the challenge', 'info');
+      this.hud.showMenu();
+      return;
+    }
+    if (!this.beginRun(challenge.mode)) return;
     const target = this.challengeTarget(challenge);
     if (target) this.hud.toast(`Beat ${challenge.by ? `${challenge.by}’s` : 'the'} ${target}`, 'info');
   }
@@ -1929,7 +2145,7 @@ export class Game {
     this.input.setDrivingEnabled(false);
     this.haptics?.silence?.();
     this.audio.silence();
-    this.hud.showPause(this.mode.id === 'drift' ? 'The clock and your combo are frozen.' : '');
+    this.hud.showPause(this.partyRace?.runActive ? 'Your car is paused. The shared clock keeps running.' : this.mode.id === 'drift' ? 'The clock and your combo are frozen.' : '', this.partyRace?.runActive);
   }
 
   onTimeExpired(event) {
@@ -1944,13 +2160,13 @@ export class Game {
     this.audio.silence();
     const key = trackKey(this.map.id, this.mode.id);
     const extraSeconds = extraTimeSecondsFor(key);
-    const canExtend = Boolean(event?.canExtend) && this.isRewardedReady();
+    const canExtend = !this.weekly && Boolean(event?.canExtend) && this.isRewardedReady();
     track('race_timeout', { map: this.map.id, mode: this.mode.id, used: event?.used || 0, canExtend });
-    this.hud.showTimeoutPause?.({ extraSeconds, canExtend, used: event?.used || 0, maxUses: this.session?.maxTimeExtensions ?? 1, progress: this.session?.hud?.progress });
+    this.hud.showTimeoutPause?.({ extraSeconds, canExtend, access: rewardAccess(this.platform), used: event?.used || 0, maxUses: this.session?.maxTimeExtensions ?? 1, progress: this.session?.hud?.progress });
   }
 
   extendRunTime() {
-    if (this.state !== 'paused' || !this.session?.timedOut) return;
+    if (this.weekly || this.state !== 'paused' || !this.session?.timedOut) return;
     const extraSeconds = extraTimeSecondsFor(trackKey(this.map.id, this.mode.id));
     this.runRewardedAd({
       onReward: () => {
@@ -1964,14 +2180,16 @@ export class Game {
 
   resume() {
     if (this.state !== 'paused' || this.session?.timedOut) return;
+    if (this.paperPractice?.finished) return this.retryPractice();
     // An ad or an iOS interruption can leave the AudioContext suspended; this click is a fresh gesture.
     this.audio.unlock();
     this.state = this.pausedFrom || 'running';
     syncMusicVolume(this);
     if (this.state === 'running') this.platform?.gameplayStart();
-    if (this.session && !this.meta.room) this.meta.joinRoom(this.mode.id);
+    if (!this.paperPractice && this.session && !this.meta.room) this.meta.joinRoom(this.mode.id);
     this.hud.showRace();
-    if (this.lesson?.showing) this.hud.showHowTo(true); // the pause menu hid Drift School; bring it back
+    if (this.lesson?.showing) this.hud.showHowTo(true);
+    if (this.paperPractice) this.hud.drivingCue(this.paperPractice.rival ? 'Computer rival · One lap · Non-contact' : this.taskCue());
     this.input.setDrivingEnabled(this.state === 'running');
     if (this.state === 'countdown') this.input.setTouchStaged?.(true);
   }
@@ -1984,7 +2202,11 @@ export class Game {
     this.input.setDrivingEnabled(false);
     this.haptics?.cue?.('finish');
     this.audio.finish();
-    saveRecords(this.records, this.map.id);
+    if (!this.weekly && !this.partyRun && this.world.paper && result.modeId === 'sprint' && result.isRecord && this.records.sprint) {
+      this.records.sprint.setup = this.hud.runSetup;
+    }
+    if (!this.weekly && !this.partyRun) saveRecords(this.records, this.map.id);
+    else result = { ...result, isRecord: false, bestTime: null, bestScore: null };
     this.hud.setRecords(this.records);
     this.hud.setCountdown('');
     this.adventure?.finishRace();
@@ -1993,7 +2215,7 @@ export class Game {
     const rewards = meeting ? null : this.meta.finish(result);
     this.hud.setDriving?.(false, 'finish');
     this.lesson?.stopRun();
-    const versus = compareChallenge(this.challenge, { mapId: this.map.id, modeId: this.mode?.id, time: result?.time, score: result?.score });
+    const versus = !this.weekly && !this.partyRun && compareChallenge(this.challenge, { mapId: this.map.id, modeId: this.mode?.id, time: result?.time, score: result?.score });
     track('finish', {
       map: this.map.id, mode: this.mode?.id, medal: rewards?.medal?.tier || null, record: Boolean(result?.isRecord),
       xp: rewards?.xpGained ?? null, level: this.career.levelInfo?.().level ?? null, ...(versus ? { challenge: versus.beat ? 'beat' : 'missed' } : {}),
@@ -2018,7 +2240,7 @@ export class Game {
     if (result?.isRecord || rewards?.medal?.isNew || (rewards?.after?.level ?? 0) > (rewards?.before?.level ?? 0)) {
       this.platform?.suppressNextAd?.();
     }
-    this.hud.showFinish(result, rewards, { inParty: Boolean(this.partyRace?.inParty && this.partyRace?.state), askName: this.career.needsName, canReplay: Boolean(this.meta.lastRunGhost?.count) });
+    this.hud.showFinish(result, rewards, { inParty: Boolean(this.partyRace?.inParty && this.partyRace?.state), askName: this.career.needsName, canReplay: Boolean(this.meta.lastRunGhost?.count), canHighlight: Boolean(this.meta.highlightWindow) });
     meeting?.showClassification();
     this.partyRace?.onFinish(result);
     this.cameraRig.startBlend();
@@ -2070,8 +2292,9 @@ export class Game {
   }
 
   runRewardedAd({ onReward, onUnavailable, onFinish } = {}) {
-    if (!this.platform?.initialized) {
-      if (IS_CRAZY_BUILD) {
+    const access = rewardAccess(this.platform);
+    if (access !== 'ad') {
+      if (access === 'unavailable') {
         if (onUnavailable) onUnavailable('unavailable');
         else this.hud?.toast?.('No ad available right now. Try again in a bit.', 'info');
         onFinish?.();
@@ -2081,18 +2304,24 @@ export class Game {
       onFinish?.();
       return;
     }
+    if (this.adBlocking || this.platform.adActive) return;
+    let settled = false;
     this.platform.requestRewardedAd({
       onBeforeRequest: () => this.setAdBlocking(true),
       onStart: () => this.onAdStarted(),
       onReward: () => {
+        if (settled) return;
+        settled = true;
         this.setAdBlocking(false);
         onReward?.();
       },
       onFinish: () => {
+        settled = true;
         this.setAdBlocking(false);
         onFinish?.();
       },
       onUnavailable: (code) => {
+        settled = true;
         this.setAdBlocking(false);
         if (onUnavailable) onUnavailable(code);
         else this.hud?.toast?.('No ad available right now. Try again in a bit.', 'info');
@@ -2101,6 +2330,7 @@ export class Game {
   }
 
   respawn() {
+    if (this.paperPractice) return this.retryPractice();
     if (!this.session || this.state !== 'running') return;
     const bridge = this.world.bridge;
     const cut = this.world.washout;
@@ -2113,8 +2343,15 @@ export class Game {
     cut?.reset();
     this.vehicle.teleport(pose);
     this.session.addRespawn();
+    this.lesson?.resetAttempt?.();
+    if (this.lesson?.showing) this.hud.setCoachStep?.(this.lesson.step);
     this.meta.respawn(this.session.hud.elapsed, this.vehicle.getState());
     this.drift.reset({ preserveBank: true });
+    this.roadPasses?.reset();
+    for (const provider of this.clipProviders || []) provider.reset(true);
+    this.millExit?.reset();
+    this.scenery?.resetMill?.();
+    this.hud.millSpeed?.('');
     this.damage.repair();
     this.cameraRig.snap();
     this.haptics?.silence?.();
@@ -2144,6 +2381,7 @@ export class Game {
   // ---------------------------------------------------------------- per-frame
 
   handleGlobalInput(input) {
+    if (this.hud.practiceWindow?.open) return;
     if (input.fullscreen) this.toggleFullscreen();
     if (input.mute) {
       // Saved with the settings so a reload stays quiet.
@@ -2189,7 +2427,7 @@ export class Game {
       this.audio.ui();
     }
     if (input.respawn) this.respawn();
-    if (input.transmission) {
+    if (input.transmission && !this.weekly) {
       const transmission = this.settings.transmission === 'auto' ? 'manual' : 'auto';
       this.applySettings({ ...this.settings, transmission });
       this.hud.toast(transmission === 'manual' ? 'Manual gearbox (Q / E)' : 'Automatic gearbox', 'info');
@@ -2212,10 +2450,12 @@ export class Game {
       syncMusicVolume(this);
       this.platform?.gameplayStart(); // CrazyGames: gameplay starts at GO, not during the countdown
       this.goTimer = 0.9;
+      if (!this.paperPractice) this.cameraRig?.launch?.();
       this.input.setDrivingEnabled(true);
     }
     const state = this.vehicle.step(dt, HOLD);
-    this.sendNetState(state, false, false);
+    if (this.paperPractice?.sector && this.state === 'running') this.vehicle.velocity.copy(state.forward).multiplyScalar(22);
+    if (!this.paperPractice) this.sendNetState(state, false, false);
     return state;
   }
 
@@ -2229,6 +2469,13 @@ export class Game {
   }
 
   updateRunning(dt, input) {
+    if (this.partyRace?.runActive && syncPartyClock(this.session, this.countdownStartAt, dt)) {
+      // A suspended drift round expired. Finish at its last score without an extra input frame.
+      const state = this.vehicle.getState();
+      const events = this.session.update(0, state, null);
+      for (const event of events) this.handleSessionEvent(event);
+      return state;
+    }
     const controls = this.controls;
     const car = getCar(this.carId);
     const upgrades = this.career?.carUpgrades?.(this.carId);
@@ -2242,8 +2489,9 @@ export class Game {
     controls.brake = input.brake;
     controls.steer = clamp(input.steer + this.damage.steerPull, -1, 1);
     controls.handbrake = input.handbrake;
+    this.boostHeld = Boolean(input.boost);
     controls.boost = boosting;
-    controls.shift = input.shift;
+    controls.shift = this.weekly ? 0 : input.shift;
     meeting?.inputs(controls, this.vehicle.getState()); // pit limiter and flag speed caps
 
     const bridge = this.world.bridge;
@@ -2262,7 +2510,7 @@ export class Game {
       if (note) this.hud.toast(note, 'info');
     }
     if (this.world.washout) {
-      const note = this.world.washout.update(dt, state);
+      const note = localizeUnits(this.world.washout.update(dt, state), this.settings.units);
       if (note) this.hud.toast(note, 'info');
       if (this.world.washout.fallTime > 0.55) {
         this.respawn();
@@ -2270,17 +2518,20 @@ export class Game {
         return this.vehicle.getState();
       }
     }
-    const drift = this.drift.update(dt, state, controls);
-    this._lastDrift = drift;
+    let drift = this.drift.update(dt, state, controls);
+    if (this.paperPractice) return this.updatePractice(dt, state, drift);
     // Drift clipping zones across mountain, Fujimi, city, jungle, hollow & GP courses.
-    const clip = this.scenery.clipZone?.(state, drift) || this.checkCourseClips(state, drift);
+    const box = this.vehicle.tuning?.inertiaBox;
+    const clip = this.scenery.clipZone?.(state, drift, this.session, box, dt) || this.checkCourseClips(state, drift, box, dt);
     if (clip) {
       this.drift.score += clip.bonus;
-      this.hud.flashStyleCallout?.({ kind: 'clip', label: clip.name.toUpperCase(), bonus: clip.bonus });
-      this.career?.onClip?.();
+      const pending = this.millExit?.tracking && clip.precise && clip.s <= this.millExit.end;
+      const label = pending ? 'Mill · exit pending' : clip.precise ? 'Outside · ' + clip.name : 'Corner';
+      this.hud.flashStyleCallout?.({ kind: 'clip', label, bonus: clip.bonus });
+      if (clip.precise && !this.mode?.practice && !this.weekly) this.career?.onClip?.();
       this.audio.stylePing?.('transition');
-      this.haptics?.cue?.('clip');
-      if (this.fujimiClipsHit && this.scenery.zones) {
+      if (clip.precise) this.haptics?.cue?.('clip');
+      if (clip.precise && !this.mode?.practice && !this.weekly && this.map?.id === 'fujimi' && this.fujimiClipsHit && this.scenery.zones) {
         this.fujimiClipsHit.add(clip.name);
         if (this.fujimiClipsHit.size >= this.scenery.zones.length) this.meta?.career?.onFujimiAllClips?.();
       }
@@ -2324,10 +2575,36 @@ export class Game {
       this.hud.toast('Crashed into traffic · combo lost', 'warn');
     }
 
+    // Clips and traffic can change the bank or live slide even on the finish tick.
+    if (clip || pass) drift = this.drift.snapshot();
+    if (pass === 'crash') this.millExit?.reset();
+    const exit = this.millExit?.step(dt, state, drift, clip, this.session);
+    if (exit) {
+      const compatible = this.millKey === millKey(this.session, this.carId, upgrades || {}, this.settings);
+      if (!this.mode?.practice && !this.weekly && !this.partyRun && compatible) exit.deltaKmh = this.career?.recordMillExit?.(this.millKey, exit.speedKmh);
+      if (exit.bonus) {
+        this.drift.bankDrift('exit', exit.bonus);
+        drift = this.drift.snapshot();
+        if (hasCarNitro(car, upgrades)) this.nitro = Math.min(nitroStats.capacity, this.nitro + 25);
+        this.scenery.celebrateMill?.(this.isLowQuality() || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+        if (!this.mode?.practice && !this.weekly) {
+          this.career?.completeMastery?.('paper');
+          this.onMillExit?.(exit);
+        }
+      }
+      const comparison = this.weekly ? 'Loaner' : !compatible ? 'Setup changed' : this.mode?.practice ? 'Practice' : exit.deltaKmh == null ? 'Baseline'
+        : formatSpeed(exit.deltaKmh, this.settings.units, true) + ' vs best';
+      this.hud.millSpeed?.('Mill · ' + formatSpeed(exit.speedKmh, this.settings.units) + '\n' + comparison
+        + (exit.bonus ? '\nClean exit +' + exit.bonus : ''));
+    }
+    this._lastDrift = drift;
     if (drift.event || drift.styleEvent) {
       this.haptics?.driftEvent?.(drift.event, drift.styleEvent);
     }
-    if (drift.styleEvent) {
+    if (drift.outcome) {
+      this.hud.driftOutcome?.(drift.outcome, drift.lastDriftScore);
+      this.audio.driftOutcome?.(drift.outcome);
+    } else if (drift.styleEvent) {
       this.hud.flashStyleCallout?.(drift.styleEvent);
       this.audio.stylePing?.(drift.styleEvent.kind);
       if (drift.styleEvent.kind === 'wallTap') {
@@ -2342,8 +2619,12 @@ export class Game {
     // No toast per drift: the combo meter already shows the banked points and a wipeout.
 
     const events = this.session.update(dt, state, drift);
+    this.roadPasses?.update(state, this.session._loc, dt, this.audio);
     // Finish and timeout skip meta.frame below. Settle this step before the run closes.
-    if (drift.bankEvent && (this.session.finished || this.session.timedOut)) this.career.creditDriftBank(drift.bankEvent);
+    if (this.session.finished || this.session.timedOut) {
+      if (!this.weekly && drift.bankEvent) this.career.creditDriftBank(drift.bankEvent);
+      this.drift.comboPoints = 0;
+    }
     if (meeting) meeting.update(dt, state);
     else this.apexPractice?.update(dt,state);
     for (let i = 0; i < events.length; i += 1) this.handleSessionEvent(events[i]);
@@ -2360,7 +2641,7 @@ export class Game {
     if (state.shifted) {
       this.audio.shift();
       // Upshift at the redline: camera tilt.
-      if (gearRank(state.gear) > gearRank(this.lastGear) && this.lastRpmN > 0.9) this.cameraRig.shiftKick?.(1);
+      if (gearRank(state.gear) > gearRank(this.lastGear) && this.lastRpmN > 0.8) this.cameraRig.shiftKick?.(Math.min(1, (this.lastRpmN - 0.8) * 5));
       if (this.state === 'running') this.haptics?.shift?.(gearRank(state.gear) - gearRank(this.lastGear), this.lastRpmN > 0.88);
     }
     if (this.state === 'running') {
@@ -2471,7 +2752,7 @@ export class Game {
       frame.debug = `${this.fps.toFixed(0)} fps   ${info.calls} calls   ${(info.triangles / 1000).toFixed(0)}k tris\n`
         + `state ${this.state}   mode ${this.mode.id}\n`
         + `pos ${state.position.x.toFixed(0)}, ${state.position.y.toFixed(1)}, ${state.position.z.toFixed(0)}\n`
-        + `speed ${state.speedKmh.toFixed(1)} km/h   slip ${(state.slipAngle * 57.3).toFixed(1)} deg\n`
+        + `speed ${formatSpeed(state.speedKmh, this.settings.units)}   slip ${(state.slipAngle * 57.3).toFixed(1)} deg\n`
         + `wheels ${state.wheelsOnGround}   surface ${frame.surface}   g ${state.gLong.toFixed(2)} / ${state.gLat.toFixed(2)}`;
     }
     if (session) this.hud.update(frame);
@@ -2492,13 +2773,15 @@ export class Game {
     // the next frame's dt. Racing always runs at the full rate.
     if (this.touchDevice && this.state === 'menu' && now - this.lastTime < 30) return;
     const rawMs = now - this.lastTime;
-    const dt = clamp(rawMs / 1000, 0, 0.1);
+    const realStep = clamp(rawMs / 1000, 0, 0.1);
+    const dt = this.state === 'replay' ? this.clip.step(realStep) : realStep;
     this.lastTime = now;
     if (this.state === 'running' && this.usesDynamicResolution() && stepRenderScale(this.renderScale, rawMs, this.renderScaleMin)) this.applyPixelRatio();
     if (dt > 0) this.fps += (1 / dt - this.fps) * 0.05;
 
     const input = this.input.update();
     this.handleGlobalInput(input);
+    if (this.state === 'replay' && this.clip?.rec?.encoder && dt === 0) return;
     this.adventure?.visibility();
     this.apexMeeting?.visibility();
 
@@ -2541,6 +2824,7 @@ export class Game {
     // The camera starts outside during a blend. Keep the wheels and shell in view until it reaches the cabin.
     const enteringCabin = (this.car.carId === 'gt' || this.car.carId === 'supra') && !this.cameraRig.needsSnap && this.cameraRig.blendTime < 0.72;
     this.car.setInteriorView(this.cameraRig.mode === 'cockpit' && !enteringCabin && (this.state === 'running' || this.state === 'countdown' || paused));
+    state.displayUnits = this.settings.units;
     this.car.sync(state, paused ? 0 : dt, this.nitro / Math.max(1, this.nitroCapacity || 1),
       this.world.apex?.wetness ?? (this.map?.id === 'jungle' ? 1 : 0), this.apexMeeting?.service?.phase === 'service');
     if (this.state !== 'menu' && this.hud.inspectEngine) this.hud.setEngineView(false);
@@ -2651,8 +2935,13 @@ export class Game {
     const blurAffordable = !this.usesDynamicResolution() || this.renderScale.scale >= 1;
     if (blurAffordable && !this.pixelPass) this.liveBloom?.apply(); // Bloodmoon Crimson draws its glow in pixels (PixelPass)
     if (this.state === 'running' && this.settings.motionBlur && blurAffordable && !photoCamera && !this.pixelPass) { // blur would smear the pixels
-      this.speedBlur.render(this.renderer, camera, state, this.cameraRig.mode === 'cockpit', dt);
+      this.speedBlur.render(this.renderer, camera, state, this.cameraRig.mode === 'cockpit', dt, this.settings.halfBlur);
     } else this.speedBlur.boostEnvelope = 0;
+    if (this.clip?.rec && dt > 0) {
+      if (this.audio.muted && this.clip.rec.sound) this.clip.rec.sound.volume = 0;
+      this.clip.frame(this.canvas, state.speed);
+      if (this.replay && this.replay.time >= this.replay.end - 1e-6) this.clip.stop();
+    }
     if (this.frameCaptures?.length) this.flushFrameCaptures();
   }
 
@@ -2689,8 +2978,10 @@ export class Game {
 
   /** The drift-school coach (src/game/driftLesson.js) on a new player's first runs. */
   startHowTo() {
-    const on = Boolean(this.lesson?.startRun());
+    const on = !this.weekly && !this.mode?.practice && Boolean(this.lesson?.startRun());
+    if (!on) this.lesson?.stopRun();
     if (on) {
+      this.hud.setCoachControls?.(Boolean(this.input.padActive), false);
       this.hud.setCoachStep?.(this.lesson.step);
       track('lesson_show', { step: LESSON_STEPS[this.lesson.step]?.id, runs: this.lesson.runs, mode: this.mode?.id });
     }
@@ -2698,17 +2989,34 @@ export class Game {
   }
 
   tickHowTo(dt, state) {
-    if (!this.lesson?.showing) return;
+    if (!this.lesson?.showing || this.state !== 'running') return;
     const noKit = !hasCarNitro(getCar(this.carId), this.career?.carUpgrades?.(this.carId));
     this.hud.setCoachKit?.(!noKit);
-    const change = this.lesson.update({ ...state, boosting: Boolean(this.boosting), noKit }, this.drift.snapshot());
+    const s = this.session;
+    const loc = s._loc;
+    const dir = s.dir;
+    const onRoad = loc.roadId === s.roadId && Math.abs(loc.lateral) <= loc.halfWidth;
+    const forward = (state.velocity.x * loc.tx + state.velocity.z * loc.tz) * dir > 1;
+    const bend = bendAhead(this.world.roads[s.roadId], loc.s, dir, state.speed);
+    const recovering = !onRoad || s.offRoad || s.wrongWay || (!forward && state.speed > 3);
+    const previousStep = this.lesson.step;
+    const change = this.lesson.update({
+      dt, speedKmh: state.speedKmh, airborne: state.airborne, upsideDown: state.upsideDown,
+      boosting: this.boosting, boostHeld: this.boostHeld, noKit, onRoad, forward,
+      straight: !bend || bend.seconds > 1.5, offRoad: !onRoad || s.offRoad, wrongWay: s.wrongWay || (!forward && state.speed > 3),
+    }, this.drift.snapshot());
+    const device = this.input.padActive ? 'pad' : this.input.touchActive ? 'touch' : 'keyboard';
+    const step = this.lesson.step;
+    if (step !== previousStep) this.hud.setCoachStep?.(step);
+    this.hud.setCoachControls?.(device === 'pad', bend?.right);
+    const needsCue = recovering || (step === 1 && bend) || step === 2 || step === 3;
+    this.hud.drivingCue?.(needsCue ? drivingCue(step, bend, device, recovering, noKit) : '');
     if (!change) return;
     track(change.done ? 'lesson_done' : 'lesson_step', { step: LESSON_STEPS[change.step].id, runs: this.lesson.runs });
     this.audio.ui?.();
-    this.hud.setCoachStep?.(this.lesson.step);
     if (change.done) {
       this.lesson.stopRun();
-      setTimeout(() => { if (!this.disposed && !this.lesson.showing) this.hud.showHowTo(false); }, 2600);
+      setTimeout(() => { if (!this.disposed && !this.lesson.showing && this.session === s) this.hud.showHowTo(false); }, 2600);
     }
   }
 
@@ -2895,6 +3203,8 @@ export class Game {
   }
 
   dispose() {
+    this.paperPractice?.visual?.dispose();
+    this.paperPractice = null;
     this.disposed = true;
     clearTimeout(this.qualityTimer);
     cancelAnimationFrame(this.frameHandle);
@@ -2917,6 +3227,7 @@ export class Game {
     this.adventure?.dispose();
     this.apexMeeting?.dispose();
     this.audioGestures?.abort();
+    this.clip?.clear();
     this.audio?.dispose();
     this.damage?.dispose();
     this.speedBlur?.dispose();

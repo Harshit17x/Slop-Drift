@@ -3,6 +3,7 @@
 // Fuji, the skyline and the crest walls arrive merged and placed. Adds the ground, the bay, floodlight
 // and street-lamp pools, moving point lights and the clipping zones that light up when you slide through.
 import * as T from 'three';
+import { ClipPasses } from './ClipZones.js';
 import { createGLTFLoader } from './gltf.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRandom } from '../world/noise.js';
@@ -30,7 +31,6 @@ const DAY_GLOW = 0.12;   // share of the night glow left on windows and shopfron
 const QUAY_Z = 246;            // game z of the waterfront (Blender y = -246)
 const ZONE_IDLE = new T.Color(0x35e6ff);
 const ZONE_HIT = new T.Color(0xff3cb4);
-const BONUS = 250;
 const ZONE_TMP = new T.Color();
 
 export class FujimiScene {
@@ -40,6 +40,7 @@ export class FujimiScene {
     this.group.name = 'Fujimi Rally';
     this.disposables = [];
     this.zones = (world.driftZones || []).map((zone) => ({ ...zone, glow: 0, armed: true, posts: [] }));
+    this.clipPasses = new ClipPasses(world.roads[0], this.zones);
     this.sources = [];      // floodlights and street lamps: {x, y, z, fx, fz, mast}
     this.anisotropy = Math.max(1, Math.min(8, quality?.anisotropy ?? 4));
     this.buildGround();
@@ -426,18 +427,8 @@ export class FujimiScene {
    * Called once per simulation step. A drift through a zone pays a clip bonus once per pass and
    * flashes its posts; returns { name, bonus } on the frame it pays.
    */
-  clipZone(state, drift) {
-    let paid = null;
-    for (const zone of this.zones) {
-      const d = Math.hypot(state.position.x - zone.x, state.position.z - zone.z);
-      if (d > 26) zone.armed = true;
-      else if (zone.armed && d < 10 && drift?.active) {
-        zone.armed = false;
-        zone.glow = 1;
-        paid = { name: zone.name, bonus: BONUS };
-      }
-    }
-    return paid;
+  clipZone(state, drift, session, box, dt) {
+    return this.clipPasses.check(state, drift, session, box, dt);
   }
 
   setQuality() {}

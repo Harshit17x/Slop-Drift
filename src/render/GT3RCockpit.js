@@ -1,3 +1,4 @@
+import { speedValue } from '../ui/units.js';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mirrorFace } from './GT3R.js';
@@ -96,9 +97,9 @@ export function drawGT3R(cabin, state, lights, service) {
   screen.fillStyle = rpm >= shift ? '#b61816' : '#1b2b39';
   screen.fillRect(185, 34, 142, 165);
   text(screen, state.gear ?? 'N', 256, 122, 146, state.gear === 'R' ? amber : lit);
-  text(screen, Math.round(Math.abs(state.speedKmh ?? (state.speed || 0) * 3.6)), 94, 107, 66);
+  text(screen, speedValue(Math.abs(state.speedKmh ?? (state.speed || 0) * 3.6), state.displayUnits), 94, 107, 66);
   text(screen, rpm, 420, 108, 54);
-  text(screen, 'KM/H', 94, 51, 24, muted);
+  text(screen, state.displayUnits === 'mph' ? 'MPH' : 'KM/H', 94, 51, 24, muted);
   text(screen, 'RPM', 420, 51, 24, muted);
   text(screen, abs ? 'ABS' : service ? 'PIT' : mode === 2 ? 'HIGH' : mode ? 'LOW' : 'OFF',
     92, 178, 27, abs ? amber : mode === 2 ? '#5aaaff' : mode ? green : muted);

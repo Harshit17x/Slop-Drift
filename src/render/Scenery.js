@@ -981,9 +981,9 @@ export class Scenery {
    * boughs near the road/camera, and keep dense grass & shadows tightly scoped for steady FPS.
    */
   /** Drift through a glowing apex: { name, bonus } once per pass (Game.updateRunning). */
-  clipZone(state, drift) {
+  clipZone(state, drift, session, box, dt) {
     let paid = null;
-    for (const clips of this.clips) paid = clips.check(state, drift) || paid;
+    for (const clips of this.clips) paid = clips.check(state, drift, session, box, dt) || paid;
     return paid;
   }
 

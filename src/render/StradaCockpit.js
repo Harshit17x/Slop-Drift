@@ -1,3 +1,4 @@
+import { speedValue } from '../ui/units.js';
 import * as THREE from 'three';
 
 // SF90 Stradale press kit, pp. 10–11. The game keeps its own Strada identity.
@@ -110,7 +111,7 @@ export function drawStradaDisplay(cabin,state) {
   const reverse = state.gear === 'R';
   const rpm = reverse ? 0 : Math.round(state.rpm || 0);
   const fraction = Math.min(1,rpm/(state.rpmMax || 8000));
-  const speed = Math.round(Math.abs(state.speedKmh ?? (state.speed || 0)*3.6));
+  const speed = speedValue(Math.abs(state.speedKmh ?? (state.speed || 0) * 3.6), state.displayUnits);
   c.fillStyle = '#070c11';
   c.fillRect(0,0,768,288);
   c.textAlign = 'center';
@@ -137,7 +138,7 @@ export function drawStradaDisplay(cabin,state) {
   }
   label(state.gear ?? 'N',384,144,108);
   label(rpm+' RPM',652,232,24,'#ffcd36');
-  label('KM/H',126,195,21,'#abbcc7');
+  label(state.displayUnits === 'mph' ? 'MPH' : 'KM/H',126,195,21,'#abbcc7');
   label(speed,126,126,77);
   label(reverse?'eDRIVE':'HYBRID',635,81,31,'#6dd9ff');
   for (const [i,amount] of [state.throttle,state.brake].entries()) {
