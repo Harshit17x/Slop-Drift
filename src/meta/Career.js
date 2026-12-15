@@ -1175,8 +1175,8 @@ export class Career {
       distance: 0,
       pendingDistanceXp: 0,
       pendingDistanceCr: 0,
-      pendingDriftXp: 0,
-      pendingDriftCr: 0,
+      lastDriftBankId: 0,
+      driftPoints: 0,
       airTime: 0,
       statClock: 0,
       respawns: 0,
@@ -1232,26 +1232,10 @@ export class Career {
         this.trigger('style:backward');
         this.bumpContract('styleMoves');
       }
-      if (drift.event === 'drift_end' && drift.lastDriftScore > 0) {
-        stats.driftsBanked += 1;
-        stats.bestCombo = Math.max(stats.bestCombo, drift.lastDriftScore);
-        stats.totalDriftPoints = (stats.totalDriftPoints || 0) + drift.lastDriftScore;
-        this.bumpContract('driftPoints', drift.lastDriftScore);
-        this.trigger('drift');
-        if (drift.lastDriftScore >= 1000) this.trigger('combo:1000');
-        if (drift.lastDriftScore >= 5000) this.trigger('combo:5000');
-        run.pendingDriftXp += drift.lastDriftScore * XP.perDriftPoints;
-        const whole = Math.floor(run.pendingDriftXp);
-        if (whole > 0) {
-          run.pendingDriftXp -= whole;
-          this.addXp(whole, 'Drifting');
-        }
-        run.pendingDriftCr += drift.lastDriftScore * CREDITS.perDriftPoints;
-        const wholeCr = Math.floor(run.pendingDriftCr);
-        if (wholeCr > 0) {
-          run.pendingDriftCr -= wholeCr;
-          this.addCredits(wholeCr, 'Drifting');
-        }
+      if (drift.bankEvent) this.creditDriftBank(drift.bankEvent);
+      else if (drift.event === 'drift_end' && drift.lastDriftScore > 0) {
+        // Older snapshots only report a single completed slide.
+        this.creditDriftBank({ slide: drift.lastDriftScore });
       }
       if (drift.multiplier >= 5) this.trigger('multiplier:5');
     }
@@ -1266,6 +1250,34 @@ export class Career {
       this.saveClock = 0;
       this.save();
     }
+  }
+
+  creditDriftBank({ id, slide, transition = 0 }) {
+    const run = this.run;
+    const points = slide + transition;
+    if (!run || !(points > 0) || (id != null && id <= run.lastDriftBankId)) return;
+    if (id != null) run.lastDriftBankId = id;
+
+    const stats = this.profile.stats;
+    stats.totalDriftPoints = (stats.totalDriftPoints || 0) + points;
+    this.bumpContract('driftPoints', points);
+    // A bonus pays points but isn't another slide or a single-slide record.
+    if (slide > 0) {
+      stats.driftsBanked += 1;
+      stats.bestCombo = Math.max(stats.bestCombo, slide);
+      this.trigger('drift');
+      if (slide >= 1000) this.trigger('combo:1000');
+      if (slide >= 5000) this.trigger('combo:5000');
+    }
+
+    // Carry fractions as integer points. Adding fractional XP can round just below a whole payout.
+    const previous = run.driftPoints;
+    run.driftPoints += points;
+    const xp = Math.floor(run.driftPoints * XP.perDriftPoints) - Math.floor(previous * XP.perDriftPoints);
+    const credits = Math.floor(run.driftPoints * CREDITS.perDriftPoints) - Math.floor(previous * CREDITS.perDriftPoints);
+    this.addXp(xp, 'Drifting');
+    this.addCredits(credits, 'Drifting');
+    this.save(); // A reload before the periodic autosave must keep the entire bank.
   }
 
   onSessionEvent(event) {

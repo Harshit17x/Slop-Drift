@@ -2342,6 +2342,8 @@ export class Game {
     // No toast per drift: the combo meter already shows the banked points and a wipeout.
 
     const events = this.session.update(dt, state, drift);
+    // Finish and timeout skip meta.frame below. Settle this step before the run closes.
+    if (drift.bankEvent && (this.session.finished || this.session.timedOut)) this.career.creditDriftBank(drift.bankEvent);
     if (meeting) meeting.update(dt, state);
     else this.apexPractice?.update(dt,state);
     for (let i = 0; i < events.length; i += 1) this.handleSessionEvent(events[i]);

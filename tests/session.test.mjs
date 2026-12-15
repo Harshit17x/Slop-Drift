@@ -1,6 +1,11 @@
 // Tests for src/game/RaceSession.js and a smoke test for src/audio/AudioEngine.js.
 // Run: node tests/session.test.mjs   (exit code 1 on failure)
 
+import { Game } from '../src/core/Game.js';
+import { Career } from '../src/meta/Career.js';
+import { CREDITS, XP } from '../src/meta/catalog.js';
+import { DriftScorer } from '../src/vehicle/DriftScorer.js';
+import { NEAR_MISS_BONUS } from '../src/game/Traffic.js';
 import { RaceSession } from '../src/game/RaceSession.js';
 import { AudioEngine } from '../src/audio/AudioEngine.js';
 import {
@@ -397,6 +402,44 @@ test('drift mode ends on time with bank + score', () => {
   r2.driver.drift.bank = 900;
   r2.driver.drive(10000, 30, 60);
   assert(!r2.session.result.isRecord && records.drift.score === 1250 && r2.session.result.bestScore === 1250, 'record kept');
+});
+
+test('last-step flip reaches Career before finish, excluding a straight near miss', () => {
+  const { world, session, driver } = newRun('drift');
+  const career = new Career({ storage: null, mapId: 'paper', now: () => new Date('2026-12-15T12:00:00Z') });
+  const run = career.beginRun({ modeId: 'drift', carId: 'hatch' });
+  const drift = new DriftScorer();
+  const car = driver.state;
+  driver.setState(45);
+  Object.assign(car, { speedKmh: 162, handbrake: true, wheelsOnGround: 4 });
+  // Run the game's normal scoring, traffic and session ordering without rendering or audio.
+  const game = Object.assign(Object.create(Game.prototype), {
+    world, session, career, drift, mode: session.mode, state: 'running', carId: 'hatch',
+    controls: {}, vehicle: { step: () => car }, traffic: { update: () => 'nearMiss' },
+    scenery: {}, courseClips: [], courseTraps: [], nitro: 0, hud: {}, cameraRig: {},
+    damage: { powerFactor: 1, steerPull: 0, update() {} }, effects: { emit() {} },
+    audio: { update() {} }, audioFlags: {}, netExtras: {}, checkStuck() {},
+    meta: { frame: career.trackFrame.bind(career), sessionEvent: career.onSessionEvent.bind(career) },
+    finish(result) { this.state = 'finished'; career.finishRun(result); },
+  });
+  function step(degrees) {
+    const angle = degrees * Math.PI / 180;
+    car.velocity.x = 45 * Math.sin(angle);
+    car.velocity.z = -45 * Math.cos(angle);
+    game.updateRunning(1 / 60, { throttle: 1, steer: 0, brake: 0, handbrake: true });
+  }
+  step(0);
+  game.traffic = null;
+  for (let i = 0; i < 372; i++) step(38);
+  assert(drift.bank === NEAR_MISS_BONUS && career.profile.stats.totalDriftPoints === 0, 'only the run gets the direct deposit');
+  assert(run.lines.get('Near misses') === XP.nearMiss && run.creditLines.get('Near misses') === CREDITS.nearMiss, 'regular near-miss reward');
+  step(-38);
+  step(-38);
+  session.elapsed = session.timeLimit - 1 / 120;
+  step(-38);
+  assert(session.finished && !career.run && session.result.score === NEAR_MISS_BONUS + 796, 'flip on finish step');
+  assert(career.profile.stats.totalDriftPoints === 796 && run.lines.get('Drifting') === 7
+    && run.creditLines.get('Drifting') === 10, 'final bank paid before the rewards summary');
 });
 
 test('drift mode HUD counts down', () => {

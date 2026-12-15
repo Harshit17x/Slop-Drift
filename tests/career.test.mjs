@@ -249,6 +249,86 @@ check('drift xp', career.run.lines.get('Drifting') === Math.floor(1200 * XP.perD
 for (let i = 0; i < 70; i += 1) career.trackFrame(1 / 60, state(25, 0), noDrift);
 check('airtime achievement after a second airborne', Boolean(career.profile.achievements.air));
 
+// PaperRazzi, 15 Dec UTC: a flip can bank a slide and a bonus behind one presentation event.
+function driftRun() {
+  const options = { mapId: 'paper', storage: memoryStorage(), now: () => new Date('2026-12-15T12:00:00Z') };
+  const driver = new Career(options);
+  const run = driver.beginRun({ modeId: 'drift', carId: 'hatch' });
+  const scorer = new DriftScorer();
+  const contract = (c = driver) => c.contracts().find((t) => t.id === 'drift-points');
+  function drive(frames, degrees, impact = 0) {
+    const angle = degrees * Math.PI / 180;
+    const car = { ...state(45), handbrake: true, impact, velocity: { x: 45 * Math.sin(angle), z: -45 * Math.cos(angle) } };
+    for (let i = 0; i < frames; i++) driver.trackFrame(1 / 60, car, scorer.update(1 / 60, car));
+    return scorer.snapshot();
+  }
+  return { driver, run, scorer, drive, contract, reload: () => new Career(options) };
+}
+
+{
+  const { driver, run, scorer, drive, contract, reload } = driftRun();
+  const stats = driver.profile.stats;
+  drive(372, 38);
+  const flip = { ...drive(3, -38) };
+  check('flip keeps the transition callout and both bank entries', flip.event === 'transition'
+    && flip.lastDriftScore === 462 && flip.styleEvent?.bonus === 334 && flip.bank === 796);
+  driver.trackFrame(1 / 60, state(0), scorer.snapshot());
+  check('a repeated flip pays once, with one slide', stats.driftsBanked === 1 && stats.totalDriftPoints === 796
+    && contract().progress === 796 && run.lines.get('Drifting') === 7 && run.creditLines.get('Drifting') === 10);
+  drive(273, -38);
+  const end = drive(14, 0);
+  const paidXp = driver.profile.xp;
+  const paidCredits = driver.credits;
+  driver.trackFrame(1 / 60, state(0), end);
+  drive(46, 0);
+  driver.trackFrame(1 / 60, state(0), flip);
+  check('both slides and the bonus reconcile after replaying an older snapshot', scorer.lastDriftScore === 623
+    && scorer.bank === 1419 && stats.totalDriftPoints === 1419 && stats.driftsBanked === 2
+    && contract().goal === 3000 && contract().progress === 1419 && !contract().done);
+  check('drift payouts carry fractions between banks', run.lines.get('Drifting') === 14 && run.creditLines.get('Drifting') === 18);
+  const saved = reload();
+  check('immediate reload keeps points, contract and paid rewards', saved.profile.stats.totalDriftPoints === 1419
+    && contract(saved).progress === 1419 && saved.profile.xp === paidXp && saved.credits === paidCredits);
+}
+
+{
+  const { driver, run, scorer, drive, contract } = driftRun();
+  const stats = driver.profile.stats;
+  drive(120, 38);
+  drive(120, -38);
+  drive(120, 38);
+  const bank = scorer.bank;
+  check('multiple flips pay each completed slide and transition', scorer.transitionCount === 2 && stats.driftsBanked === 2
+    && stats.totalDriftPoints === bank && contract().progress === bank && scorer.score > 0);
+  const wipe = drive(1, 38, 12);
+  check('wipeout loses only the live portion', wipe.event === 'wipeout' && !wipe.score && wipe.bank === bank
+    && stats.totalDriftPoints === bank && stats.driftsBanked === 2);
+  driver.trackFrame(1 / 60, state(0), scorer.reset({ preserveBank: true }));
+  check('respawn does not repay the bank', scorer.bank === bank && stats.totalDriftPoints === bank);
+  drive(120, 38);
+  drive(30, 0);
+  const slides = stats.driftsBanked;
+  const subtotal = scorer.bank;
+  drive(30, -38);
+  check('a later transition pays only its bonus', scorer.bank > subtotal && stats.driftsBanked === slides
+    && stats.totalDriftPoints === scorer.bank && run.lines.get('Drifting') === Math.floor(scorer.bank * XP.perDriftPoints));
+  const previous = scorer.bank;
+  driver.trackFrame(1 / 60, state(0), scorer.reset());
+  drive(30, 38);
+  drive(30, -38);
+  check('a short flip after reset pays its slide without a bonus', scorer.bank > 0 && !scorer.transitionCount
+    && stats.totalDriftPoints === previous + scorer.bank && stats.driftsBanked === slides + 1);
+}
+
+{
+  const { run, scorer, drive, contract, reload } = driftRun();
+  for (let i = 0; i < 9; i++) drive(90, i % 2 ? -38 : 38);
+  check('eight flips pay whole XP at the exact boundary', scorer.bank === 5900
+    && run.lines.get('Drifting') === 59 && run.creditLines.get('Drifting') === 78);
+  check('crossing 3,000 pays one contract reward and stays complete on reload', contract(reload()).done
+    && run.lines.get('Contracts') === CONTRACT_REWARD.xp && run.creditLines.get('Contracts') === CONTRACT_REWARD.credits);
+}
+
 // --- DriftScorer wall tap & reverse entry detection
 {
   const scorer = new DriftScorer();

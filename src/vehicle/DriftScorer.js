@@ -41,11 +41,12 @@ export class DriftScorer {
     this.angleSmoothing = options.angleSmoothing ?? 22;
     /** Impact speed (m/s) that counts as a crash and wipes the combo. */
     this.crashImpact = options.crashImpact ?? 6;
+    this.bankSequence = 0; // Keep increasing across respawns, even when the bank resets.
     this._snap = {
       phase: 'idle', active: false, direction: 0, angle: 0, angleDeg: 0, angleRate: 0, driftTime: 0,
       score: 0, bank: 0, lastDriftScore: 0, multiplier: 1, multiplierExact: 1,
       comboTimer: 0, comboWindow: this.comboWindow, quality: 0, event: null,
-      transitions: 0, styleEvent: null,
+      transitions: 0, styleEvent: null, bankEvent: null,
     };
     this.reset();
   }
@@ -74,6 +75,7 @@ export class DriftScorer {
     this.wallTapCooldown = 0;
     this.event = null;
     this.styleEvent = null;
+    this.bankEvent = null;
     return this.snapshot();
   }
 
@@ -100,12 +102,20 @@ export class DriftScorer {
     return Math.exp(-x * x);
   }
 
+  // A flip can settle a slide and a transition in one step. Keep both independent
+  // of the last HUD event and of direct deposits into the run bank (e.g. traffic).
+  bankDrift(kind, points) {
+    this.bank += points;
+    if (!this.bankEvent) this.bankEvent = { id: ++this.bankSequence, slide: 0, transition: 0 };
+    this.bankEvent[kind] += points;
+  }
+
   beginDrift(angle) {
     const dir = Math.sign(angle) || 1;
     // A transition must link two held slides: quick A/D wiggles on a straight earn nothing extra.
     if (this.comboTimer > 0 && this.lastDirection !== 0 && dir !== this.lastDirection && this.lastDriftTime >= 0.8) {
       const bonus = Math.round(this.transitionBonus * this.multiplier * this.lastFriction);
-      this.bank += bonus;
+      this.bankDrift('transition', bonus);
       this.multiplier = Math.min(this.maxMultiplier, this.multiplier + 0.5);
       this.transitionCount += 1;
       this.event = 'transition';
@@ -138,7 +148,7 @@ export class DriftScorer {
       this.event = 'wipeout';
     } else {
       const points = Math.round(this.score * (reason === 'slowed' ? 0.7 : 1));
-      this.bank += points;
+      this.bankDrift('slide', points);
       this.lastDriftScore = points;
       this.lastDriftTime = this.driftTime;
       // A direction flip is scored once, as a transition in beginDrift, not here as well.
@@ -184,6 +194,7 @@ export class DriftScorer {
     const crashed = finite(state.impact) >= this.crashImpact;
     this.event = null;
     this.styleEvent = null;
+    this.bankEvent = null;
 
     if (this.phase !== PHASE_DRIFT) {
       // Grass and snow donuts don't start a scored drift.
@@ -271,6 +282,7 @@ export class DriftScorer {
     s.driftTime = this.driftTime;
     s.score = Math.round(this.score);
     s.bank = this.bank;
+    s.bankEvent = this.bankEvent;
     s.lastDriftScore = this.lastDriftScore;
     s.multiplier = Math.max(1, Math.floor(this.multiplier));
     s.multiplierExact = this.multiplier;
