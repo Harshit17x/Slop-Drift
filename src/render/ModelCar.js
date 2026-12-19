@@ -5,6 +5,7 @@ import { ExteriorDriver, removeStaticWheel } from './ExteriorDriver.js';
 import { ProceduralCar, numberTexture } from './ProceduralCar.js';
 import { computeCarPaintBounds, PAINT_MODES, patchCarPaint, setCarPaintUniforms } from './carPaintShader.js';
 import { patchUnderglow } from './underglowLight.js';
+import { attachEngineCover } from './EngineBay.js';
 import { prepareGT3R } from './GT3R.js';
 import { CARS, getCar } from '../vehicle/cars.js';
 
@@ -451,6 +452,7 @@ export class ModelCar extends ProceduralCar {
         this.wheelSpin.set(key, 0);
       }
     }
+    if (!car.bonnet) this.moveCover = attachEngineCover(this, car);
     this.wheelCentreY = this.wheelPivots.get('frontLeft').position.y;
     return this;
   }
@@ -464,7 +466,9 @@ export class ModelCar extends ProceduralCar {
 
   setBonnet(fraction) {
     if (!this.bonnet || !this.engineBay) return;
-    this.bonnet.rotation.x = 1.14 * THREE.MathUtils.clamp(fraction, 0, 1);
+    fraction = THREE.MathUtils.clamp(fraction, 0, 1);
+    if (this.moveCover) return this.moveCover(fraction);
+    this.bonnet.rotation.x = 1.14 * fraction;
     this.engineBay.visible = fraction > 0;
   }
 

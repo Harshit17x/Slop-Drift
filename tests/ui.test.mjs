@@ -249,6 +249,7 @@ test('GarageUi car metadata, sorting, ratings and drivetrain SVG', () => {
   assert.ok(boostDialSvg(tel.switches.dialNorm).includes('<svg') && boostDialSvg(tel.switches.dialNorm).includes('sdh-dial-svg'));
   const markup = garageHubMarkup();
   assert.ok(markup.includes('GARAGE <em>//</em> TUNING') && markup.includes('data-g="tunePins"'));
+  assert.ok(markup.includes('data-act="tune-view"') && markup.includes('FULL CAR'));
   assert.ok(!markup.includes('data-g="tuneDyno"'), 'tuning buys straight from the part cards; no dyno side panel');
   assert.ok(markup.includes('data-act="garage-ad-credits"'), 'the ad credits button stays in the tuning tray');
 });
@@ -575,13 +576,13 @@ test('quiet driving: career pop-ups wait for the run to end, and the finish tick
   assert.equal(hud.shown.length, 1, 'outside a run pop-ups show straight away');
 });
 
-test('PaperRazzi is the default map; a saved map choice is kept', () => {
-  assert.equal(DEFAULT_MAP, 'paper');
+test('Mussoorie is the default map and valid map preferences survive normalization', () => {
+  assert.equal(DEFAULT_MAP, 'mussoorie');
   assert.equal(MAPS.paper.label, 'PaperRazzi');
-  assert.equal(DEFAULT_SETTINGS.map, 'paper');
-  assert.equal(normalizeSettings({}).map, 'paper');
-  assert.equal(normalizeSettings({ map: 'nowhere' }).map, 'paper');
-  assert.equal(normalizeSettings({ map: 'mussoorie' }).map, 'mussoorie');
+  assert.equal(DEFAULT_SETTINGS.map, 'mussoorie');
+  assert.equal(normalizeSettings({}).map, 'mussoorie');
+  assert.equal(normalizeSettings({ map: 'nowhere' }).map, 'mussoorie');
+  assert.equal(normalizeSettings({ map: 'paper' }).map, 'paper');
   assert.equal(normalizeSettings({ map: 'alpine' }).map, 'alpine');
 });
 
@@ -634,10 +635,11 @@ test('hud.css and apex.css enforce mobile portrait and short landscape overflow 
   // Overlay containment in apex.css
   assert.ok(apexCss.includes('max-width:min(320px,calc(100vw - 24px))'), 'apex photo panel caps width within narrow mobile screens');
 
-  // Garage // Tuning Dyno rack, callout pins, showcase part cards, and mobile tuning breakpoints
-  assert.match(hudCss, /GARAGE \/\/ TUNING SHOP OVERHAUL[\s\S]*?\.sdh-tune-pin\.is-left[\s\S]*?\.sdh-tune-dyno[\s\S]*?\.sdh-dyno-equip[\s\S]*?\.sdh-upg-card/);
+  // Tuning cards and comparisons stay visible at the compact breakpoints.
+  assert.match(hudCss, /GARAGE \/\/ TUNING SHOP OVERHAUL[\s\S]*?\.sdh-tune-stats[\s\S]*?\.sdh-upg-card/);
   assert.match(hudCss, /@media \(max-width: 760px\), \(max-aspect-ratio: 1\/1\)[\s\S]*?\.sdh \.sdh-garage-view\.is-tuning \.sdh-tune-dyno/);
 
+  assert.doesNotMatch(hudCss, /\.sdh-upg-art[^{]*\{[^}]*display:\s*none/);
   // CrazyGames ad veil is outside .sdh-loading and Events grid maintains >=300px banner column on tablet
   const hudSrc = fs.readFileSync(path.join(rootDir, 'src/ui/Hud.js'), 'utf8');
   const garageSrc = fs.readFileSync(path.join(rootDir, 'src/ui/GarageUi.js'), 'utf8');

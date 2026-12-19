@@ -366,7 +366,7 @@ for (const [modeId, laps] of [['sprint', 1], ['circuit', 2]]) {
 }
 
 // ------------------------------------------------------------------ career data
-check('MAP_UNLOCKS.paper is open at level 1', MAP_UNLOCKS.paper?.level === 1, JSON.stringify(MAP_UNLOCKS.paper));
+check('PaperRazzi requires level 3 and 350 CR', MAP_UNLOCKS.paper?.level === 3 && MAP_UNLOCKS.paper?.cost === 350, JSON.stringify(MAP_UNLOCKS.paper));
 for (const modeId of ['sprint', 'circuit']) {
   const t = TRACK_MEDAL_TARGETS[trackKey('paper', modeId)];
   check(`${modeId}: time medals ordered bronze > silver > gold > author`, t?.kind === 'time'

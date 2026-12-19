@@ -298,6 +298,27 @@ for (const [width, height] of [[1312, 826], [1920, 1080], [844, 390], [2100, 100
 
 // ------------------------------------------------------------------ modes, ground and shake
 
+// At speed, the hood-to-seat blend should cover the same distance relative to the
+// cabin as when parked. A fixed start in world space left the car well ahead of the eye.
+for (const hz of [30, 60, 120]) {
+  const rig = new CameraRig({ world });
+  const state = makeState({ speed: 40 });
+  rig.setMode('hood');
+  rig.follow(1 / hz, state);
+  const offset = new THREE.Vector3();
+  const front = rig.camera.position.z;
+  let worst = 0;
+  rig.setMode('cockpit');
+  for (let i = 0; i < hz; i++) {
+    state.position.addScaledVector(state.velocity, 1 / hz);
+    rig.follow(1 / hz, state);
+    offset.subVectors(rig.camera.position, state.position);
+    worst = Math.max(worst, offset.z - rig.cockpitEye.z, front - offset.z);
+  }
+  check(`hood to cockpit stays with the car at 144 km/h and ${hz} Hz`, worst < 1e-6 &&
+    Math.abs(offset.z - rig.cockpitEye.z) < 1e-6 && rig.blendTime === 1);
+}
+
 {
   const rig = new CameraRig({ world });
   const state = makeState({ speed: 26 });

@@ -30,22 +30,22 @@ Every corner is a chance to get sideways. Every lap is a chance to beat your gho
 
 ![Select your region](docs/screenshots/select-region.png)
 
-Six regions are free at Level 1. You start in **PaperRazzi** and can head straight to **Earthrise**, **Doughnut Meadows**, **Bloodmoon Crimson**, **Mussoorie** or **Sakura Touge**. Level up and spend Chai Credits to unlock the other six.
+Your first race starts in **Mussoorie**, the only region open at Level 1. A new region becomes available to buy every two levels through Level 23. Preview them in **Drive Now**. Once you reach a region’s level, spend Chai Credits to open it permanently. Travel, shared challenges and party invites all use the same unlocks.
 
-| | Region | The Vibe |
-| --- | --- | --- |
-| 📖 | **PaperRazzi** | A pop-up storybook countryside folded from printed card. Cottages, trees and windmills **spring up on their hinges** as you blast past. Flip between **Day, Dusk and Night** mid-race. |
-| 🚀 | **Earthrise** | Three lunar circuits with banked craters, short jumps and a survey shuttle racing overhead. |
-| 🍩 | **Doughnut Meadows** | A 2.98 km claymation circuit past apple trees, spinning windmills and sunflower fields. **70% moderate, 30% tough** by distance. |
-| 🌙 | **Bloodmoon Crimson** | A 2.8 km pixel-art loop through a torchlit village, a glade of glowing mushrooms and a castle gatehouse. Every visit starts at **Dusk**. |
-| 🏔️ | **Mussoorie** | Hill-town hairpins past Mall Road, Gun Hill and Landour, plus the twisty Nag Tibba switchbacks. |
-| 🌸 | **Sakura Touge** | A cherry-blossom mountain pass at golden hour. Torii gates, banked hairpins under a crimson pagoda and Mount Fuji watching you drift. |
-| ❄️ | **Alpine Peak** | A towering snow-capped mountain with a lakeside loop and a climb all the way to the summit. |
-| 🗻 | **Fujimi Rally** | A bayside rally course under Mount Fuji, full of glowing clipping zones begging to be drifted. |
-| 🌃 | **Tokyo: After Hours** | Neon streets, bay tunnels, an expressway and a parkade. Run night jobs: photo shoots, deliveries, tandems and gymkhana. |
-| 🌧️ | **Monsoon Run** | A soaking rainforest rally with a rope bridge and the **Flood Cut** jump. Send it. |
-| 🎃 | **Hollow Creek** | A fog-bound night town. Take missions over the garage radio... and keep your eyes on the mirrors. 👀 |
-| 🏆 | **APEX Grand Prix** | The big leagues. An international motorsport park with forest, ridge and stadium layouts, pit lane and flags. |
+| | Region | Level | Chai Credits | The Vibe |
+| --- | --- | ---: | ---: | --- |
+| 🏔️ | **Mussoorie** | 1 | 0 | Hill-town hairpins past Mall Road, Gun Hill and Landour, plus the twisty Nag Tibba switchbacks. |
+| 📖 | **PaperRazzi** | 3 | 350 | A pop-up storybook countryside folded from printed card. Cottages, trees and windmills **spring up on their hinges** as you blast past. Flip between **Day, Dusk and Night** mid-race. |
+| ❄️ | **Alpine Peak** | 5 | 750 | A towering snow-capped mountain with a lakeside loop and a climb all the way to the summit. |
+| 🍩 | **Doughnut Meadows** | 7 | 1,200 | A 2.98 km claymation circuit past apple trees, spinning windmills and sunflower fields. **70% moderate, 30% tough** by distance. |
+| 🗻 | **Fujimi Rally** | 9 | 1,800 | A bayside rally course under Mount Fuji, full of glowing clipping zones begging to be drifted. |
+| 🌸 | **Sakura Touge** | 11 | 2,500 | A cherry-blossom mountain pass at golden hour. Torii gates, banked hairpins under a crimson pagoda and Mount Fuji watching you drift. |
+| 🌃 | **Tokyo: After Hours** | 13 | 3,500 | Neon streets, bay tunnels, an expressway and a parkade. Run night jobs: photo shoots, deliveries, tandems and gymkhana. |
+| 🌙 | **Bloodmoon Crimson** | 15 | 4,300 | A 2.8 km pixel-art loop through a torchlit village, a glade of glowing mushrooms and a castle gatehouse. Every visit starts at **Dusk**. |
+| 🚀 | **Earthrise** | 17 | 5,200 | Three lunar circuits with banked craters, short jumps and a survey shuttle racing overhead. |
+| 🌧️ | **Monsoon Run** | 19 | 6,000 | A soaking rainforest rally with a rope bridge and the **Flood Cut** jump. Send it. |
+| 🎃 | **Hollow Creek** | 21 | 9,000 | A fog-bound night town. Take missions over the garage radio... and keep your eyes on the mirrors. 👀 |
+| 🏆 | **APEX Grand Prix** | 23 | 13,500 | The big leagues. An international motorsport park with forest, ridge and stadium layouts, pit lane and flags. |
 
 ### 🚀 Racing on Earthrise
 
@@ -99,7 +99,7 @@ Open the garage to make it yours.
 - 🛞 **Rims** with 12 combinations of spokes, centre caps and finishes
 - 💡 **Neon** with separate Factory and Off settings, including the Raijin GT
 - 💨 **Details** offers Stock smoke, Sea mist at Level 2, Lilac haze at Level 4 and a one or two digit door number at Level 6
-- 🔩 **Tuning** shows changes for your fitted setup. Stage 2 chassis adds a carbon hood and brake hardware. Stage 3 keeps the hood and adds carbon-ceramic rotors and a cage. Visibility depends on the body, wheels and camera.
+- 🔩 **Tuning** lets you select Engine, Tyres, Nitrous or Brakes to inspect the part and compare your fitted setup with the next stage. Every car opens its bonnet or rear engine cover in the Engine view. You can preview locked cars before buying them. Choose **Full car** to zoom out, or **Install** to buy the selected stage. Stage 2 chassis adds a carbon hood and brake hardware. Stage 3 keeps the hood and adds carbon-ceramic rotors and a cage. Visibility depends on the body, wheels and camera.
 
 Spin your ride 360° and check it at **dawn, day, dusk, night** or under the **lamps** before you hit the road.
 

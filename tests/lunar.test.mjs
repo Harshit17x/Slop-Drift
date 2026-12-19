@@ -43,7 +43,7 @@ for (const road of world.roads) {
     assert.ok(Math.abs(f.bank) > 0.07 && f.bank * f.curvature < 0);
   }
 }
-assert.deepEqual(MAP_UNLOCKS.lunar, { level: 1, cost: 0 });
+assert.deepEqual(MAP_UNLOCKS.lunar, { level: 17, cost: 5200 });
 const scene = new LunarScene({ world, quality: QUALITY_PRESETS.High });
 const eye = new Vector3(0, 10, 0);
 const start = scene.ship.position.clone();

@@ -71,7 +71,7 @@ console.log(`Clay lap ${road.length.toFixed(1)} m, ${(road.length - tough).toFix
 
 // Include the real roadside colliders in the driving test. Foliage LOD and
 // time of day can change during a run without moving collision boundaries.
-assert.deepEqual(MAP_UNLOCKS.clay, { level: 1, cost: 0 });
+assert.deepEqual(MAP_UNLOCKS.clay, { level: 7, cost: 1200 });
 const scenery = new ClayScene({ world, quality: QUALITY_PRESETS.High });
 const roads = new RoadView({ world, quality: QUALITY_PRESETS.High });
 const start = road.frameAt(world.routes.loop.startS, {});

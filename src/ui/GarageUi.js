@@ -4,6 +4,7 @@
 import { MULTIPLAYER_COMING_SOON } from '../config.js';
 import { CARS } from '../vehicle/cars.js';
 import { DEFAULT_MAP, MAPS } from '../world/maps.js';
+import { MAP_UNLOCKS } from '../meta/catalog.js';
 import { ICON } from './icons.js';
 
 // CrazyGames provides fullscreen itself and forbids in-game fullscreen buttons.
@@ -121,7 +122,8 @@ export function tuningPartSvg(slotId, stage = 0) {
   const id = (name) => `sdp-${slotId}-${seq}-${name}`;
   const metal = (name, a, b, c) => `<linearGradient id="${id(name)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="0.5" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
   const radial = (name, a, b) => `<radialGradient id="${id(name)}" cx="0.38" cy="0.32" r="0.75"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient>`;
-  const wrap = (defs, body) => `<svg class="sdh-part-svg" viewBox="0 0 160 90" aria-hidden="true"><defs>${defs}</defs>${body}</svg>`;
+  const bounds = { tires: '37 2 85 86', engine: '21 2 126 86', nitro: '14 3 136 86', chassis: '15 0 123 90' };
+  const wrap = (defs, body) => `<svg class="sdh-part-svg" viewBox="${bounds[slotId]}" aria-hidden="true"><defs>${defs}</defs>${body}</svg>`;
 
   if (slotId === 'tires') {
     const spokes = [0, 72, 144, 216, 288].map((a) => `<path d="M0 -5.5 L-3.2 -19 Q0 -21 3.2 -19 Z" fill="url(#${id('rim')})" stroke="#4a525c" stroke-width="0.6" transform="rotate(${a})"/>`).join('');
@@ -256,6 +258,48 @@ function dynoSmoothPath(values, maxVal, x0 = 26, x1 = 216, y0 = 86, y1 = 10) {
   const [lx, ly] = pts[pts.length - 1];
   d += ` L ${lx} ${ly}`;
   return { line: d, area: `${d} L ${lx} ${y0} L ${pts[0][0]} ${y0} Z`, end: pts[pts.length - 1] };
+}
+
+// Every value comes from the same fitted and next-stage physics used by the car.
+const TUNE_PARTS = {
+  engine: {
+    title: 'Engine', icon: 'piston', benefit: 'Accelerate faster',
+    stats: [['Est. power', 'peakHp', ' hp'], ['Torque', 'peakTorqueNm', ' Nm'], ['Redline', 'redlineRpm', ' rpm']],
+  },
+  tires: {
+    title: 'Tyres', icon: 'wheel', benefit: 'Hold tighter turns',
+    stats: [['Tyre grip', 'grip', ' μ', 2], ['Steering angle', 'lockDeg', '°']],
+  },
+  nitro: {
+    title: 'Nitrous', icon: 'bottle', benefit: 'Longer boosts',
+    stats: [['Tank size', 'nitroTank', ''], ['Extra thrust', 'nitroThrustPct', '%'], ['Drift refill', 'driftRefill', '/s', 1]],
+  },
+  chassis: {
+    title: 'Brakes', icon: 'brakeDisc', benefit: 'Stop faster',
+    stats: [['Weight', 'massKg', ' kg'], ['Brake force', 'brakeForceN', ' N']],
+  },
+};
+
+export function tunePartInfo(slotId) {
+  return TUNE_PARTS[slotId];
+}
+
+export function tuneComparison(slot, { upgrades, now, next }, car) {
+  const engine = slot.id === 'engine' ? car?.engineLabel : null;
+  const heading = engine || (next ? 'Performance' : 'Fully upgraded');
+  const { icon, stats } = tunePartInfo(slot.id);
+  const fitted = upgrades[slot.id];
+  const part = slot.stages[next ? fitted : fitted - 1];
+  const rows = stats.map(([name, key, unit, digits = 0]) => {
+    const value = data => slot.id === 'nitro' && !data.nitroFitted ? 'None'
+      : data[key].toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + unit;
+    return `<tr><th scope="row">${name}</th><td>${value(now)}</td>${next ? `<td>${value(next)}</td>` : ''}</tr>`;
+  }).join('');
+  return `<div class="sdh-tune-heading">${ICON[icon]}<b>${escHtml(part.label.replace('N2O', 'N₂O'))}</b></div>
+    <table class="sdh-tune-stats${next ? '' : ' is-max'}">
+      <thead><tr><th scope="col">${escHtml(heading)}</th><th scope="col">${engine && !next ? 'Fully upgraded' : 'Fitted'}</th>${next ? `<th scope="col">Stage ${part.stage}</th>` : ''}</tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
 }
 
 /** Dual-curve SVG Torque / Horsepower dyno chart for the Garage Tuning inspector. */
@@ -534,22 +578,7 @@ export function garageHubMarkup(uid = 'garage') {
             <p class="sdh-car-sub"><span data-g="category">DRIFT SPEC</span> · <span data-g="drivetrain">RWD</span> · <span data-g="gearbox">6-SPD</span></p>
             <div class="sdh-car-lock-note" data-g="lockNote" hidden></div>
             <div class="sdh-stat-list" aria-label="Estimated ratings out of ten" data-g="stats"></div>
-            <div class="sdh-tune-pins" data-g="tunePins" hidden>
-              <button type="button" class="sdh-tune-pin is-left" data-act="tune-focus" data-slot="tires" title="Tyres: grip and steering lock">
-                <span class="sdh-tune-pin-box">
-                  <small data-tune="left">TYRE GRIP</small>
-                  <b class="sdh-num" data-tune="grip">1.12μ</b>
-                  <em class="sdh-tune-pin-sub" data-tune="lock">LOCK 34°</em>
-                </span>
-              </button>
-              <button type="button" class="sdh-tune-pin is-right" data-act="tune-focus" data-slot="engine" title="Engine: peak power and torque">
-                <span class="sdh-tune-pin-box">
-                  <small data-tune="right">PEAK POWER</small>
-                  <b class="sdh-num" data-tune="power">250 HP</b>
-                  <em class="sdh-tune-pin-sub" data-tune="torque">360 NM · 7.2K RPM</em>
-                </span>
-              </button>
-            </div>
+            <div class="sdh-tune-pins" data-g="tunePins" aria-live="polite" hidden></div>
             <div class="sdh-garage-cta-stack">
               <button type="button" class="sdh-btn sdh-btn-primary sdh-garage-go" data-act="goto-map">
                 <span>DRIVE THIS CAR</span><span class="sdh-home-chev" aria-hidden="true">&raquo;</span>
@@ -574,6 +603,7 @@ export function garageHubMarkup(uid = 'garage') {
           <button type="button" class="sdh-stage-arrow is-next" data-act="car-next" aria-label="Next car" title="Next car (→)">${ICON.chevronRight}</button>
           <div class="sdh-garage-lockmark" data-g="lockMark" hidden>${ICON.lock}<b data-g="lockLevel">LEVEL 6</b></div>
           <div class="sdh-garage-lighting" role="group" aria-label="Car preview">
+            <button type="button" class="sdh-light-btn sdh-tune-view" data-act="tune-view" hidden>${ICON.shrink}<span>FULL CAR</span></button>
             <button type="button" class="sdh-light-btn" data-act="garage-rev" title="Rev the engine and hear the exhaust" hidden>REV</button>
             <button type="button" class="sdh-light-btn" data-act="garage-engine" aria-pressed="false" title="Open hood and inspect engine" hidden>ENGINE</button>
             <button type="button" class="sdh-light-btn" data-act="garage-time" data-time="dawn">DAWN</button>
@@ -640,13 +670,12 @@ export function garageHubMarkup(uid = 'garage') {
           </div>
           <div class="sdh-gtray-pane sdh-garage-upgrades" data-gtray="upgrades" data-gpanel="upgrades" hidden>
             <div class="sdh-gtray-head">
-              <span class="sdh-gtray-k" data-g="upgradesTitle">TUNING · RALLY HATCH</span>
+              <span class="sdh-gtray-k">SELECT A PART TO PREVIEW</span>
               <span class="sdh-upgrades-cr"><b class="sdh-num" data-p="credits">200</b> CR</span>
               <button type="button" class="sdh-btn sdh-btn-bonus sdh-ad-cr-btn" data-act="garage-ad-credits" hidden>
                 ${ICON.play}<span>+100 CR${typeof __CRAZYGAMES_BUILD__ !== 'undefined' && __CRAZYGAMES_BUILD__ ? ' (AD)' : ''}</span>
               </button>
             </div>
-            <div class="sdh-upg-detail" data-g="upgradeDetail" aria-live="polite"></div>
             <div class="sdh-upgrades-list" data-g="upgradesList"></div>
           </div>
         </div>
@@ -656,8 +685,8 @@ export function garageHubMarkup(uid = 'garage') {
 
 /** Forza Horizon-inspired Mountain Map & Event Route Chooser. */
 export function forzaMapHubMarkup() {
-  // PaperRazzi (the default map) leads the list; Hud.renderForzaMap still puts the loaded map first.
-  const ordered = [MAPS[DEFAULT_MAP], ...Object.values(MAPS).filter((map) => map.id !== DEFAULT_MAP)];
+  // Keep the mobile picker, keyboard order and region cards in career order.
+  const ordered = Object.values(MAPS).sort((a, b) => MAP_UNLOCKS[a.id].level - MAP_UNLOCKS[b.id].level);
   const regions = ordered.map((map) => `
     <button type="button" class="sdh-forza-region" data-act="map-preview" data-map="${escHtml(map.id)}" aria-pressed="false">
       ${map.preview ? `<img class="sdh-forza-region-img" src="${escHtml(map.preview)}" alt="" decoding="async">` : ''}

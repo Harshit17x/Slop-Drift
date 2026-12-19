@@ -12,6 +12,7 @@ const scalePoints = (points, sx, sy, sz) => points.map(([x, y, z, ...rest]) => [
 export const CARS = Object.freeze([
   Object.freeze({
     id: 'hatch',
+    engineLabel: '1.6 L turbo four',
     label: 'Rally Hatch',
     titleLines: Object.freeze(['RALLY', 'HATCH']),
     blurb: 'Learn to drift on gravel. Wide steering lock catches the slide and all-wheel drive pulls you out of tight hairpins.',
@@ -77,6 +78,7 @@ export const CARS = Object.freeze([
   }),
   Object.freeze({
     id: 'gt',
+    engineLabel: '4.2 L flat-six',
     rearSurfaces: Object.freeze({ stop: [0.826, 2.136] }),
     label: 'Track GT3',
     titleLines: Object.freeze(['TRACK', 'GT3']),
@@ -168,6 +170,7 @@ export const CARS = Object.freeze([
   }),
   Object.freeze({
     id: 'thar',
+    engineLabel: '2.2 L turbodiesel',
     rearSurfaces: Object.freeze({ reverse: [2.134889, 2.160141] }),
     label: 'Hill 4x4',
     titleLines: Object.freeze(['HILL', '4X4']),
@@ -281,6 +284,7 @@ export const CARS = Object.freeze([
   }),
   Object.freeze({
     id: 'tokyo',
+    engineLabel: '2.5 L turbo boxer',
     label: 'Tokyo Sedan',
     titleLines: Object.freeze(['TOKYO', 'DRIFT']),
     blurb: 'Best for linking street corners. Rear-biased power holds long slides, with throttle to adjust the angle.',
@@ -427,6 +431,7 @@ export const CARS = Object.freeze([
   // https://usa.nissannews.com/releases/2024-nissan-gt-r-press-kit
   Object.freeze({
     id: 'raijin',
+    engineLabel: 'Twin-turbo V6',
     label: 'Raijin GT',
     titleLines: Object.freeze(['RAIJIN', 'GT']),
     blurb: 'Best for expressway sprints. Twin-turbo torque, all-wheel drive and a dual-clutch gearbox give strong launches and fast exits.',
@@ -558,6 +563,7 @@ export const CARS = Object.freeze([
   // Strada V8: rear V8 + MGU-K and two independent front motors.
   Object.freeze({
     id: 'strada',
+    engineLabel: 'Hybrid V8',
     rearSurfaces: Object.freeze({ stop: [0.852139, 1.947826] }),
     label: 'Strada V8',
     titleLines: Object.freeze(['STRADA', 'V8']),
@@ -734,6 +740,7 @@ export const CARS = Object.freeze([
   // Street exhaust, clutch, turbo response, damper and tyre values are game tuning.
   Object.freeze({
     id: 'supra',
+    engineLabel: '2JZ twin-turbo I6',
     label: 'Supra Mk4',
     titleLines: Object.freeze(['SUPRA', 'MK4']),
     blurb: 'Roll into the twin turbos, then lift above 4,000 rpm to hear the exhaust crackle. Six gears and rear-wheel drive.',

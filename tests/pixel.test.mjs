@@ -200,7 +200,7 @@ for (const [modeId, laps] of [['sprint', 1], ['circuit', 2]]) {
   check(`${modeId}: gates match server/src/routeGates.js within 0.2 m`, Boolean(stored) && stored.laps === laps && worst <= 0.2,
     stored ? `worst ${worst.toFixed(3)} m` : 'missing');
 }
-check('MAP_UNLOCKS.pixel is open at level 1', MAP_UNLOCKS.pixel?.level === 1 && MAP_UNLOCKS.pixel?.cost === 0);
+check('Bloodmoon Crimson requires level 15 and 4300 CR', MAP_UNLOCKS.pixel?.level === 15 && MAP_UNLOCKS.pixel?.cost === 4300);
 for (const modeId of ['sprint', 'circuit']) {
   const t = TRACK_MEDAL_TARGETS[trackKey('pixel', modeId)];
   check(`${modeId}: time medals ordered bronze > silver > gold > author`, t?.kind === 'time'

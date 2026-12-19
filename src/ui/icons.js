@@ -20,7 +20,10 @@ export const ICON = Object.freeze({
   ghost: svg('<path d="M5 21V10a7 7 0 0 1 14 0v11l-2.5-2-2.3 2-2.2-2-2.2 2-2.3-2z"/><path d="M9 9h1.5v2H9zM13.5 9H15v2h-1.5z" fill="currentColor"/>'),
   trophy: svg('<path d="M7 3h10v6a5 5 0 0 1-10 0z"/><path d="M7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4M12 14v4M7 21h10M9 18h6"/>'),
   medal: svg('<path d="M7 2l3 7M17 2l-3 7"/><path d="M12 9.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/><path d="M12 12.5v6M9.5 14l2.5-1.5" />'),
-  // Garage: a spanner.
+  // Garage components.
+  piston: svg('<path d="m3 8 10-5 4 8-10 5zM5 11l10-5M11 14l5 6m-2-8 5 5"/><circle cx="18" cy="19" r="2.5"/>'),
+  bottle: svg('<path d="M10 7V4h4v3c2 1 3 2 3 5v7l-1 2H8l-1-2v-7c0-3 1-4 3-5ZM8 3h8m-9 9h10M7 17h10M14 6h5v3"/>'),
+  brakeDisc: svg('<circle cx="11" cy="13" r="8"/><circle cx="11" cy="13" r="2.5"/><path d="M12 3q8 1 9 9l-4 1q0-5-6-6ZM6 12v1m4 4v1m5-3v1"/>'),
   car: svg('<path d="M14.5 3.5a5 5 0 0 0-5.3 6.8L3 16.5 7.5 21l6.2-6.2a5 5 0 0 0 6.8-5.3l-3 3-3.5-.5-.5-3.5z"/>'),
   spanner: svg('<path d="M14.5 3.5a5 5 0 0 0-5.3 6.8L3 16.5 7.5 21l6.2-6.2a5 5 0 0 0 6.8-5.3l-3 3-3.5-.5-.5-3.5z"/>'),
   pencil: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>'),

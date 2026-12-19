@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { computeCarPaintBounds, PAINT_MODES, patchCarPaint, setCarPaintUniforms } from './carPaintShader.js';
 import { LOW } from './headlightBeam.js';
 import { patchUnderglow } from './underglowLight.js';
+import { rallyEngine } from './GarageParts.js';
 import { rallyLivery, rallyPart, textureRallySurface, tyreCoat } from './RallyKit.js';
 import { SURFACE } from '../config.js';
 import { frontWheelAngle } from '../vehicle/steering.js';
@@ -79,7 +80,7 @@ function stageShell(width, wheelbase) {
     const half = side.map(([x,y]) => [x,y,z]);
     return [...half, [0,crown+.023,z], ...half.slice().reverse().map(([x,y]) => [-x,y,z])];
   });
-  const pos=[], uv=[], index=[];
+  const pos=[], uv=[], index=[], lid=[];
   const vertex = ([x,y,z]) => { pos.push(x,y,z); uv.push(z*1.7,(y+x)*1.7); return pos.length/3 - 1; };
   for (let edge=0; edge<rings[0].length-1; edge++) {
     let last;
@@ -90,7 +91,9 @@ function stageShell(width, wheelbase) {
         continue;
       }
       const a=vertex(ring[edge]), b=vertex(ring[edge+1]);
-      if (last !== undefined) index.push(last,last+1,b,last,b,a);
+      // The two central strips between the grille and windscreen form a hinged panel.
+      const bonnet = (edge === 5 || edge === 6) && ring[0][2] > -2.07 && ring[0][2] <= -.86;
+      if (last !== undefined) (bonnet ? lid : index).push(last,last+1,b,last,b,a);
       last=a;
     }
   }
@@ -105,9 +108,11 @@ function stageShell(width, wheelbase) {
   const g=new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
-  g.setIndex(index);
+  g.setIndex(index.concat(lid));
   g.computeVertexNormals();
-  return g;
+  const panel = g.setIndex(lid).toNonIndexed();
+  g.setIndex(index);
+  return { shell: g, panel };
 }
 
 /** A box spanning from `a` to `b` (both Vector3), for pillars and struts. */
@@ -240,7 +245,8 @@ export class ProceduralCar extends THREE.Group {
     this.add(this.chassis);
 
     // --- body shell and glasshouse
-    this.paintMeshes.push(this.part(stageShell(width, wheelbase), paint));
+    const { shell, panel } = stageShell(width, wheelbase);
+    this.paintMeshes.push(this.part(shell, paint));
     this.box(1.37, 0.05, 3.87, 0, 0.18, 0, trim);
     this.box(1.47, 0.035, 0.47, 0, 0.90, 1.55, trim);
     this.part(taper(extrudeProfile(GLASSHOUSE, width - 0.22, { bevel: 0.03 }), 0.8, 1.29, 0.18), glass);
@@ -304,8 +310,6 @@ export class ProceduralCar extends THREE.Group {
       fog.translate(side * 0.62, 0.3, -2.18);
       this.part(fog, lamp);
     }
-    // Bonnet vents.
-    for (const side of [-1, 1]) this.box(0.26, 0.02, 0.32, side * 0.36, 0.74, -1.42, trim, { x: -hoodSlope });
 
     // --- rear
     for (const side of [-1, 1]) {
@@ -374,7 +378,25 @@ export class ProceduralCar extends THREE.Group {
 
     this.buildWheels(layout);
     this.mergeStatic();
+    // Preserve the chassis coordinates used by paint, wraps and carbon fibre.
+    this.bonnet = new THREE.Group();
+    this.bonnet.name = 'RallyBonnet';
+    this.bonnet.position.set(0,.85,-.86);
+    this.chassis.add(this.bonnet);
+    const lid = this.part(panel, paint, this.bonnet);
+    this.bonnetPanel = lid;
+    this.paintMeshes.push(lid);
+    for (const part of [lid,...this.stripeMeshes]) {
+      this.bonnet.add(part);
+      part.position.sub(this.bonnet.position);
+    }
     this.rallyParts = [];
+    const vents = rallyPart('RallyVents', this.materials);
+    if (vents) {
+      vents.position.sub(this.bonnet.position);
+      this.bonnet.add(vents);
+      this.rallyParts.push(vents);
+    }
     for (const name of ['StageExterior', 'StageCabin']) {
       const kit = rallyPart(name, this.materials);
       if (kit) {
@@ -383,6 +405,23 @@ export class ProceduralCar extends THREE.Group {
       }
     }
     return this;
+  }
+
+  setBonnet(fraction) {
+    if (fraction > 0 && !this.engineBay) {
+      this.engineBay = rallyEngine(this);
+      this.chassis.add(this.engineBay);
+      // Reinforced lining is only visible from underneath the raised panel.
+      const lining = new THREE.Mesh(this.bonnetPanel.geometry, this.material({
+        color: 0x222731, roughness: .85, side: THREE.BackSide,
+      }));
+      lining.position.copy(this.bonnetPanel.position);
+      lining.position.y -= .012;
+      this.bonnet.add(lining);
+      this.bonnetLining = lining;
+    }
+    this.bonnet.rotation.x = 1.25 * THREE.MathUtils.clamp(fraction, 0, 1);
+    if (this.engineBay) this.engineBay.visible = this.bonnetLining.visible = fraction > 0;
   }
 
   buildWheels(layout) {

@@ -13,7 +13,7 @@ import { loadSkinTexture } from '../render/carPaintShader.js';
 import { nextFrame } from './yield.js';
 import { prefetchMap } from './prefetch.js';
 import { World } from '../world/World.js';
-import { getMap, loadMapData, MAPS } from '../world/maps.js';
+import { DEFAULT_MAP, getMap, loadMapData, MAPS } from '../world/maps.js';
 import { RENDER_SCALE, TOUCH_PIXEL_CAP, createRenderScale, pixelRatioBounds, stepRenderScale } from './renderScale.js';
 import { mergeProfiles } from '../platform/progressStorage.js';
 import { attachCloudSave, cloudSaveAttached, saveStore, savesAreCloudOnly, setRacing, suspendForAccountChange } from '../platform/saveStore.js';
@@ -42,6 +42,7 @@ import { Scenery } from '../render/Scenery.js';
 import { ClipZones } from '../render/ClipZones.js';
 import { SpeedTraps } from '../render/SpeedTraps.js';
 import { Atmosphere, paperSunDirection } from '../render/Atmosphere.js';
+import { warmCockpit } from '../render/cockpitPass.js';
 import { CarVisual } from '../render/CarVisual.js';
 import { CameraRig, cameraModesFor } from '../render/CameraRig.js';
 import { Effects } from '../render/Effects.js';
@@ -133,12 +134,14 @@ export class Game {
     /** Phones and tablets: menus draw at ~30 fps (onFrame) and motion blur starts off (a full extra screen pass). */
     this.touchDevice = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
     if (!hadSavedSettings && this.touchDevice) this.settings = { ...this.settings, motionBlur: false };
-    // A "beat this run" link picks its map before the world loads (src/game/challenge.js).
+    // Resolve access before loading records, prefetching assets or constructing the world.
+    this.career = new Career({ mapId: DEFAULT_MAP });
     this.linkedChallenge = takeChallenge();
-    if (this.linkedChallenge && this.linkedChallenge.map !== this.settings.map) {
-      this.settings = { ...this.settings, map: this.linkedChallenge.map };
-      saveSettings(this.settings);
-    }
+    const requested = this.linkedChallenge?.map;
+    const saved = this.settings.map;
+    const startMap = this.career.isMapUnlocked(requested) ? requested
+      : this.career.isMapUnlocked(saved) ? saved : DEFAULT_MAP;
+    if (startMap !== saved) this.settings = saveSettings({ ...this.settings, map: startMap });
     if (this.settings.map === 'hollow') {
       const override = readHollowTodOverride();
       this.settings = { ...this.settings, timeOfDay: override || 'night' };
@@ -159,6 +162,7 @@ export class Game {
     this.debugVisible = false;
     this.garageOrbit = { yaw: 0, pitch: 0.08, dragging: false };
     this.garageRev = null;
+    this.partOrbit = { yaw: 0, pitch: 0 };
     this.engineFocus = new THREE.Vector3();
     this.engineOrbit = { yaw: -.42, pitch: .62, dragging: false };
     /** Home: the car turns in place under a fixed camera; drag adds to the spin. */
@@ -207,7 +211,6 @@ export class Game {
     this.platform.loadingStart();
     const platformReady = this.platform.init().catch(() => {});
     this.createRenderer();
-    this.career = new Career();
     this.hud = new Hud(this.root, { settings: this.settings, modes: MODES, records: this.records });
     this.hud.lowPowerLoading = this.autoQuality === 'Low';
     this.hud.setStageMode?.('3d');
@@ -270,8 +273,10 @@ export class Game {
       }
     }));
     // CrazyGames delivers challenge links as invite params, which exist only once its SDK is up.
-    const invited = takeChallenge(this.platform);
-    if (invited && invited.map !== this.map.id && MAPS[invited.map]) {
+    const invited = takeChallenge(this.platform) || this.linkedChallenge;
+    const lockedInvite = invited && !this.career.isMapUnlocked(invited.map);
+    this.linkedChallenge = lockedInvite ? null : invited;
+    if (this.linkedChallenge && invited.map !== this.map.id) {
       // Only the world is built so far: build the invited map's world instead (no page reload).
       this.settings = { ...this.settings, map: invited.map };
       saveSettings(this.settings);
@@ -280,9 +285,7 @@ export class Game {
       prefetchMap(getMap(invited.map), this.startCarId());
       await this.loadWorld(invited.map, progress);
     }
-    this.linkedChallenge = invited || this.linkedChallenge;
     if (this.linkedChallenge) {
-      this.career.grantMapAccess(this.linkedChallenge.map); // like a party link: a friend's challenge opens their map
       track('challenge_open', { map: this.linkedChallenge.map, mode: this.linkedChallenge.mode, named: Boolean(this.linkedChallenge.by) });
     }
     this.challenge = this.playableChallenge();
@@ -307,6 +310,7 @@ export class Game {
     document.addEventListener('visibilitychange', this.onVisibility);
     this.hud.showLoading(0.99, 'Preparing graphics');
     await this.prewarmShaders();
+    warmCockpit(this.renderer, this.scene, this.car.cockpit);
     this.hud.showLoading(1, 'Ready');
     await nextFrame();
     this.platform.loadingStop();
@@ -325,6 +329,7 @@ export class Game {
     this.frameHandle = requestAnimationFrame(this.onFrame);
     this.freshStartAllowed = !partyBooted;
     this.startFreshPlayer();
+    if (lockedInvite) this.hud.toast(`${MAPS[invited.map].label} requires ${this.career.mapRequirementText(invited.map)}`, 'info');
     return this;
   }
 
@@ -358,7 +363,7 @@ export class Game {
 
   // ---------------------------------------------------------------- the map (rebuilt in place on a switch)
 
-  /** Survey data and terrain/roads for `mapId` (falls back to Alpine if the map data will not load). */
+  /** Survey data and terrain/roads for an unlocked map. */
   async loadWorld(mapId, progress) {
     this.map = getMap(mapId);
     // A map with its own opening light keeps its look separate from the other maps' saved hour.
@@ -376,10 +381,14 @@ export class Game {
       try {
         mapData = await loadMapData(this.map);
       } catch (error) {
-        console.error(`Could not load the ${this.map.label} map, falling back to ${MAPS.alpine.label}`, error);
-        this.map = MAPS.alpine;
-        this.records = loadRecords(this.map.id);
+        // An asset failure must not put a new driver on a locked Alpine track.
+        const fallback = this.career.isMapUnlocked('alpine') ? 'alpine' : DEFAULT_MAP;
+        if (mapId === fallback) throw new Error(`Could not load ${this.map.label}. Reload to try again.`, { cause: error });
+        console.warn(`Could not load ${this.map.label}, opening ${MAPS[fallback].label}`, error);
+        this.settings.map = fallback;
+        this.records = loadRecords(fallback);
         this.hud.setRecords(this.records);
+        return this.loadWorld(fallback, progress);
       }
     }
     this.world = new World(this.map.config, mapData);
@@ -541,9 +550,9 @@ export class Game {
    * CrazyGames ad session and the multiplayer connection all survive. Resolves true on success.
    */
   switchMap(mapId) {
-    if (this.switching) return this.switching;
     const map = MAPS[mapId];
-    if (!map) return Promise.resolve(false);
+    if (!map || !this.career.isMapUnlocked(mapId)) return Promise.resolve(false);
+    if (this.switching) return this.switching;
     if (map.id === this.map?.id) return Promise.resolve(true);
     const from = this.map?.id;
     const started = performance.now();
@@ -566,13 +575,12 @@ export class Game {
         await this.loadWorld(map.id, progress);
         if (map.id === 'hollow') this.settings = { ...this.settings, timeOfDay: readHollowTodOverride() || 'night' };
         this.challenge = this.playableChallenge();
-        // A test-drive visit ends when you drive somewhere else.
-        if (this.career.trialMap && this.career.trialMap !== map.id) this.career.trialMap = null;
         await this.buildMapViews(progress);
         await this.finishMap();
         this.enterMenu();
         this.onResize();
         await this.prewarmShaders();
+        warmCockpit(this.renderer, this.scene, this.car.cockpit);
         this.hud.showLoading(1, 'Ready');
         await nextFrame();
         this.hud.hideLoading();
@@ -655,6 +663,8 @@ export class Game {
     this.applyActiveVehicleTuning();
     const wheelLayout = this.vehicle.wheelLayout.map((w) => ({ ...w }));
     this.car = new CarVisual({ wheelLayout, carId: this.carId });
+    this.garageShot = null;
+    this.bonnetAngle = 0;
     this.carVisuals = new Map();
     if (this.car.model.userData.visualReady) this.carVisuals.set(carVisualKey(this.carId, wheelLayout), this.car);
     this.scene.add(this.car.group);
@@ -823,6 +833,12 @@ export class Game {
         rpmMax: redlineRpm, gear: 'N', speed: 0 };
     };
     hud.onGarageOrbit = (dx, dy, dragging) => {
+      if (hud.tuningFocus && !hud.inspectEngine) {
+        const part = this.partOrbit;
+        part.yaw = clamp(part.yaw - dx * .006, -.52, .52);
+        part.pitch = clamp(part.pitch + dy * .004, -.18, .28);
+        return;
+      }
       const orbit = hud.inspectEngine ? this.engineOrbit : this.garageOrbit;
       orbit.dragging = Boolean(dragging);
       if (hud.inspectEngine) {
@@ -902,6 +918,9 @@ export class Game {
     const previous = this.settings;
     const prevTimeOfDay = previous?.timeOfDay;
     this.settings = normalizeSettings(settings);
+    if (save && this.career && !this.career.isMapUnlocked(this.settings.map)) {
+      this.settings.map = this.map?.id || DEFAULT_MAP;
+    }
     if (save) {
       if (this.sharedTimeOfDay && this.settings.map !== this.map.id) {
         if (!['sakura', 'hollow'].includes(this.settings.map)) this.settings.timeOfDay = this.sharedTimeOfDay;
@@ -978,33 +997,19 @@ export class Game {
     if (settings !== this.hud?.settings || !save) this.hud?.setSettings?.(this.settings);
   }
 
-  /**
-   * Homepage map picker. The two maps are separate worlds, so switching saves the choice and
-   * reloads into the new one (applySettings shows the loading screen before the reload).
-   */
   isRewardedReady() {
     return rewardAccess(this.platform) !== 'unavailable';
   }
 
-  selectMap(mapId, { skipAd = false } = {}) {
+  selectMap(mapId) {
     const map = MAPS[mapId];
     if (!map || (this.state !== 'menu' && this.state !== 'finished')) return false; // 'finished': Drive it on a new-map unlock
     if (map.id === this.map?.id) {
       this.hud.toast(`Already driving ${map.label}`, 'good');
       return false;
     }
-    if (this.career && !this.career.isMapUnlocked(map.id)) {
-      // Test drive: one visit to a locked map, for a rewarded ad on CrazyGames (free elsewhere, like the car test drive).
-      const loan = () => {
-        this.career.trialMap = map.id;
-        track('map_test_drive', { map: map.id });
-        this.selectMap(map.id, { skipAd: true });
-      };
-      if (!this.isRewardedReady()) {
-        this.hud.toast(`${map.label} requires ${this.career.mapRequirementText(map.id)}`, 'warn');
-      } else {
-        this.runRewardedAd({ onReward: loan });
-      }
+    if (!this.career.isMapUnlocked(map.id)) {
+      this.hud.toast(`${map.label} requires ${this.career.mapRequirementText(map.id)}`, 'warn');
       return false;
     }
     const finishSwitch = () => {
@@ -1012,8 +1017,7 @@ export class Game {
       track('map_select', { from: this.map?.id, map: map.id });
       this.applySettings({ ...this.settings, map: map.id, ...(map.id === 'hollow' ? { timeOfDay: 'night' } : map.id === 'sakura' ? { timeOfDay: 'sunset' } : {}) });
     };
-    if (skipAd) finishSwitch();
-    else this.maybeShowMidgameAd(finishSwitch, { allowFromMenu: true });
+    this.maybeShowMidgameAd(finishSwitch, { allowFromMenu: true });
     return true;
   }
 
@@ -1241,6 +1245,7 @@ export class Game {
    *   retry: a restart of the same event, with the short CONFIG.race.retrySeconds countdown.
    */
   beginRun(modeId, options = {}) {
+    if (!this.career.isMapUnlocked(this.map.id)) return false;
     if (this.accountReloadPending) { this.reloadForAccount(); return false; }
     this.playerActed = true;
     const meeting = modeId === 'apex-meeting' ? this.apexMeeting : null;
@@ -1369,6 +1374,7 @@ export class Game {
       this.car.setQuality(getQualityPreset(this.settings.quality, this.autoQuality));
       this.prewarmShaders(cockpit);
     }
+    warmCockpit(this.renderer, this.scene, this.car.cockpit);
     if (this.roads.gates?.children.length) this.prewarmShaders(this.roads.gates);
     this.hud.setActiveRoad(this.world.lunar && mode.id === 'roam' ? null : route.roadId);
     this.hud.showRace();
@@ -1512,9 +1518,10 @@ export class Game {
     }
     next.setQuality(getQualityPreset(this.settings.quality, this.autoQuality));
     if (fresh) this.prewarmShaders(next.group);
+    old.inspectPart?.(null);
     old.model?.setBonnet?.(0);
     this.bonnetAngle = 0;
-    this.wasInspecting = false;
+    this.garageShot = null;
     this.car = next;
     this.scene.add(next.group);
     next.setHeadlights(old.headlightMode);
@@ -2822,20 +2829,24 @@ export class Game {
     if (this.state === 'menu' && this.hud.coversWorld?.()) return;
 
     // The camera starts outside during a blend. Keep the wheels and shell in view until it reaches the cabin.
-    const enteringCabin = (this.car.carId === 'gt' || this.car.carId === 'supra') && !this.cameraRig.needsSnap && this.cameraRig.blendTime < 0.72;
+    const enteringCabin = !this.cameraRig.needsSnap && this.cameraRig.blendTime < 0.55;
     this.car.setInteriorView(this.cameraRig.mode === 'cockpit' && !enteringCabin && (this.state === 'running' || this.state === 'countdown' || paused));
     state.displayUnits = this.settings.units;
     this.car.sync(state, paused ? 0 : dt, this.nitro / Math.max(1, this.nitroCapacity || 1),
       this.world.apex?.wetness ?? (this.map?.id === 'jungle' ? 1 : 0), this.apexMeeting?.service?.phase === 'service');
     if (this.state !== 'menu' && this.hud.inspectEngine) this.hud.setEngineView(false);
-    const engineOpen = this.state === 'menu' && this.hud.inspectEngine && this.hud.isGarageShowcaseActive?.()
-      && this.car.model.bonnet;
+    const garage = this.state === 'menu' && this.hud.isGarageShowcaseActive?.();
+    const engineOpen = garage && this.hud.inspectEngine && Boolean(this.car.model.bonnet);
+    const part = garage && !engineOpen && this.hud.shownCarId === this.car.carId ? this.hud.tuningFocus : null;
+    const shot = engineOpen ? 'hood' : part;
+    if (shot !== this.garageShot) {
+      if (garage) this.cameraRig.startBlend();
+      this.partOrbit.yaw = this.partOrbit.pitch = 0;
+      this.garageShot = shot;
+      this.car.inspectPart(part);
+    }
     if (this.car.model.bonnet) {
-      const target = engineOpen ? 1 : 0;
-      if (!!engineOpen !== this.wasInspecting) {
-        if (this.state === 'menu') this.cameraRig.startBlend();
-        this.wasInspecting = !!engineOpen;
-      }
+      const target = engineOpen || part === 'engine' ? 1 : 0;
       const current = this.bonnetAngle || 0;
       if (current !== target) {
         this.bonnetAngle = this.state === 'menu' ? current + clamp(target - current, -dt * 2, dt * 2) : 0;
@@ -2857,7 +2868,9 @@ export class Game {
           fov: 40, shiftRight: 0, shiftUp: aspect <= 1 ? .12 : .09,
           maxElevation: 1.12,
         });
-      } else if (this.hud.isGarageShowcaseActive?.()) {
+      } else if (part && this.hud.garageFrame) {
+        this.cameraRig.inspectPart(dt, this.car, part, this.partOrbit, this.hud.garageFrame);
+      } else if (garage) {
         if (!this.garageOrbit.dragging) this.garageOrbit.yaw += dt * 0.09;
         const baseYaw = Math.atan2(state.forward.x, -state.forward.z);
         const aspect = this.cameraRig.camera.aspect;
@@ -2881,7 +2894,7 @@ export class Game {
             shiftUp: frame.y * span - .46 - overhead * .43 + extraHeight / 2,
             pitchOffset: this.garageOrbit.pitch - .06,
           } : aspect <= 1 ? { radius: Math.max(7.5, 6.35 / aspect), shiftRight: 0, shiftUp: 0.42, fov: 52 }
-            : this.car.model.bonnet && !this.shortScreen ? { radius: 7.98, shiftRight: 1.94, shiftUp: -.748, pitchOffset: this.garageOrbit.pitch - .065 }
+            : getCar(this.car.carId).bonnet && !this.shortScreen ? { radius: 7.98, shiftRight: 1.94, shiftUp: -.748, pitchOffset: this.garageOrbit.pitch - .065 }
             : this.shortScreen ? { radius: 8.6, shiftRight: 1.12 * aspect, shiftUp: -0.62, fov: 44 } : {}),
         });
       } else {
@@ -2917,7 +2930,7 @@ export class Game {
     this.landmarks?.update?.(camera);
     this.roads.jungle?.update(camera.position);
     if (this.state !== 'replay') this.updateHud(state);
-    if (this.car.interior && !photoCamera && !paused) {
+    if (this.car.interior && !photoCamera && !paused && !input.lookBack) {
       this.car.cockpit?.rearView?.update(this.renderer, this.scene, state, dt, this.isLowQuality());
     }
     // The weekend's depth-of-field photo renders itself; everything else draws normally.

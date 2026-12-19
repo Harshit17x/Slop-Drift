@@ -4,6 +4,8 @@ import * as T from 'three';
 import { getPaint } from '../src/config.js';
 import { CARS } from '../src/vehicle/cars.js';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
+import { warmCockpit } from '../src/render/cockpitPass.js';
+import { CameraRig } from '../src/render/CameraRig.js';
 import { CarVisual } from '../src/render/CarVisual.js';
 import { CarDamage } from '../src/render/CarDamage.js';
 import { loadCarModels } from '../src/render/ModelCar.js';
@@ -134,6 +136,122 @@ for (const car of CARS) {
   step(25);
   assert.equal(motion.brake,0);
   assert.equal(driver.arms[1].hand.position.x,driver.mount.position.x+driver.radius);
+  if (cockpit.rearView) {
+    const view = cockpit.rearView;
+    const scene = new T.Scene();
+    const lamp = new T.SpotLight();
+    scene.add(visual.group, lamp);
+    const viewport = new T.Vector4(0, 0, 640, 360);
+    const scissor = new T.Vector4(15, 10, 120, 100);
+    let draws = 0, copies = 0;
+    const renderer = {
+      domElement: { width: 1280, height: 720 },
+      shadowMap: { autoUpdate: true, needsUpdate: true },
+      getRenderTarget: () => null, getPixelRatio: () => 2,
+      getViewport: out => out.copy(viewport), getScissor: out => out.copy(scissor),
+      setViewport: (x, ...args) => x.isVector4 ? viewport.copy(x) : viewport.set(x, ...args),
+      setScissor: (x, ...args) => x.isVector4 ? scissor.copy(x) : scissor.set(x, ...args),
+      getScissorTest() { return this.test; }, setScissorTest(on) { this.test = on; }, test: false,
+      render(world, camera) {
+        assert.equal(world, scene);
+        assert.ok(this.test && !this.shadowMap.autoUpdate && !this.shadowMap.needsUpdate);
+        if (camera === view.camera) {
+          assert.ok(!view.screen.visible && viewport.z * 2 === view.frame.image.width);
+        } else {
+          assert.ok(cockpit.visible && lamp.layers.test(camera.layers) && view.screen.layers.test(camera.layers));
+        }
+        draws++;
+      },
+      copyFramebufferToTexture(frame) { assert.equal(frame, view.frame); copies++; },
+    };
+    warmCockpit(renderer, scene, cockpit);
+    warmCockpit(renderer, scene, cockpit);
+    assert.equal(draws, 1, 'warm only once');
+    assert.ok(!cockpit.visible && lamp.layers.mask === 1 && view.screen.layers.mask === 1);
+    visual.setInteriorView(true);
+    const tick = (count, step) => { for (let i = 0; i < count; i++) view.update(renderer, scene, state, step, false); };
+    tick(10, 0.1);
+    assert.equal(copies, 0, 'skip the extra scene render on slow frames');
+    tick(60, dt);
+    assert.ok(copies > 0 && copies <= 12 && view.screen.material === view.feed);
+    tick(1, 0.05);
+    assert.equal(view.screen.material, view.feed, 'keep the image through an isolated slow frame');
+    tick(5, 0.1);
+    assert.equal(view.screen.material, view.glass);
+    const warn = console.warn;
+    try {
+      console.warn = () => {};
+      renderer.copyFramebufferToTexture = () => { throw new Error('copy unavailable'); };
+      tick(30, dt);
+    } finally { console.warn = warn; }
+    const afterError = draws;
+    tick(30, dt);
+    assert.ok(view.failed && view.screen.visible && view.screen.material === view.glass && draws === afterError);
+    assert.deepEqual(viewport.toArray(), [0, 0, 640, 360]);
+    assert.deepEqual(scissor.toArray(), [15, 10, 120, 100]);
+    assert.ok(!renderer.test && renderer.shadowMap.autoUpdate && renderer.shadowMap.needsUpdate);
+  }
+  // Inspect the mounted part on each real model, then return to driving with no previews attached to the shot.
+  visual.setInteriorView(false);
+  visual.setLook({rimColor:0xcccccc, chassisStage:0});
+  const {model} = visual;
+  assert.ok(model.bonnet, car.id + ' needs an opening engine cover');
+  const rear = car.id === 'gt' || car.id === 'strada';
+  const front = visual.parts.faces.find(f => f.key === 'frontRight');
+  const rig = new CameraRig({world:{heightAt:()=>0}});
+  const frame = {x:.28,y:-.05,width:.9,height:.35};
+  rig.camera.aspect = 16/9;
+  for (const slot of ['engine','tires','chassis','nitro']) {
+    visual.inspectPart(slot);
+    model.setBonnet(slot === 'engine' ? 1 : 0);
+    assert.equal(model.engineBay.visible, slot === 'engine');
+    const angle = model.bonnet.rotation.x * (rear ? -1 : 1);
+    assert.ok(slot === 'engine' ? angle > 1 : angle === 0);
+    assert.equal(front.face.visible, slot !== 'chassis');
+    rig.snap();
+    rig.inspectPart(dt, visual, slot, {yaw:0,pitch:0}, frame);
+    assert.ok(rig.camera.position.toArray().every(Number.isFinite));
+    if (slot === 'engine') {
+      // Trace the actual inspection shot. A visible bay behind an uncut shell would fail this.
+      rig.camera.updateMatrixWorld();
+      const ray = new T.Raycaster();
+      ray.setFromCamera(new T.Vector2(2*frame.x/rig.camera.aspect, -2*frame.y), rig.camera);
+      const centreMesh = () => {
+        model.updateWorldMatrix(true, true);
+        const visible = [];
+        model.traverseVisible(n => { if (n.isMesh) visible.push(n); });
+        return ray.intersectObjects(visible, false)[0]?.object;
+      };
+      const engine = centreMesh();
+      assert.ok(engine && model.engineBay.getObjectById(engine.id), car.id + ' engine must be in view');
+      assert.ok(!model.bonnet.getObjectById(engine.id));
+      model.setBonnet(0);
+      const closed = centreMesh();
+      assert.ok(closed && !model.engineBay.getObjectById(closed.id));
+      model.setBonnet(.5);
+      assert.ok(Math.abs(model.bonnet.rotation.x) < angle);
+      model.setBonnet(1);
+      assert.equal(centreMesh()?.id, engine.id, 'reuse the same engine on reopening');
+      model.setBonnet(0);
+      assert.equal(centreMesh()?.id, closed.id, 'restore the original body');
+    }
+    if (slot === 'chassis') {
+      assert.ok(visual.parts.brakePreview.visible);
+      visual.parts.setStage(2);
+      assert.ok(!visual.parts.brakePreview.visible && front.disc.visible && front.caliper.visible);
+    }
+    if (slot === 'nitro') {
+      rig.camera.updateMatrixWorld();
+      const centre = visual.nitrousStand.localToWorld(new T.Vector3(0,.44,0)).project(rig.camera);
+      assert.ok(Math.abs(centre.x * rig.camera.aspect * .5 - frame.x) < .01);
+      assert.ok(Math.abs(-centre.y * .5 - frame.y) < .01);
+    }
+  }
+  assert.ok(visual.nitrousStand.visible);
+  visual.inspectPart(null);
+  visual.setInteriorView(true);
+  visual.setInteriorView(false);
+  assert.ok(!visual.nitrousStand.visible && !visual.model.engineBay?.visible && front.face.visible);
   visual.dispose();
   console.log(car.label, 'driver and control poses passed');
 }

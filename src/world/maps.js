@@ -205,8 +205,8 @@ export const MAPS = Object.freeze({
   }),
 });
 
-// New players start on PaperRazzi (a saved map choice always wins: config.normalizeSettings).
-export const DEFAULT_MAP = 'paper';
+// Game checks saved choices and invites against the driver's career before loading.
+export const DEFAULT_MAP = 'mussoorie';
 
 export function getMap(id) {
   return MAPS[id] || MAPS[DEFAULT_MAP];

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { Scene } from 'three';
+import { tuneComparison } from '../src/ui/GarageUi.js';
 import { Career } from '../src/meta/Career.js';
 import { FEATURE_UNLOCKS, RIM_OPTIONS, SMOKE_OPTIONS, xpForLevel } from '../src/meta/catalog.js';
 import { CARS, getCar } from '../src/vehicle/cars.js';
@@ -194,11 +195,36 @@ for (const id of ['hatch','thar']) {
     const list={};
     const hud={garage:c.garage(),q:s=>s==='[data-g="upgradesList"]'?list:null,el:{querySelectorAll:()=>[]}};
     Hud.prototype.renderGarageUpgrades.call(hud,getCar(id),c.carUpgrades(id),true);
-    const effects=Array.from(list.innerHTML.matchAll(/class="sdh-upg-effect">([^<]+)</g),m=>m[1]);
+    const effects=Array.from(list.innerHTML.matchAll(/aria-pressed="(?:true|false)" title="([^"]+)"/g),m=>m[1]);
+    assert.equal((list.innerHTML.match(/class="sdh-part-svg"/g) || []).length, 4);
+    assert.equal((list.innerHTML.match(/data-act="buy-upgrade"/g) || []).length, 1);
+    assert.doesNotMatch(list.innerHTML, /VS FITTED|NaN|undefined/);
     assert.deepEqual(effects,UPGRADE_SLOTS.map(slot=>upgradeEffect(getCar(id),c.carUpgrades(id),slot.id)));
     return effects.join(' | ');
   };
   console.log(id,'cards vs fitted before',cards(before));
   for (const s of UPGRADE_SLOTS) assert.ok(before.buyUpgrade(id,s.id).ok);
   console.log(id,'cards vs fitted after reload',cards(new Career({storage:store})));
+}
+
+for (const car of CARS) {
+  for (const slot of UPGRADE_SLOTS) {
+    for (const stage of [0, 1, 2, 3]) {
+      const data = computeDynoTelemetry(car, {[slot.id]:stage}, slot.id);
+      const panel = tuneComparison(slot, data, car);
+      assert.match(panel, /<svg/);
+      if (slot.id === 'engine') assert.ok(car.engineLabel && panel.includes(car.engineLabel));
+      if (slot.id !== 'engine' || stage < 3) assert.match(panel, /Fitted/);
+      assert.doesNotMatch(panel, /NaN|undefined|Stage 4/);
+      assert.ok(panel.includes(stage === 3 ? 'Fully upgraded' : 'Stage ' + (stage+1)));
+      const rows = panel.split('<tbody>')[1].split('</tbody>')[0].match(/<tr>.*?<\/tr>/g);
+      assert.ok(rows.length >= 2);
+      for (const row of rows) assert.equal(row.split('<td>').length, stage === 3 ? 2 : 3);
+      if (slot.id === 'nitro' && !car.nitro && !stage) assert.match(panel, /None/);
+      if (slot.id === 'engine') {
+        assert.ok(panel.includes(data.now.peakHp + ' hp'));
+        if (stage < 3) assert.ok(panel.includes(data.next.peakHp + ' hp'));
+      }
+    }
+  }
 }

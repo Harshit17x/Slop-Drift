@@ -5875,11 +5875,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
     var(--marigold) 0 8px,
     #121316 8px 16px
   );
-  --tune-hatch: repeating-linear-gradient(
-    -45deg,
-    rgba(244, 241, 232, 0.05) 0 4px,
-    transparent 4px 8px
-  );
+  --tune-hatch: radial-gradient(ellipse at 12% 35%, #cee3ff14, transparent 60%);
 }
 
 /* Sub-header caution bar when Tuning tab is active */
@@ -5927,60 +5923,30 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh .sdh-garage-view.is-tuning .sdh-garage-cta-stack { margin-top: 0.45em; }
 .sdh .sdh-garage-view.is-tuning .sdh-garage-cta-stack .sdh-btn { min-height: 2.25em; font-size: 0.92em; padding: 0.3em 0.9em; }
 
-.sdh-tune-pins { display: flex; gap: .55em; margin-top: .35em; }
-.sdh-tune-pins[hidden] { display: none !important; }
-.sdh-tune-pin {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--chalk);
-  cursor: pointer;
-  pointer-events: auto;
-  text-align: left;
-  transition: transform 0.16s var(--snap), filter 0.16s ease;
-}
-.sdh-tune-pin:hover,
-.sdh-tune-pin:focus-visible { transform: translateY(-2px); outline: none; }
-.sdh-tune-pin.is-left { flex-grow: .9; }
-.sdh-tune-pin-box {
+.sdh-tune-pins {
   width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 0.08em;
   min-width: 0;
-  padding: .45em .5em;
-  border: 1px solid rgba(83, 236, 255, 0.38);
+  padding: .5em .8em;
   border-left: 3px solid var(--marigold);
-  background: linear-gradient(155deg, rgba(16, 20, 26, 0.92), rgba(9, 11, 15, 0.88));
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  background: linear-gradient(105deg, #10141bf7, #0b0f14df);
+  box-shadow: 0 4px 14px #0004;
+  font: 600 clamp(15px, min(1.4vw, 2.3vh), 23px)/1.17 var(--font-ui);
 }
-.sdh-tune-pin.is-highlighted .sdh-tune-pin-box {
-  border-color: rgba(242, 176, 30, 0.85);
-  box-shadow: 0 0 0 1px rgba(242, 176, 30, 0.4), 0 8px 24px rgba(242, 176, 30, 0.22);
-}
-.sdh-tune-pin-box small {
-  font: 700 0.64em/1 var(--font-ui);
-  letter-spacing: 0.18em;
-  color: #7eeeff;
-}
-.sdh-tune-pin-box b {
-  font: italic 800 1.38em/1 var(--font-display);
-  color: var(--chalk);
-  white-space: nowrap;
-}
-.sdh-tune-pin-sub {
-  font: 600 0.65em/1.1 var(--font-num);
-  font-style: normal;
-  color: var(--marigold);
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
+.sdh-tune-pins[hidden], .sdh .is-tuning [data-act="garage-engine"] { display: none !important; }
+.sdh-tune-heading { display: flex; align-items: center; gap: .5em; font-size: 1.12em; color: var(--marigold); }
+.sdh-tune-heading .sdh-ico { width: 1.2em; height: 1.2em; }
+.sdh-tune-stats { width: 100%; border-collapse: collapse; margin-top: .25em; }
+.sdh-tune-stats :is(td, th) { padding: .1em 0; text-align: right; white-space: nowrap; }
+.sdh-tune-stats th:first-child { text-align: left; }
+.sdh-tune-stats thead th:first-child { white-space: normal; padding-right: .35em; }
+.sdh-tune-stats thead { font-size: .8em; letter-spacing: .06em; text-transform: uppercase; color: #b7c2ce; }
+.sdh-tune-stats tbody th { font-weight: 500; color: #e7e7e4; }
+.sdh-tune-stats tbody tr { border-top: 1px solid #ffffff1f; }
+.sdh-tune-stats td { font-variant-numeric: tabular-nums; }
+.sdh-tune-stats :is(td, th):last-child { color: #7eeeff; font-weight: 700; }
+.sdh-tune-stats.is-max :is(td, th):last-child { color: var(--signal-green); }
+.sdh .sdh-light-btn.sdh-tune-view { color: var(--marigold); background: #11161ef2; }
+.sdh-tune-view .sdh-ico { margin-right: .3em; width: 1em; height: 1em; vertical-align: middle; }
 
 .sdh-tune-dyno {
   grid-column: 2;
@@ -6290,7 +6256,8 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   min-width: 0;
 }
 .sdh-upg-title {
-  font: italic 800 1.04em/1.4 var(--font-display);
+  font: italic 800 1.3em/1.1 var(--font-display);
+  text-transform: uppercase;
   letter-spacing: .02em;
   color: var(--chalk);
   white-space: normal;
@@ -6311,39 +6278,12 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh-upg-card .sdh-upg-pips i.is-on { background: var(--marigold); }
 .sdh-upg-card.is-max .sdh-upg-pips i.is-on { background: var(--signal-green); }
 
-.sdh-upg-art {
-  display: grid;
-  place-items: center;
-  height: 3.3em;
-  margin: 0.08em 0;
-  border-top: 1px solid rgba(244, 241, 232, 0.08);
-  border-bottom: 1px solid rgba(244, 241, 232, 0.08);
-  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.06) 0%, transparent 72%);
-}
-.sdh-part-svg { width: auto; height: 92%; max-width: 100%; display: block; filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.65)); }
-
-.sdh-upg-foot {
-  display: flex;
-  align-items: baseline;
-  gap: 0.45em;
-  min-width: 0;
-  padding-right: 6.2em;
-}
-.sdh-upg-stage {
-  flex: none;
-  font-size: 0.66em;
-  color: var(--marigold);
-  white-space: nowrap;
-}
-.sdh-upg-card.is-max .sdh-upg-stage { color: var(--signal-green); }
-.sdh-upg-effect {
-  min-width: 0;
-  font-size: 0.68em;
-  color: rgba(244, 241, 232, 0.78);
-  white-space: normal;
-  line-height: 1.35;
-}
-
+.sdh-upg-art { grid-area: 1 / 1 / -1 / 2; height: 4.35em; min-width: 0; }
+.sdh-part-svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 4px 5px #000a); }
+.sdh-upg-stage { color: var(--marigold); font-weight: 600; white-space: nowrap; }
+.sdh-upg-effect { min-width: 0; color: #e3e6eb; line-height: 1.12; }
+.sdh-upg-card.is-selected .sdh-preview, .sdh-upg-card:not(.is-selected) .sdh-install { display: none; }
+.sdh .sdh-upg-card :is(.sdh-upg-select,.sdh-upg-cost):focus-visible { outline: 2px solid #7eeeff; outline-offset: -3px; }
 .sdh-upg-cost {
   position: absolute;
   right: 0.55em;
@@ -6361,13 +6301,14 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 }
 .sdh-upg-cost > * { transform: skewX(var(--unslant)); }
 .sdh-upg-cost .sdh-ico { width: 0.85em; height: 0.85em; }
-.sdh-upg-cost.is-buy {
+.sdh-upg-cost.is-buy { cursor: pointer; text-transform: uppercase; }
+.sdh-upg-card.is-selected .sdh-upg-cost.is-buy {
   border-color: var(--ink);
   background: var(--marigold);
   color: var(--ink);
   box-shadow: 0 2px 10px rgba(242, 176, 30, 0.35);
 }
-.sdh-upg-cost.is-buy:hover { background: var(--chalk); }
+.sdh .sdh-upg-card .sdh-upg-cost.is-buy:hover { background: var(--chalk); color: var(--ink); }
 .sdh-upg-card.is-max .sdh-upg-cost {
   border-color: var(--signal-green);
   color: var(--signal-green);
@@ -6680,37 +6621,26 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh .sdh-forza-view .sdh-forza-canvas-wrap { display: flex; flex: 1 1 auto; min-height: 5em; }
 }
 
-/* The heading and price each get a full row. The illustration scales with
-   card width, leaving room for the complete part name and effect. */
+/* Keep the part and its install button separate on touch screens. */
 .sdh .sdh-garage-view.is-tuning .sdh-gtray {
   min-height: 0; grid-template-columns: minmax(0, 1fr); gap: 0;
-  padding: .48em .85em; margin-top: .45em;
+  padding: .45em .7em; margin-top: .4em;
 }
 .sdh .sdh-garage-upgrades .sdh-ad-cr-btn { width: auto; margin: 0 0 0 auto; min-height: 2em; font-size: .86em; }
 .sdh .sdh-upg-select {
-  display: grid; grid-template-columns: 28% minmax(0, 1fr); grid-template-rows: auto 1fr;
-  padding: .5em .65em; gap: .3em .55em; flex: 1; align-items: center;
+  display: grid; grid-template-columns: 34% minmax(0, 1fr); grid-template-rows: auto auto auto;
+  padding: .55em .65em; gap: .15em .6em; flex: 1; align-items: center;
 }
-.sdh .sdh-upg-cap { grid-column: 1 / -1; }
-.sdh .sdh-upg-art { height: 4.5em; min-width: 0; margin: 0; background: none; border: 0; }
-.sdh .sdh-part-svg { height: 100%; width: 100%; filter: drop-shadow(0 4px 6px #000a); transition: transform .25s var(--snap); }
-.sdh .sdh-upg-card:hover .sdh-part-svg { transform: scale(1.06) rotate(-2deg); }
-.sdh .sdh-upg-foot { flex-direction: column; align-items: flex-start; gap: .18em; padding: 0; line-height: 1.16; }
-.sdh-upg-part { font-weight: 600; }
-.sdh .sdh-upg-cost { position: static; justify-content: center; margin: auto .8em .5em; padding: .3em; min-height: 34px; font-size: 1.08em; }
+.sdh .sdh-upg-cost { position: static; justify-content: center; margin: auto .65em .5em; padding: .3em; min-height: 36px; font-size: 1.08em; }
 .sdh .sdh-upg-cost.is-short { border-color: #f2b01e88; color: var(--marigold); }
 .sdh .sdh-upg-card.is-max :is(.sdh-upg-stage,.sdh-upg-cost) { color: #75e594; }
 .sdh .sdh-upg-card.is-max .sdh-upg-pips i { background: #75e594; }
 .sdh .sdh-upg-cost:disabled { opacity: 1; }
 .sdh-upgrade-locked { grid-column: 1 / -1; }
-.sdh-upg-detail { display: none; }
 @media (min-width: 721px) and (min-height: 541px) and (aspect-ratio > 1/1) {
   .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-bottom { font-size: clamp(15px, min(1.3vw, 2.2vh), 21px); }
   .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-inspect { gap: .35em; }
   .sdh.sdh .sdh-garage-view.is-tuning .sdh-car-hero { font-size: clamp(25px, 3vw, 52px); }
-  .sdh .is-tuning .sdh-tune-pins { font-size: clamp(14px, 1.35vw, 21px); }
-  .sdh .is-tuning .sdh-tune-pin-box b { font-size: 1.24em; }
-  .sdh .is-tuning .sdh-tune-pin-sub { white-space: normal; }
   .sdh .is-tuning .sdh-gtab { min-height: 44px; font-size: 1.5em; }
   .sdh .is-tuning .sdh-garage-lighting { padding-inline: .3em; }
 }
@@ -6719,12 +6649,10 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh .is-tuning .sdh-garage-cta-stack { margin-top: .1em; }
   .sdh .is-tuning .sdh-garage-lighting .sdh-light-btn { padding-inline: .58em; }
 }
-@media (max-width: 1080px) {
-  .sdh .sdh-upg-select { grid-template-columns: minmax(0, 1fr); }
-  .sdh .sdh-upg-art, .sdh .sdh-upg-card .sdh-upg-pips { display: none; }
-  .sdh .is-tuning .sdh-tune-pins { gap: .25em; }
-  .sdh .is-tuning .sdh-tune-pin-box { padding: .4em .25em; }
-  .sdh .is-tuning .sdh-tune-pin-box b { font-size: 1.1em; white-space: normal; }
+@media (max-width: 1060px) {
+  .sdh .sdh-upg-card .sdh-upg-pips { display: none; }
+  .sdh .sdh-upg-select { padding: 6px; gap: 2px 6px; }
+  .sdh .sdh-garage-view.is-tuning .sdh-garage-lighting .sdh-light-btn { padding-inline: 6px; }
 }
 
 /* ==================================================================
@@ -7046,7 +6974,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh :is(.sdh-cos-label, .sdh-upg-effect, .sdh-car-sub, .sdh-light-btn, .sdh-to-copy) { font-size: max(10.5px, 0.8em) !important; }
   .sdh .sdh-car-sub span { font-size: inherit !important; }
   .sdh .sdh-credit { font-size: 9px; }
-  .sdh :is(.sdh-hub-statcol small, .sdh-hn-goal, .sdh-map-stage-status, .sdh-sm-medal small, .sdh-group-hint, .sdh-tune-pin-box small, .sdh-tune-pin-sub, .sdh-checkin-grand, .sdh-stat-row span) { font-size: max(9.5px, 0.7em) !important; }
+  .sdh :is(.sdh-hub-statcol small, .sdh-hn-goal, .sdh-map-stage-status, .sdh-sm-medal small, .sdh-group-hint, .sdh-checkin-grand, .sdh-stat-row span) { font-size: max(9.5px, 0.7em) !important; }
   /* Results */
   .sdh :is(.sdh-fin-tile small, .sdh-fin-continue small) { font-size: max(9.5px, 0.7em) !important; }
   .sdh .sdh-fin-tool span { font-size: max(10px, 0.8em) !important; }
@@ -7189,7 +7117,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh-forza-car-pill small, .sdh-map-stage-status, .sdh-sm-medal small, .sdh-stars, .sdh-sm-coin,
   .sdh-cd-day, .sdh-cd small, .sdh-rival-tier, .sdh-upg-stage, .sdh-award-tab em, .sdh-upg-cost .sdh-num,
   .sdh-streak-week small, .sdh-streak-week span, .sdh-players-list em, .sdh-cos-tag, .sdh-stage-rows dd small,
-  .sdh-group-hint, .sdh-tune-pin-box small, .sdh-tune-pin-sub, .sdh-checkin-grand, .sdh-stat-row span,
+  .sdh-group-hint, .sdh-checkin-grand, .sdh-stat-row span,
   .sdh-fin-tile small, .sdh-fin-continue small, .sdh-credit, .sdh-home-region small, .sdh-home-next small
 ) { font-size: max(13px, 0.78em) !important; }
 .sdh.sdh .sdh-home-btn kbd { font-size: max(13px, 0.36em) !important; }
@@ -7304,7 +7232,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh-forza-car-pill small, .sdh-map-stage-status, .sdh-sm-medal small, .sdh-stars, .sdh-sm-coin,
   .sdh-cd-day, .sdh-cd small, .sdh-rival-tier, .sdh-upg-stage, .sdh-award-tab em, .sdh-upg-cost .sdh-num,
   .sdh-streak-week small, .sdh-streak-week span, .sdh-players-list em, .sdh-cos-tag, .sdh-stage-rows dd small,
-  .sdh-group-hint, .sdh-tune-pin-box small, .sdh-tune-pin-sub, .sdh-checkin-grand, .sdh-stat-row span,
+  .sdh-group-hint, .sdh-checkin-grand, .sdh-stat-row span,
   .sdh-fin-tile small, .sdh-fin-continue small, .sdh-credit, .sdh-home-region small, .sdh-home-next small,
   .sdh-award-tip, .sdh-ach-xp-earned small, .sdh-mini-name, .sdh-maps-hint, .sdh-map-chip
 ) { font-size: max(14px, 0.78em) !important; }
@@ -7554,7 +7482,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh.sdh .sdh-garage-view .sdh-garage-lighting .sdh-light-btn { flex: none; min-width: 0; padding: 3px 7px; min-height: 36px; }
   .sdh.sdh .sdh-garage-view .sdh-stage-arrow { width: 41px; height: 46px; top: calc(50% + 17px); padding: 0; }
   .sdh.sdh .sdh-garage-view .sdh-stage-arrow .sdh-ico { width: 32px; height: 32px; }
-  .sdh.sdh .sdh-garage-view :is(.sdh-stage-hint,.sdh-garage-count,.sdh-garage-lockmark,.sdh-tune-banner,.sdh-tune-pins) { display: none; }
+  .sdh.sdh .sdh-garage-view :is(.sdh-stage-hint,.sdh-garage-count,.sdh-garage-lockmark,.sdh-tune-banner) { display: none; }
   .sdh .sdh-garage-bottom { min-width: 0; margin: 0; padding: 0; }
   .sdh .sdh-gtabs { padding: 0 6px; gap: 3px; overflow: visible; }
   .sdh .sdh-gtab { padding: 3px; min-height: 35px; }
@@ -7580,15 +7508,16 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh.sdh .sdh-garage-view .sdh-upgrades-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px; padding: 0; overflow: visible; }
   .sdh .sdh-upgrade-locked { grid-column: 1/-1; }
   .sdh .sdh-upg-card { min-width: 0; flex-direction: column; align-items: stretch; }
-  .sdh .sdh-upg-select { grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto; padding: 4px; gap: 3px; }
-  .sdh .sdh-upg-art, .sdh .sdh-upg-pips { display: none; }
-  .sdh .sdh-upg-cap, .sdh .sdh-upg-foot { grid-column: 1; grid-row: auto; gap: 2px; }
-  .sdh .sdh-upg-cost { margin: 0 5px 4px; min-height: 32px; padding: 3px; }
-  .sdh .sdh-upg-title { font-size: clamp(13px, 3.6vw, 17px); }
-  .sdh .sdh-upg-foot { font-size: max(14px, 1em); }
-  .sdh .sdh-garage-view.is-tuning .sdh-upg-art { display: none; }
-  .sdh .sdh-garage-view.is-tuning .sdh-upg-card .sdh-upg-pips { display: none; }
-  .sdh .sdh-garage-view.is-tuning .sdh-garage-lighting { padding-inline: 4px; }
+  .sdh .sdh-upg-cost { margin: 0 6px 5px; min-height: 34px; padding: 3px; font-size: 14px; }
+  .sdh .sdh-upg-title { font-size: clamp(15px, 3.8vw, 18px); }
+  .sdh .sdh-upg-art { height: 48px; }
+  .sdh .sdh-upg-stage { font-size: 13px !important; }
+  .sdh .sdh-upg-select { grid-template-columns: 32% minmax(0, 1fr); }
+  .sdh .sdh-tune-pins { font-size: 15px; padding: 5px 10px; }
+  .sdh .sdh-tune-stats :is(td,th) { padding: 1px 0; }
+  .sdh .is-tuning .sdh-car-sub { display: none; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-stage .sdh-garage-lighting { padding-inline: 4px; flex-wrap: wrap; justify-content: center; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-lighting .sdh-light-btn { padding-inline: 4px; font-size: 12px !important; }
 
   .sdh.sdh .sdh-forza-view:not([hidden]) { grid-template-rows: auto minmax(0, 1fr); }
   .sdh .sdh-forza-view .sdh-forza-side { display: block; padding: 0; }
@@ -7650,8 +7579,6 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh .sdh-home-foot .sdh-home-k { letter-spacing: .04em; }
   .sdh .sdh-home-view .sdh-home-foot > button { min-height: 0; padding: 5px 10px; }
   .sdh .sdh-home-view .sdh-home-foot { gap: 4px; }
-  .sdh .sdh-upg-part, .sdh .sdh-upg-effect { display: none; }
-  .sdh .sdh-upg-detail:not(:empty) { display: block; text-align: center; font-size: 14px; line-height: 1.15; }
 }
 @media (max-height: 540px) and (min-aspect-ratio: 1/1) {
   .sdh .sdh-hub-brand { display: none; }
@@ -7758,19 +7685,63 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh.sdh .sdh-garage-view.has-bonnet .sdh-garage-bottom { font-size: .78em; }
 }
 
-/* On shallow screens share the bonus and part summary row. */
+@media (min-aspect-ratio: 1/1) and (max-height: 710px) {
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-car-sub { display: none; }
+  .sdh .sdh-tune-pins { padding: .3em .6em; font-size: 15px; }
+  .sdh .sdh-tune-stats { margin-top: 1px; }
+  .sdh .sdh-tune-stats :is(td, th) { padding: 0; }
+}
+@media (max-width: 360px), (max-height: 380px) {
+  .sdh .sdh-tune-pins { padding: 3px 6px; font-size: 14px; }
+  .sdh .sdh-tune-heading { font-size: 1em; }
+  .sdh .sdh-upg-select { padding-inline: 3px; }
+  .sdh .sdh-upg-cost { font-size: 12px; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-tier { display: none; }
+}
+@media (max-height: 660px) and (max-aspect-ratio: 1/1), (max-height: 380px) {
+  .sdh.sdh .sdh-garage-view.is-tuning:not(.is-locked-car) .sdh-garage-inspect:has(.sdh-tune-pins:not([hidden])) {
+    display: grid !important; grid-template-columns: 1fr auto; align-items: center;
+  }
+  .sdh .is-tuning .sdh-tune-pins { grid-area: 2 / 1 / 3 / 3; }
+  .sdh .is-tuning .sdh-garage-cta-stack { grid-area: 1 / 2; }
+  .sdh.sdh .is-tuning .sdh-garage-go { font-size: 12px; }
+  .sdh.sdh .is-tuning .sdh-tier, .sdh .is-tuning .sdh-home-chev { display: none; }
+  .sdh .is-tuning .sdh-tune-heading { font-size: 14px; }
+  .sdh .is-tuning .sdh-tune-stats { margin: 0; }
+  .sdh .is-tuning .sdh-tune-stats :is(td, th) { padding: 0; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-lighting .sdh-light-btn { min-height: 30px; }
+}
+/* Reserve the centre of the stage for the part even on phone screens. */
 @media (max-height: 540px), (max-height: 740px) and (max-aspect-ratio: 1/1) {
-  .sdh .sdh-garage-upgrades:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .sdh .sdh-garage-upgrades .sdh-gtray-head { grid-area: 1 / 2; }
-  .sdh .sdh-garage-upgrades .sdh-upg-detail { grid-area: 1 / 1; }
-  .sdh .sdh-garage-upgrades .sdh-upgrades-list { grid-column: 1 / -1; }
+  .sdh .sdh-upg-art { height: 40px; }
+  .sdh .sdh-upg-effect { display: none; }
+  .sdh .sdh-upg-stage { font-size: 12px !important; }
+  .sdh .sdh-upg-select { grid-template-rows: auto auto; gap: 0 4px; padding: 3px 6px; }
   .sdh .sdh-garage-upgrades .sdh-ad-cr-btn { padding: 3px 7px; min-height: 30px; }
   .sdh.sdh .sdh-garage-view.is-tuning .sdh-car-hero { font-size: clamp(20px, 4vw, 29px); }
 }
 @media (max-height: 540px) and (min-aspect-ratio: 1/1) {
   .sdh .sdh-upg-title { font-size: clamp(13px, 2.35vw, 17px); }
+  .sdh .sdh-upg-stage { font-size: clamp(10px, 1.8vw, 12px) !important; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-left { max-height: 100%; overflow-y: auto; }
   .sdh .sdh-garage-view.is-tuning .sdh-garage-left { align-self: start; }
   .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-stage .sdh-garage-lighting { flex-wrap: wrap; justify-content: center; }
+}
+@media (max-height: 380px) and (min-aspect-ratio: 1/1) {
+  /* Put the optional credit offer beside the tabs so the engine stats fit above them. */
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-bottom {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center;
+  }
+  .sdh.sdh .sdh-garage-view.is-tuning :is(.sdh-gtray, .sdh-garage-upgrades:not([hidden])) { display: contents; }
+  .sdh .is-tuning .sdh-gtabs { grid-area: 1 / 1; }
+  .sdh .is-tuning .sdh-gtray-head { grid-area: 1 / 2; }
+  .sdh .is-tuning .sdh-upgrades-list { grid-column: 1 / -1; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-car-hero { font-size: 18px; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-go { min-height: 28px; font-size: 11px; }
+  .sdh .is-tuning .sdh-tune-pins { font-size: 13px; line-height: 1.05; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-car-hero::after { display: none; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-upg-art { height: 34px; }
+  .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-lighting .sdh-light-btn { min-height: 28px; padding-inline: 3px; }
 }
 @media (max-width: 375px), (max-height: 400px) {
   .sdh.sdh .sdh-garage-view.has-bonnet .sdh-garage-lighting .sdh-light-btn { padding-inline: 3px; font-size: 13px !important; }

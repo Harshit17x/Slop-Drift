@@ -40,6 +40,43 @@ check('a new driver sees the closest level unlock with XP to go', unlock && unlo
 career.profile.xp = 1e9;
 check('nothing left to unlock by level at max XP', career.nextUnlock() === null);
 
+// A saved preference or a shared event must never grant a locked region.
+{
+  const { Game } = await import('../src/core/Game.js');
+  const { saveSettings, loadSettings } = await import('../src/config.js');
+  const { resetSaveStoreForTests } = await import('../src/platform/saveStore.js');
+  const previous = globalThis.location;
+  resetSaveStoreForTests({ cloudOnly: true });
+  try {
+    const fresh = new Game(null);
+    check('new game loads Mussoorie', fresh.settings.map === 'mussoorie');
+    saveSettings({ map: 'paper', units: 'mph' });
+    globalThis.location = { href: 'https://example.org/?map=tokyo&mode=sprint&t=125' };
+    const game = new Game(null);
+    check('locked challenge and stale map preference fall back without wiping settings',
+      game.settings.map === 'mussoorie' && loadSettings().map === 'mussoorie' && game.settings.units === 'mph');
+    game.state = 'menu';
+    game.map = MAPS.mussoorie;
+    game.hud = { toast() {} };
+    check('direct travel cannot bypass a purchase', !game.selectMap('paper') && !await game.switchMap('tokyo'));
+    game.applySettings({ ...game.settings, map: 'paper' });
+    check('settings cannot grant a map trial', loadSettings().map === 'mussoorie' && !game.career.isMapUnlocked('paper'));
+    const next = game.career.nextMap();
+    game.career.addXp(next.xpToGo);
+    game.career.addCredits(next.crToGo);
+    check('the first region purchase succeeds at the required level', next.id === 'paper' && game.career.buyMap('paper').ok);
+    saveSettings({ map: 'paper' });
+    check('a locked link preserves an owned map preference', new Game(null).settings.map === 'paper');
+    globalThis.location.href = 'https://example.org/?map=paper&mode=sprint&t=125';
+    saveSettings({ map: 'mussoorie' });
+    check('a challenge on an owned map can still load it', new Game(null).settings.map === 'paper');
+  } finally {
+    if (previous === undefined) delete globalThis.location;
+    else globalThis.location = previous;
+    resetSaveStoreForTests();
+  }
+}
+
 // ---- cloud + local progress
 check('profileXp reads XP and flags unreadable saves', profileXp(JSON.stringify({ xp: 42 })) === 42 && profileXp('{broken') === -1);
 

@@ -52,7 +52,9 @@ function canvasTexture(width, height) {
   canvas.height = height;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  // Dynamic displays change up to 30 times a second. Avoid rebuilding mipmaps on every upload.
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
   return { canvas, context: canvas.getContext('2d'), texture };
 }
 
@@ -205,7 +207,7 @@ export class Cockpit extends THREE.Group {
     const seatShell = this.mat({ color: st.seatType === 'suv' ? 0x1a1a1a : st.seat, roughness: 0.6, metalness: st.cageLayout === 'rear' ? 0.3 : 0 });
     const red = this.mat({ color: st.seatAccent, roughness: 0.45, metalness: 0.2 });
     const marigold = this.mat({ color: st.wheelStripe ?? 0xf2b01e, roughness: 0.5 });
-    const mirrorGlass = this.mat({ color: 0x2a3036, roughness: 0.1, metalness: 0.6 });
+    this.mirrorGlass = this.mat({ color: 0x2a3036, roughness: 0.1, metalness: 0.6 });
     const insert = this.mat({ color: st.dashInsert ?? st.dash, roughness: 0.75 });
     if (this.styleName === 'gt') {
       fitRaceCell(this, { dash, trim, seat, seatShell, suede, cage, red, metal, pad }, canvasTexture);
@@ -300,7 +302,7 @@ export class Cockpit extends THREE.Group {
     // Rear-view mirror.
     const mirrorLift = st.uprightDash ? 0.074 : 0;
     this.add_(this.boxGeo(0.2, 0.058, 0.022, 0.0, 1.17 + mirrorLift, -0.26, -0.12), pad);
-    if (!this.rearView) this.add_(this.boxGeo(0.184, 0.044, 0.004, 0.0, 1.168 + mirrorLift, -0.247, -0.12), mirrorGlass);
+    if (!this.rearView) this.add_(this.boxGeo(0.184, 0.044, 0.004, 0.0, 1.168 + mirrorLift, -0.247, -0.12), this.mirrorGlass);
     this.add_(tube(V(0, 1.2 + mirrorLift, -0.25), V(0, 1.24 + mirrorLift, -0.2), 0.008, 6), pad);
 
     if (supra) {
@@ -1042,7 +1044,6 @@ export class Cockpit extends THREE.Group {
   }
 
   dispose() {
-    this.rearView?.target.dispose();
     this.stageKit?.removeFromParent();
     this.traverse((node) => node.geometry?.dispose());
     this.materials.forEach((material) => material !== this.paint && material !== this.stripe && material.dispose());

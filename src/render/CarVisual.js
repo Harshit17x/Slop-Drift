@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { nitrousDisplay } from './GarageParts.js';
 import { FittedParts } from './FittedParts.js';
 import { NitroJets } from './NitroJets.js';
 import { Cockpit, cockpitEye } from './Cockpit.js';
@@ -107,8 +108,9 @@ export class CarVisual {
     if (on === this.interior) return;
     this.interior = on;
     this.ensureCockpit().visible = on;
+    if (on) this.cockpit.rearView?.reset();
     for (const child of this.model.chassis.children) {
-      if (child !== this.cockpit && child !== this.model.bodyMesh && child !== this.nitroJets && child !== this.parts?.cage) child.visible = !on;
+      if (child !== this.cockpit && child !== this.model.engineBay && child !== this.model.bodyMesh && child !== this.nitroJets && child !== this.parts?.cage) child.visible = !on;
     }
     for (const pivot of this.model.wheelPivots.values()) pivot.visible = !on;
   }
@@ -232,7 +234,26 @@ export class CarVisual {
     this.model.quaternion.multiply(spinQuat);
   }
 
+  inspectPart(slot) {
+    if (this.inspectedPart === slot) return;
+    this.inspectedPart = slot;
+    this.parts?.inspectBrakes(slot === 'chassis');
+    if (slot === 'nitro' && !this.nitrousStand) {
+      this.nitrousStand = nitrousDisplay();
+      const wheel = this.model.wheelPivots.get('rearRight').position;
+      this.nitrousStand.position.set(wheel.x + .6, 0, wheel.z - .38);
+      this.model.add(this.nitrousStand);
+    }
+    if (this.nitrousStand) this.nitrousStand.visible = slot === 'nitro';
+  }
+
   dispose() {
+    this.nitrousStand?.removeFromParent();
+    this.nitrousStand?.traverse(node => {
+      node.geometry.dispose();
+      node.material.map?.dispose();
+      node.material.dispose();
+    });
     this.parts?.dispose();
     this.nitroJets.dispose();
     this.lights.dispose();

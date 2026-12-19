@@ -1,3 +1,4 @@
+import { renderInset } from './cockpitPass.js';
 import { speedValue } from '../ui/units.js';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -156,10 +157,22 @@ export function drawGT3R(cabin, state, lights, service) {
 // main view's shadow maps. Keep light count stable by clipping past the car.
 export class RearView {
   constructor(cabin, sideFace = mirrorFace) {
-    this.target = new T.WebGLRenderTarget(576, 96);
-    this.camera = new T.PerspectiveCamera(22, 6, 0.16, 360);
-    this.wait = 0;
-    const mirror = cabin.mat({ map: this.target.texture }, true);
+    this.frame = new T.FramebufferTexture(288, 48);
+    this.frame.minFilter = this.frame.magFilter = T.LinearFilter;
+    cabin.textures.push(this.frame);
+    this.camera = new T.PerspectiveCamera(22, 6, 0.16, 160);
+    this.glass = cabin.mirrorGlass;
+    // The framebuffer already contains display colours. Copy RGBA to RGBA
+    // and sample directly to avoid a second colour conversion.
+    this.feed = new T.ShaderMaterial({
+      uniforms: { frame: { value: this.frame } },
+      vertexShader: `varying vec2 vUV;
+        void main() { vUV = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform sampler2D frame;
+        varying vec2 vUV;
+        void main() { gl_FragColor = texture2D(frame, vUV); }`,
+    });
+    cabin.materials.push(this.feed);
     // A single wide render supplies all three mirrors. The camera faces +Z,
     // so the car's left side is on the right of its texture.
     const crop = (face, centre, span) => {
@@ -172,27 +185,43 @@ export class RearView {
     const toCabin = cabin.matrix.clone().invert();
     const sides = [-1, 1].map(side => crop(sideFace(side, 0.004)
       .applyMatrix4(toCabin), 0.5 - side * 0.27, 0.35));
-    this.screen = cabin.mesh(mergeGeometries([crop(centre, 0.5, 2 / 3), ...sides]), mirror);
+    this.screen = cabin.mesh(mergeGeometries([crop(centre, 0.5, 2 / 3), ...sides]), this.glass);
+    this.reset();
+  }
+
+  reset() {
+    this.screen.material = this.glass;
+    this.wait = 0.2;
+    this.age = 0;
   }
 
   update(renderer, scene, state, dt, low) {
+    // Leave the first few frames to the cabin. Fall back to the same reflective
+    // glass as the other cars if the main view is already missing 30 fps.
+    if (this.failed || !(dt > 0)) return;
+    this.age += dt;
+    if (dt > 0.035) {
+      // Keep the last image across an isolated hitch so the mirror doesn't flicker.
+      if (this.age > 0.35) this.reset();
+      return;
+    }
     this.wait -= dt;
     if (this.wait > 0) return;
-    this.wait = 1 / (low ? 8 : 16);
+    this.age = 0;
+    this.wait = 1 / (low ? 6 : 12);
     this.camera.position.set(0, 1.07, 2.32).applyQuaternion(state.quaternion).add(state.position);
     this.camera.quaternion.copy(state.quaternion);
     this.camera.rotateY(Math.PI);
     this.camera.rotateX(-0.05);
-    const previous = renderer.getRenderTarget();
-    const autoUpdate = renderer.shadowMap.autoUpdate;
     this.screen.visible = false;
     try {
-      renderer.shadowMap.autoUpdate = false;
-      renderer.setRenderTarget(this.target);
-      renderer.render(scene, this.camera);
+      this.screen.material = renderInset(renderer, scene, this.camera, this.frame) ? this.feed : this.glass;
+    } catch (error) {
+      // A failed optional mirror must never prevent the forward view from drawing.
+      this.failed = true;
+      this.reset();
+      console.warn('Rear view unavailable', error);
     } finally {
-      renderer.setRenderTarget(previous);
-      renderer.shadowMap.autoUpdate = autoUpdate;
       this.screen.visible = true;
     }
   }

@@ -517,13 +517,12 @@ export class Career {
 
   isMapOwned(mapId) {
     const gate = MAP_UNLOCKS[mapId];
-    if (!gate) return Boolean(MAPS[mapId]);
+    if (!Object.hasOwn(MAP_UNLOCKS, mapId)) return false;
     if (gate.level <= 1 && !gate.cost) return true;
     return this.profile.unlockedMaps.includes(mapId);
   }
 
   isMapUnlocked(mapId) {
-    if (this.trialMap === mapId) return true; // one visit on a test drive (Game.selectMap)
     return this.isMapOwned(mapId);
   }
 
@@ -540,7 +539,7 @@ export class Career {
   canBuyMap(mapId) {
     const map = MAPS[mapId];
     const gate = MAP_UNLOCKS[mapId];
-    if (!map || !gate) return { ok: false, reason: 'unknown-map', level: 1, cost: 0 };
+    if (!map || !Object.hasOwn(MAP_UNLOCKS, mapId)) return { ok: false, reason: 'unknown-map', level: 1, cost: 0 };
     if (this.isMapOwned(mapId)) return { ok: false, reason: 'already-unlocked', level: gate.level, cost: gate.cost || 0 };
     if (this.level < gate.level) return { ok: false, reason: 'level-too-low', level: gate.level, cost: gate.cost || 0 };
     if (this.credits < (gate.cost || 0)) return { ok: false, reason: 'insufficient-credits', level: gate.level, cost: gate.cost || 0 };
@@ -553,19 +552,9 @@ export class Career {
     const cost = check.cost || 0;
     if (cost > 0) this.profile.credits -= cost;
     this.profile.unlockedMaps.push(mapId);
-    if (this.trialMap === mapId) this.trialMap = null;
     this.announceUnlocks();
     this.save();
     return { ok: true, credits: this.profile.credits, cost };
-  }
-
-  /** Unlock a map on career when joining via a friend's party link or legacy record. */
-  grantMapAccess(mapId) {
-    if (!MAPS[mapId] || this.isMapOwned(mapId)) return false;
-    this.profile.unlockedMaps.push(mapId);
-    this.knownUnlocks.add(`map:${mapId}`);
-    this.save();
-    return true;
   }
 
   isFeatureUnlocked(featureId) {
@@ -947,7 +936,6 @@ export class Career {
       const gate = MAP_UNLOCKS[id] || { level: 1, cost: 0 };
       maps[id] = {
         unlocked: this.isMapOwned(id),
-        onTrial: this.trialMap === id,
         requirement: this.mapRequirementText(id),
         level: gate.level,
         cost: gate.cost || 0,

@@ -187,23 +187,20 @@ export const CAR_UNLOCKS = Object.freeze({
   gt: Object.freeze({ level: 15, earlyCost: 16000 }),
 });
 
-/**
- * Progression gates for world maps: each region beyond Mussoorie requires both reaching `level`
- * and paying `cost` CR to unlock (joining a friend's Party on any map always bypasses the lock).
- */
+/** Mussoorie is the starting region. Other maps require both driver level and a one-time purchase. */
 export const MAP_UNLOCKS = Object.freeze({
   mussoorie: Object.freeze({ level: 1, cost: 0 }),
-  alpine: Object.freeze({ level: 3, cost: 750 }),
-  fujimi: Object.freeze({ level: 5, cost: 1800 }),
-  tokyo: Object.freeze({ level: 7, cost: 3500 }),
-  sakura: Object.freeze({ level: 1, cost: 0 }),
-  paper: Object.freeze({ level: 1, cost: 0 }),
-  pixel: Object.freeze({ level: 1, cost: 0 }),
-  lunar: Object.freeze({ level: 1, cost: 0 }),
-  clay: Object.freeze({ level: 1, cost: 0 }),
-  jungle: Object.freeze({ level: 10, cost: 6000 }),
-  hollow: Object.freeze({ level: 12, cost: 9000 }),
-  apex: Object.freeze({ level: 15, cost: 13500 }),
+  paper: Object.freeze({ level: 3, cost: 350 }),
+  alpine: Object.freeze({ level: 5, cost: 750 }),
+  clay: Object.freeze({ level: 7, cost: 1200 }),
+  fujimi: Object.freeze({ level: 9, cost: 1800 }),
+  sakura: Object.freeze({ level: 11, cost: 2500 }),
+  tokyo: Object.freeze({ level: 13, cost: 3500 }),
+  pixel: Object.freeze({ level: 15, cost: 4300 }),
+  lunar: Object.freeze({ level: 17, cost: 5200 }),
+  jungle: Object.freeze({ level: 19, cost: 6000 }),
+  hollow: Object.freeze({ level: 21, cost: 9000 }),
+  apex: Object.freeze({ level: 23, cost: 13500 }),
 });
 
 /** Gates from older save versions; Career keeps what earlier saves had already opened. */

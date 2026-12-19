@@ -146,7 +146,7 @@ check('5 golds unlock gold rims', career.unlockedIds().has('rim:gold'));
 
 // --- car/map/feature locks, early unlock, trial car, and upgrades
 career = new Career({ storage: memoryStorage(), now });
-check('only Rally Hatch and Mussoorie unlocked at Level 1', career.isCarUnlocked('hatch') && !career.isCarUnlocked('thar') && !career.isCarUnlocked('gt') && career.isMapUnlocked('mussoorie') && !career.isMapUnlocked('tokyo'));
+check('only Rally Hatch and Mussoorie unlocked at Level 1', career.isCarUnlocked('hatch') && !career.isCarUnlocked('thar') && !career.isCarUnlocked('gt') && Object.keys(MAPS).filter(id => career.isMapUnlocked(id)).join() === 'mussoorie');
 check('features locked at Level 1 and unlock as driver levels up', !career.isFeatureUnlocked('ghosts') && !career.isFeatureUnlocked('tuning-2') && FEATURE_UNLOCKS.length >= 5);
 check('cannot pick locked car directly', career.setCosmetic('car', 'gt') === false && career.activeCarId() === 'hatch');
 career.beginRun({ modeId: 'sprint' });
@@ -715,21 +715,49 @@ const fresh = new Career({ storage: memoryStorage(), now, mapId: 'mussoorie' });
   check('a new career must earn credits before buying its first Stage 1 upgrade', fresh.credits < cheapestStage1, `${fresh.credits} CR vs ${cheapestStage1}`);
   check('one ordinary race pays meaningful credits without granting a full Stage 1 upgrade at once', ecoSummary.creditsGained >= CREDITS.finish && ecoSummary.creditsGained < cheapestStage1, `${ecoSummary.creditsGained} CR vs ${cheapestStage1}`);
 }
-check('Alpine requires Level 3 and CR before opening', (() => {
+check('Alpine requires Level 5 and CR before opening', (() => {
   if (fresh.isMapUnlocked('alpine')) return false;
-  fresh.addXp(xpForLevel(2));
+  fresh.addXp(xpForLevel(4));
   if (fresh.isMapUnlocked('alpine') || fresh.canBuyMap('alpine').reason !== 'level-too-low') return false;
-  fresh.addXp(xpForLevel(3) - fresh.profile.xp);
+  fresh.addXp(xpForLevel(5) - fresh.profile.xp);
   if (fresh.isMapUnlocked('alpine') || fresh.canBuyMap('alpine').reason !== 'insufficient-credits') return false;
   fresh.addCredits(MAP_UNLOCKS.alpine.cost, 'Test');
   const crBefore = fresh.credits;
   const bought = fresh.buyMap('alpine');
   return bought.ok && fresh.isMapUnlocked('alpine') && fresh.credits === crBefore - MAP_UNLOCKS.alpine.cost;
 })());
-check('the first race does not already unlock the second map', !eco.isMapUnlocked('alpine'), `${ecoSummary.xpGained} XP`);
-check('map ladder opens a new map at L1, L3, L5, L7, L10, L12, L15 with rising CR prices',
-  ['mussoorie', 'alpine', 'fujimi', 'tokyo', 'jungle', 'hollow', 'apex'].map((id) => MAP_UNLOCKS[id].level).join() === '1,3,5,7,10,12,15'
-  && ['alpine', 'fujimi', 'tokyo', 'jungle', 'hollow', 'apex'].every((id, i, arr) => MAP_UNLOCKS[id].cost > 0 && (i === 0 || MAP_UNLOCKS[id].cost > MAP_UNLOCKS[arr[i - 1]].cost)));
+check('finishing the first race does not bypass a region purchase', !eco.isMapUnlocked('paper'));
+{
+  const storage = memoryStorage();
+  const driver = new Career({ storage, now, mapId: 'mussoorie' });
+  const order = ['mussoorie', 'paper', 'alpine', 'clay', 'fujimi', 'sakura', 'tokyo', 'pixel', 'lunar', 'jungle', 'hollow', 'apex'];
+  check('a new region is available to buy every two levels from Mussoorie to APEX', order.length === Object.keys(MAPS).length &&
+    order.every((id, i) => MAP_UNLOCKS[id].level === 1 + 2 * i) &&
+    order.every((id, i) => i === 0 || MAP_UNLOCKS[id].cost > MAP_UNLOCKS[order[i - 1]].cost));
+  for (const id of order.slice(1)) {
+    const { level, cost } = MAP_UNLOCKS[id];
+    driver.profile.xp = xpForLevel(level) - 1;
+    driver.profile.credits = cost;
+    check(id + ' requires the full level even with enough credits',
+      driver.nextMap().id === id && driver.nextMap().xpToGo === 1 && driver.buyMap(id).reason === 'level-too-low');
+    driver.profile.xp++;
+    driver.profile.credits--;
+    check(id + ' requires credits after leveling up',
+      !driver.isMapUnlocked(id) && driver.buyMap(id).reason === 'insufficient-credits');
+    driver.profile.credits++;
+    check(id + ' costs exactly one purchase and stays open after reload',
+      driver.garage().maps[id].canBuy && driver.buyMap(id).ok && driver.credits === 0 &&
+      driver.buyMap(id).reason === 'already-unlocked' && new Career({ storage, now }).isMapUnlocked(id));
+  }
+  check('every region purchased clears the next-map prompt', driver.nextMap() === null);
+}
+{
+  const storage = memoryStorage();
+  storage.setItem('slop-drift-profile-v1', JSON.stringify({ version: 4, xp: xpForLevel(2), credits: 750, unlockedMaps: ['paper'] }));
+  const returning = new Career({ storage, now });
+  check('a level 2 driver keeps a past PaperRazzi purchase while the new Alpine level applies',
+    returning.isMapUnlocked('paper') && returning.nextMap().level === 5 && returning.buyMap('alpine').reason === 'level-too-low');
+}
 const v1 = memoryStorage();
 v1.setItem('slop-drift-profile-v1', JSON.stringify({ version: 1, xp: 900, credits: 500, medals: {} }));
 const v1c = new Career({ storage: v1, now });

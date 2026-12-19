@@ -47,6 +47,7 @@ const ERROR_TEXT = {
   full: `That party is full (${PARTY_MAX_MEMBERS} drivers).`,
   exists: 'Could not create a party. Try again.',
   offline: 'Parties need multiplayer, which this browser does not support.',
+  'map-locked': 'Unlock the party’s region in Drive Now to race here.',
   'bad-map': 'That party is on a map this version of the game does not have.',
   'bad-code': 'That is not a party code.',
   'map-failed': 'Could not load the party\'s map.',
@@ -386,10 +387,15 @@ export class PartyRace {
     this.hud.openParty?.();
   }
 
+  canDrive(mapId) {
+    return !this.meta?.career || this.meta.career.isMapUnlocked(mapId);
+  }
+
   select(modeId, mapId = null) {
     if (!this.state) return;
     if (!this.isHost) return this.hud.toast?.(OP_ERROR_TEXT['not-host'], 'warn');
     const nextMap = mapId && MAPS[mapId] ? mapId : (this.state.mapId || this.mapId);
+    if (!this.canDrive(nextMap)) return this.hud.toast?.(ERROR_TEXT['map-locked'], 'warn');
     const allowed = partyModes(nextMap);
     if (!allowed.length) return;
     const nextMode = modeId && allowed.includes(modeId) ? modeId : allowed[0];
@@ -564,13 +570,13 @@ export class PartyRace {
   }
 
   switchMap(state, info = {}) {
+    if (!this.canDrive(state.mapId)) return this.fail('map-locked');
     // In-place switch: stay connected and in the party; replay the newest party state once the map is built.
     if (typeof this.game.switchMap === 'function') {
       this.pendingParty = [state, info];
       if (this.switchingTo === state.mapId) return;
       this.switchingTo = state.mapId;
       this.hud.toast?.(`This party races on ${MAPS[state.mapId].label}. Driving there…`, 'info');
-      this.meta?.career?.grantMapAccess?.(state.mapId);
       this.status = 'connecting';
       this.pushView();
       this.game.switchMap(state.mapId).then((ok) => {
@@ -588,7 +594,6 @@ export class PartyRace {
       // without sessionStorage the player rejoins by hand
     }
     this.hud.toast?.(`This party races on ${MAPS[state.mapId].label}. Driving there…`, 'info');
-    this.meta?.career?.grantMapAccess?.(state.mapId);
     const code = this.code;
     this.leave({ quiet: true });
     this.code = code;
@@ -748,7 +753,7 @@ export class PartyRace {
       ...base,
       mapId: state.mapId,
       mapLabel: MAPS[state.mapId]?.label || state.mapId,
-      maps: Object.values(MAPS).map((m) => ({ id: m.id, label: m.label })),
+      maps: Object.values(MAPS).filter(m => this.canDrive(m.id)).map((m) => ({ id: m.id, label: m.label })),
       modeId: state.modeId,
       modeLabel: getMode(state.modeId, state.mapId).label,
       modes: this.availableModes(state.mapId),

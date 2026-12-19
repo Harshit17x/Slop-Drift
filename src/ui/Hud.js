@@ -24,7 +24,7 @@ import { isNameAllowed, NAME_PATTERN } from '../meta/nameFilter.js';
 import {
   CAR_SORT_MODES, HUB_TABS, carRatingRows,
   driveUnitSvg, eventCategoryBadge, forzaMapHubMarkup, garageHubMarkup,
-  homeHubMarkup, hubHeaderMarkup, mapSubtitleMarkup, rimShowcaseSvg, sortCars, tuningPartSvg,
+  homeHubMarkup, hubHeaderMarkup, mapSubtitleMarkup, rimShowcaseSvg, sortCars, tuneComparison, tunePartInfo, tuningPartSvg,
 } from './GarageUi.js';
 import { SIDE, TILES } from './garageTiles.js';
 import { DriftBackground } from './driftBackground.js';
@@ -495,7 +495,7 @@ export class Hud {
     /** 'all' or 'week': which board the leaderboard panel shows (MetaLayer.loadLeaderboard reads it). */
     this.lbWindow = 'all';
     this.lbNearMe = false;
-    this.hoveredUpgradeSlot = null;
+    this.tuneZoom = true;
     this.selectedUpgradeSlot = 'engine';
     this.bannerId = null;
     /** CrazyGames menu banner: Game.js manages active slot visibility via activeBannerId/onBannerVisible. */
@@ -1342,10 +1342,15 @@ export class Hud {
         case 'car-select': this.selectCarInGarage(target.dataset.car); break;
         case 'car-buy-early': this.onBuyCarEarly(this.selectedCarId()); break;
         case 'car-test-drive': this.onTestDriveCar(this.selectedCarId()); break;
+        case 'tune-view':
+          this.tuneZoom = !this.tuneZoom;
+          this.renderGarageShowcase();
+          break;
         case 'tune-focus': {
           const slot = target.dataset.slot;
           if (slot && UPGRADE_SLOTS.some((s) => s.id === slot)) {
             this.selectedUpgradeSlot = slot;
+            this.tuneZoom = true;
             if (this.garageTray !== 'upgrades') this.setGarageMode('upgrades');
             else this.renderGarageShowcase();
           }
@@ -1353,7 +1358,7 @@ export class Hud {
         }
         case 'buy-upgrade': {
           const slot = target.dataset.slot;
-          if (slot && UPGRADE_SLOTS.some((s) => s.id === slot)) this.selectedUpgradeSlot = slot;
+          if (slot !== this.selectedUpgradeSlot) break;
           this.onBuyUpgrade(this.selectedCarId(), slot);
           break;
         }
@@ -1570,25 +1575,6 @@ export class Hud {
     numberInput?.closest('.sdh-number-field')?.addEventListener('focusout', event => {
       if (!event.currentTarget.contains(event.relatedTarget)) this.cancelNumber();
     });
-    const upgList = this.q('[data-g="upgradesList"]');
-    if (upgList) {
-      const setPreviewSlot = (target) => {
-        const slot = target?.closest?.('[data-upg-slot]')?.dataset?.upgSlot || null;
-        if (slot !== this.hoveredUpgradeSlot) {
-          this.hoveredUpgradeSlot = slot;
-          const car = getCar(this.selectedCarId());
-          const entry = this.garageCarEntry(car.id);
-          this.renderGarageUpgrades(car, entry?.upgrades || this.garage?.carUpgrades?.[car.id], entry?.unlocked ?? true);
-        }
-      };
-      upgList.addEventListener('pointerover', (e) => setPreviewSlot(e.target));
-      upgList.addEventListener('focusin', (e) => setPreviewSlot(e.target));
-      upgList.addEventListener('mouseleave', () => setPreviewSlot(null));
-      upgList.addEventListener('focusout', (e) => {
-        if (!upgList.contains(e.relatedTarget)) setPreviewSlot(null);
-      });
-    }
-
     // Drag to rotate the 3D car: the garage orbits the camera, home spins the car itself.
     const bindDrag = (stage, active, move) => {
       if (!stage) return;
@@ -4032,7 +4018,7 @@ export class Hud {
     for (const tab of this.el.querySelectorAll('.sdh-forza-region')) {
       const id = tab.dataset.map;
       const mapState = this.garage?.maps?.[id];
-      const mapUnlocked = mapState ? mapState.unlocked : true;
+      const mapUnlocked = mapState?.unlocked ?? (id === DEFAULT_MAP);
       const mapLv = mapState?.level || MAP_UNLOCKS[id]?.level || 1;
       const mapCost = mapState?.cost ?? MAP_UNLOCKS[id]?.cost ?? 0;
       // Grid order: the map you are on, other open maps, the "Locked" heading, then locked maps by level.
@@ -4123,13 +4109,11 @@ export class Hud {
       }).join('');
     }
     const mapGate = this.garage?.maps?.[map.id];
-    const mapOwned = !mapGate || mapGate.unlocked;
-    const mapUnlocked = here || mapOwned;
+    const mapOwned = mapGate?.unlocked ?? (map.id === DEFAULT_MAP);
     const driverLv = this.garage?.level ?? this.profile?.level?.level ?? 1;
     const reqLv = mapGate?.level || MAP_UNLOCKS[map.id]?.level || 2;
     const reqCost = mapGate?.cost ?? MAP_UNLOCKS[map.id]?.cost ?? 0;
     const canBuyMap = Boolean(mapGate?.canBuy);
-    const onTrialHere = here && Boolean(mapGate?.onTrial);
     const rowsEl = this.q('[data-forza="rows"]');
     if (rowsEl) {
       const rows = [];
@@ -4195,7 +4179,7 @@ export class Hud {
     }
     if (startLbl) startLbl.textContent = pickOpen ? 'DRIVE STAGE' : 'LOCKED';
     if (buyBtn) {
-      const showBuy = !mapOwned && (!here || onTrialHere);
+      const showBuy = !mapOwned && !here;
       buyBtn.hidden = !showBuy;
       if (showBuy) {
         buyBtn.disabled = !canBuyMap;
@@ -4207,14 +4191,9 @@ export class Hud {
       }
     }
     if (go) {
-      // A locked map can still be visited once on a test drive (a rewarded ad on CrazyGames), like a locked car.
-      const loan = !mapOwned && this.profile?.testDriveReady !== false;
-      go.hidden = here || (!mapOwned && !loan);
-      go.disabled = !mapOwned && !loan;
-      go.classList.toggle('sdh-btn-primary', mapOwned);
-      go.innerHTML = mapUnlocked
-        ? `${ICON.car}<span>TRAVEL &amp; LOAD ${esc(map.label.toUpperCase())}</span>`
-        : `${ICON.play}<span>TEST DRIVE · 1 VISIT${this.profile?.rewardAccess === 'ad' ? ' (AD)' : ' (FREE)'}</span>`;
+      go.hidden = here || !mapOwned;
+      go.disabled = !mapOwned;
+      go.innerHTML = `${ICON.car}<span>TRAVEL &amp; LOAD ${esc(map.label.toUpperCase())}</span>`;
     }
   }
 
@@ -4489,7 +4468,7 @@ export class Hud {
     const tray = GARAGE_TRAYS.includes(mode) ? mode : 'paint';
     const changed = tray !== this.garageTray;
     if (changed && this.inspectEngine) this.setEngineView(false);
-    if (changed) this.hoveredUpgradeSlot = null;
+    if (changed) this.tuneZoom = true;
     this.garageTray = tray;
     this.garageMode = tray === 'upgrades' ? 'upgrades' : 'customize';
     const isTuning = tray === 'upgrades';
@@ -4686,6 +4665,7 @@ export class Hud {
       // A different car: its name and stat bars sweep in (Hud.replayAnim, hud.css .is-swap).
       if (this.shownCarId) this.replayAnim(this.q('.sdh-garage-view'));
       this.shownCarId = car.id;
+      this.tuneZoom = true;
       const engine = this.q('[data-act="garage-engine"]');
       if (engine) engine.hidden = !car.bonnet;
       this.q('.sdh-garage-view')?.classList.toggle('has-bonnet', Boolean(car.bonnet));
@@ -4727,9 +4707,6 @@ export class Hud {
     }
     const customTitle = this.q('[data-g="customTitle"]');
     if (customTitle) customTitle.textContent = `CUSTOMIZING · ${car.label.toUpperCase()}`;
-    const upgradesTitle = this.q('[data-g="upgradesTitle"]');
-    if (upgradesTitle) upgradesTitle.textContent = `TUNING · ${car.label.toUpperCase()}`;
-
     const tierEl = this.q('[data-g="tier"]');
     if (tierEl) {
       tierEl.textContent = cls.code.charAt(0);
@@ -4809,10 +4786,10 @@ export class Hud {
 
     const statsEl = this.q('[data-g="stats"]');
     if (statsEl) {
-      const hoverSlot = this.hoveredUpgradeSlot || (this.garageTray === 'upgrades' ? this.selectedUpgradeSlot : null);
-      const stage = hoverSlot ? (carUpgrades[hoverSlot] || 0) : MAX_UPGRADE_STAGE;
-      const previewRatings = unlocked && hoverSlot && stage < MAX_UPGRADE_STAGE
-        ? effectiveCarRatings(car, { ...carUpgrades, [hoverSlot]: stage + 1 })
+      const previewSlot = this.garageTray === 'upgrades' ? this.selectedUpgradeSlot : null;
+      const stage = previewSlot ? (carUpgrades?.[previewSlot] || 0) : MAX_UPGRADE_STAGE;
+      const previewRatings = unlocked && previewSlot && stage < MAX_UPGRADE_STAGE
+        ? effectiveCarRatings(car, { ...carUpgrades, [previewSlot]: stage + 1 })
         : null;
       const previewRows = previewRatings ? carRatingRows({ ...car, ratings: previewRatings }) : null;
       statsEl.innerHTML = carRatingRows({ ...car, ratings }).map((row, idx) => {
@@ -4846,7 +4823,14 @@ export class Hud {
       }
     }
 
-    if (this.garageTray === 'upgrades') this.renderGarageUpgrades(car, carUpgrades, unlocked);
+    const tuning = this.garageTray === 'upgrades';
+    this.tuningFocus = tuning && this.tuneZoom ? (unlocked ? this.selectedUpgradeSlot : 'engine') : null;
+    const viewToggle = this.q('[data-act="tune-view"]');
+    viewToggle.hidden = !tuning;
+    if (!viewToggle.hidden) viewToggle.innerHTML = this.tuneZoom ? `${ICON.shrink} FULL CAR` : `${ICON.expand} ZOOM IN`;
+    const hint = this.q('[data-garage-stage] .sdh-stage-hint');
+    hint.textContent = this.tuningFocus ? 'DRAG TO INSPECT' : 'DRAG TO ROTATE 360°';
+    if (tuning) this.renderGarageUpgrades(car, carUpgrades, unlocked);
     else for (const key of ['tuneBanner', 'tunePins']) this.q(`[data-g="${key}"]`).hidden = true;
 
     const duEl = this.q('[data-g="driveUnit"]');
@@ -4922,8 +4906,6 @@ export class Hud {
     const driverLv = this.garage?.level ?? this.profile?.level?.level ?? 1;
     const u = upgrades || { engine: 0, tires: 0, nitro: 0, chassis: 0 };
     const selectedSlot = UPGRADE_SLOTS.some((s) => s.id === this.selectedUpgradeSlot) ? this.selectedUpgradeSlot : 'engine';
-    const previewSlot = this.hoveredUpgradeSlot || selectedSlot;
-    const detail = this.q('[data-g="upgradeDetail"]');
     const adReady = Boolean(this.garage?.adCredits?.ready && this.garage?.rewardedReady !== false);
     if (adReady) for (const btn of this.el.querySelectorAll('[data-act="garage-ad-credits"]')) {
       btn.querySelector('span').textContent = '+100 CR' + (this.profile?.rewardAccess === 'ad' ? ' (AD)' : ' (FREE)');
@@ -4931,36 +4913,16 @@ export class Hud {
     const earlyCost = CAR_UNLOCKS[car.id]?.earlyCost || 0;
 
     if (pinsEl && isTuning && carUnlocked) {
-      const { now, next } = computeDynoTelemetry(car, u, previewSlot);
-      const set = (key, text) => { const el = pinsEl.querySelector(`[data-tune="${key}"]`); if (el) el.textContent = text; };
-      const change = (stat, digits = 0) => {
-        const value = now[stat].toFixed(digits);
-        return next && next[stat] !== now[stat] ? `${value} → ${next[stat].toFixed(digits)}` : value;
-      };
-      const chassis = previewSlot === 'chassis';
-      const nitro = previewSlot === 'nitro';
-      set('left', chassis ? 'WEIGHT' : 'TYRE GRIP');
-      set('grip', chassis ? `${change('massKg')} KG` : `${change('grip', 2)}μ`);
-      set('lock', chassis ? `BRAKE ${change('brakeForceN')} N` : `LOCK ${change('lockDeg')}°`);
-      set('right', nitro ? 'NITROUS' : 'EST. POWER');
-      set('power', nitro ? `${change('nitroTank')} TANK` : `${change('peakHp')} HP`);
-      set('torque', nitro ? `BOOST ${change('nitroThrustPct')}%` : `${formatInt(now.peakTorqueNm)} NM · ${(now.redlineRpm / 1000).toFixed(1)}K RPM`);
-      for (const [side, slot] of [['left', chassis ? 'chassis' : 'tires'], ['right', nitro ? 'nitro' : 'engine']]) {
-        const pin = pinsEl.querySelector(`.sdh-tune-pin.is-${side}`);
-        pin.classList.toggle('is-highlighted', previewSlot === slot);
-        pin.dataset.slot = slot;
-        pin.title = UPGRADE_SLOTS.find(s => s.id === slot).summary;
+      const slot = UPGRADE_SLOTS.find(s => s.id === selectedSlot);
+      const content = tuneComparison(slot, computeDynoTelemetry(car, u, selectedSlot), car);
+      if (pinsEl._content !== content) {
+        pinsEl.innerHTML = content;
+        pinsEl._content = content;
       }
-    }
-
-    if (detail) {
-      const slot = UPGRADE_SLOTS.find(s => s.id === previewSlot);
-      const part = slot.stages[u[slot.id] || 0];
-      detail.textContent = !carUnlocked ? '' : part ? `${part.label} vs fitted · ${upgradeEffect(car, u, slot.id)}` : `${slot.label} · Maximum spec fitted`;
     }
     if (!list) return;
     if (!carUnlocked) {
-      list.innerHTML = `<div class="sdh-upgrade-locked">Unlock <b>${esc(car.label)}</b> first (${formatInt(earlyCost)} CR) to install parts.</div>`;
+      list.innerHTML = `<div class="sdh-upgrade-locked"><b>${esc(car.engineLabel)}</b><br>Unlock <b>${esc(car.label)}</b> first (${formatInt(earlyCost)} CR) to install parts.</div>`;
       list._renderKey = '';
       for (const btn of this.el.querySelectorAll('[data-act="garage-ad-credits"]')) {
         btn.hidden = !(adReady && earlyCost > credits);
@@ -4985,6 +4947,8 @@ export class Hud {
         const selected = card.dataset.upgSlot === selectedSlot;
         card.classList.toggle('is-selected', selected);
         card.querySelector('.sdh-upg-select').setAttribute('aria-pressed', String(selected));
+        const button = card.querySelector('.sdh-upg-cost');
+        button.dataset.act = selected ? 'buy-upgrade' : 'tune-focus';
       }
       return;
     }
@@ -4999,30 +4963,27 @@ export class Hud {
       const disabled = maxed || lvBlocked || crBlocked;
       const isSelected = slot.id === selectedSlot;
       const pips = slot.stages.map(({ stage: n }) => `<i class="${stage >= n ? 'is-on' : ''}"></i>`).join('');
-      const btnLabel = maxed ? 'MAXED' : lvBlocked ? `LV ${next.level}` : crBlocked ? `COST · ${formatInt(next.cost)} CR` : `UPGRADE · ${formatInt(next.cost)} CR`;
-      const cardTitle = slot.id === 'nitro' ? 'NITROUS (N2O)'
-        : slot.id === 'tires' ? 'TIRES & ANGLE'
-          : slot.label.toUpperCase();
-      const stageTag = `STAGE ${stage}/${MAX_UPGRADE_STAGE}`;
+      const { title, benefit } = tunePartInfo(slot.id);
+      const stageTag = maxed ? `Stage ${stage}` : stage ? `Stage ${stage} → ${stage + 1}` : 'Stock → Stage 1';
+      const cost = next ? `${formatInt(next.cost)} CR` : '';
+      const action = maxed ? 'Fully fitted' : lvBlocked ? `Lv ${next.level} · ${cost}` : crBlocked
+        ? `${cost} · ${formatInt(next.cost - credits)} short` : cost;
       const effectText = upgradeEffect(car, u, slot.id);
-      const part = next || slot.stages[stage - 1];
-      const priceHint = crBlocked && !lvBlocked ? ` · ${formatInt(next.cost - credits)} CR short` : '';
       return `
         <div class="sdh-upg-card${isSelected ? ' is-selected' : ''}${maxed ? ' is-max' : ''}${!disabled ? ' is-ready' : ''}" data-upg-slot="${esc(slot.id)}">
-          <button type="button" class="sdh-upg-select" data-act="tune-focus" data-slot="${esc(slot.id)}" aria-pressed="${isSelected}">
+          <button type="button" class="sdh-upg-select" data-act="tune-focus" data-slot="${slot.id}" aria-pressed="${isSelected}" title="${esc(effectText)}">
+            <span class="sdh-upg-art">${tuningPartSvg(slot.id, stage)}</span>
             <span class="sdh-upg-cap">
-              <b class="sdh-upg-title">${esc(cardTitle)}</b>
+              <b class="sdh-upg-title">${title}</b>
               <span class="sdh-upg-pips" aria-label="Stage ${stage} of ${MAX_UPGRADE_STAGE}">${pips}</span>
             </span>
-            <span class="sdh-upg-art">${tuningPartSvg(slot.id, stage)}</span>
-            <span class="sdh-upg-foot">
-              <small class="sdh-upg-stage sdh-num">${esc(stageTag)}${next ? ' · VS FITTED' : ''}</small>
-              <span class="sdh-upg-part">${esc(part.label)}</span>
-              <span class="sdh-upg-effect">${esc(effectText)}</span>
-            </span>
+            <span class="sdh-upg-effect">${maxed ? 'Fully upgraded' : benefit}</span>
+            <span class="sdh-upg-stage">${stageTag}</span>
           </button>
-          <button type="button" class="sdh-upg-cost${!disabled ? ' is-buy' : ''}${crBlocked && !lvBlocked ? ' is-short' : ''}" data-act="buy-upgrade" data-slot="${esc(slot.id)}" aria-label="${esc(slot.label)} · ${esc(btnLabel + priceHint)}"${disabled ? ' disabled' : ''}>
-            ${lvBlocked ? ICON.lock : ''}<span class="sdh-num">${esc(btnLabel)}</span>
+          <button type="button" class="sdh-upg-cost${!disabled ? ' is-buy' : ''}${crBlocked && !lvBlocked ? ' is-short' : ''}"
+            data-act="${isSelected ? 'buy-upgrade' : 'tune-focus'}" data-slot="${slot.id}"${disabled ? ' disabled' : ''}>
+            ${maxed ? ICON.check : lvBlocked ? ICON.lock : ''}
+            <span>${disabled ? '' : '<b class="sdh-install">Install · </b><b class="sdh-preview">Preview · </b>'}${action}</span>
           </button>
         </div>`;
     }).join('');

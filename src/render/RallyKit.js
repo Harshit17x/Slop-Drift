@@ -21,6 +21,7 @@ export async function loadRallyKit(loader) {
     textures.loadAsync(new URL('../assets/cars/rally-tyre-normal.png', import.meta.url).href),
   ]);
   template = gltf.scene;
+  splitBonnetVents(template);
   template.traverse(node => {
     if (node.isMesh) surface.set(node.material.name, node.material);
   });
@@ -29,6 +30,34 @@ export async function loadRallyKit(loader) {
   rubber.colorSpace = THREE.SRGBColorSpace;
   rubberNormal = normal;
   for (const map of [rubber, rubberNormal]) map.wrapS = THREE.RepeatWrapping;
+}
+
+// StageExterior batches the eight slats and their steel lips with the rest of the car.
+// Split just their indices once at load time. All instances retain the shared vertex buffers.
+function splitBonnetVents(root) {
+  const exterior = root.getObjectByName('StageExterior');
+  if (!exterior) return;
+  const vents = new THREE.Group();
+  vents.name = 'RallyVents';
+  exterior.traverse(node => {
+    if (!node.isMesh || !['Rally_Carbon', 'Rally_Steel'].includes(node.material.name)) return;
+    const g = node.geometry;
+    if (!g.index) return;
+    const pos = g.attributes.position;
+    const fixed = [], moving = [];
+    for (let i = 0; i < g.index.count; i += 3) {
+      const a = g.index.getX(i);
+      const z = pos.getZ(a);
+      const onLid = z > -1.56 && z < -1.08 && Math.abs(pos.getX(a)) < .7 && pos.getY(a) > .74;
+      (onLid ? moving : fixed).push(a, g.index.getX(i+1), g.index.getX(i+2));
+    }
+    if (!moving.length) return;
+    const part = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(g.attributes)) part.setAttribute(name, attr);
+    vents.add(new THREE.Mesh(part.setIndex(moving), node.material));
+    g.setIndex(fixed);
+  });
+  root.add(vents);
 }
 
 // Instances share immutable template geometry and maps, while garage fades and lighting own their materials.

@@ -12,6 +12,16 @@ export function cameraModesFor(world) {
   return DIORAMA_MAPS.includes(world?.config?.map) ? [...CAMERA_MODES, 'diorama'] : CAMERA_MODES;
 }
 
+// Look into the opening, above the fixed rear wing on the GT3.
+const ENGINE_VIEWS = {
+  gt:     { y: .92, z:  1.25, yaw: 2.77, elevation: 1.13, width: 1.85, height: 1.32 },
+  strada: { y: .82, z:  1.23, yaw: 2.78, elevation: .88, width: 1.84, height: 1.34 },
+  thar:   { y: 1.16,z: -1.37, yaw: .32, elevation: .86, width: 2.1, height: 1.48 },
+  tokyo:  { y: .8,  z: -1.4,  yaw: .32, elevation: .8, width: 2.08, height: 1.5 },
+  raijin: { y: .84, z: -1.51, yaw: .32, elevation: .81, width: 2.08, height: 1.5 },
+  default:{ y: .87, z: -1.48, yaw: .32, elevation: .76, width: 2.23, height: 1.56 },
+};
+
 const MODE_LABELS = Object.freeze({ chase: 'CHASE', far: 'FAR', hood: 'HOOD', cockpit: 'COCKPIT', diorama: 'DIORAMA' });
 const UP = new THREE.Vector3(0, 1, 0);
 const ROLL_AXIS = new THREE.Vector3(0, 0, 1);
@@ -128,6 +138,7 @@ export class CameraRig {
     this.lookPitch = 0;
     this.blendTime = 1;
     this.blendFromPosition = new THREE.Vector3();
+    this.lastCarPosition = new THREE.Vector3();
     this.blendFromQuaternion = new THREE.Quaternion();
     this.interiorQuaternion = new THREE.Quaternion();
     this.needsSnap = true;
@@ -141,7 +152,7 @@ export class CameraRig {
   setMode(mode) {
     if (!cameraModesFor(this.world).includes(mode) || mode === this.mode) return;
     this.mode = mode;
-    this.startBlend();
+    this.startBlend(true);
   }
 
   cycle() {
@@ -150,7 +161,8 @@ export class CameraRig {
   }
 
   /** Ease from wherever the camera is now into whatever it is asked to show next. */
-  startBlend() {
+  startBlend(followCar = false) {
+    this.blendFollowsCar = followCar;
     this.resetMotion();
     this.blendFromPosition.copy(this.camera.position);
     this.blendFromQuaternion.copy(this.camera.quaternion);
@@ -208,6 +220,12 @@ export class CameraRig {
     const lookBack = Boolean(input?.lookBack);
     const freeLook = input?.freeLook?.active ? input.freeLook : null;
     const snap = this.needsSnap;
+    // Carry the start of a driving camera transition with the car. At 100 km/h
+    // a fixed world-space blend would leave the eye metres behind the seat.
+    if (!snap && this.blendFollowsCar && this.blendTime < 1) {
+      this.blendFromPosition.sub(this.lastCarPosition).add(state.position);
+    }
+    this.lastCarPosition.copy(state.position);
     // Ease back along the orbit after release, including when looking behind the car.
     const recenter = snap ? 0 : Math.exp(-9 * dt);
     this.lookYaw = freeLook ? freeLook.x : this.lookYaw * recenter;
@@ -463,6 +481,58 @@ export class CameraRig {
       shiftUp: portrait ? 1.1 : 0.1,
       fov: portrait ? 52 : 38,
     });
+  }
+
+  /** Aim at the real part in model space. The stage is the clear rectangle between the UI controls. */
+  inspectPart(dt, car, slot, orbit, frame) {
+    const { model, carId } = car;
+    const point = showcaseLook;
+    let yaw, elevation, width, height;
+    if (slot === 'engine') {
+      const view = ENGINE_VIEWS[carId] || ENGINE_VIEWS.default;
+      point.set(0, view.y, view.z);
+      ({ yaw, elevation, width, height } = view);
+    } else if (slot === 'nitro') {
+      point.copy(car.nitrousStand.position);
+      point.y += .44;
+      yaw = 1.8;
+      elevation = .18;
+      width = .94;
+      height = 1.06;
+    } else {
+      const wheel = model.wheelPivots.get('frontRight');
+      const brake = slot === 'chassis';
+      point.copy(wheel.position).add(model.wheels.get('frontRight').position);
+      point.x += .1;
+      yaw = brake ? 1.55 : 1.02;
+      elevation = brake ? .08 : .21;
+      width = brake ? .88 : 1.3;
+      height = brake ? .74 : 1.02;
+    }
+    model.localToWorld(point);
+    const angle = yaw + orbit.yaw;
+    const pitch = clamp(elevation + orbit.pitch, .06, 1.13);
+    // Stay near the car on small screens so trackside props can't obscure the part.
+    const span = Math.min(6.8, Math.max(width / frame.width, height / frame.height));
+    const radius = Math.min(4.8, span / (2 * Math.tan(39 * Math.PI / 360)));
+    const fov = 2 * Math.atan(span / (2 * radius)) * 180 / Math.PI;
+    // Offset the aim as well as the eye, keeping the part centred regardless of the tray height.
+    const flat = Math.cos(pitch);
+    position.set(Math.sin(angle) * flat, Math.sin(pitch), -Math.cos(angle) * flat)
+      .applyQuaternion(model.quaternion).multiplyScalar(radius).add(point);
+    showcaseFwd.subVectors(point, position).normalize();
+    showcaseRight.crossVectors(showcaseFwd, UP).normalize();
+    showcaseUp.crossVectors(showcaseRight, showcaseFwd);
+    const shift = showcaseRight.multiplyScalar(-frame.x * span).addScaledVector(showcaseUp, frame.y * span);
+    position.add(shift);
+    target.copy(point).add(shift);
+    // The tray can move the optical centre downwards on short screens.
+    const clearance = this.world.heightAt(position.x, position.z, point.y) + .25 - position.y;
+    if (clearance > 0) position.y += clearance;
+    lookMatrix.lookAt(position, target, UP);
+    desiredQuaternion.setFromRotationMatrix(lookMatrix);
+    this.shake = 0;
+    this.finish(dt, fov);
   }
 
   /** Hero 3/4 garage framing: keeps the car cleanly on the right-center stage clear of left stats & bottom cards. */

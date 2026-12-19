@@ -558,6 +558,25 @@ test('PartyRace: quitting mid-race is a DNF; late joiners wait; refused joins sh
   race.dispose();
 });
 
+test('PartyRace: a locked region cannot be selected or granted by an invite', () => {
+  const hud = fakeHud();
+  const net = fakeNet();
+  const game = { state: 'menu', mode: { id: 'sprint' }, settings: { map: 'mussoorie' } };
+  const meta = { career: { isMapUnlocked: id => id === 'mussoorie' } };
+  const race = new PartyRace({ game, net, hud, meta, mapId: 'mussoorie' });
+  try {
+    hud.onPartyCreate();
+    net.emit(lobby(['me#1', 'guest'], 'mussoorie', 'sprint'));
+    eq(race.view().maps.map(m => m.id), ['mussoorie'], 'only owned maps are offered');
+    hud.onPartySelect(null, 'tokyo');
+    assert(!net.sent.some(msg => msg.op === 'select'), 'locked host selection refused');
+    net.emit(lobby(['guest', 'me#1'], 'tokyo', 'sprint'));
+    assert(race.error === 'map-locked' && race.mapId === 'mussoorie', 'invite cannot grant access');
+  } finally {
+    race.dispose();
+  }
+});
+
 test('PartyRace: a party on another map stores the code and switches the map', async () => {
   const store = new Map();
   globalThis.sessionStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
@@ -679,7 +698,7 @@ test('PartyRace: DNF/paused results open forced results, host migration updates 
       beginRun(modeId) { this.state = 'countdown'; this.session = { mode: { id: modeId }, hud: { progress: 0 } }; return true; },
       enterMenu() { this.state = 'menu'; this.session = null; },
     };
-    const meta = { career: { activeCarId: () => 'gt' } };
+    const meta = { career: { activeCarId: () => 'gt', isMapUnlocked: () => true } };
     const race = new PartyRace({ game, net, hud, meta, mapId: 'mussoorie' });
 
     // Join as non-host initially.

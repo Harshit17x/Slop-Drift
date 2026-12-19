@@ -177,6 +177,7 @@ export class FittedParts {
     this.cageMaterial = new T.MeshStandardMaterial({ vertexColors: true, metalness: .21, roughness: .43 });
     for (const [key,wheel] of model.wheels) {
       const pivot = model.wheelPivots.get(key);
+      const brakeStart = this.stockBrakes.length;
       // Each imported face can be several independent primitives (hub, ring, bolts).
       wheel.traverse(node => {
         if (!node.isMesh) return;
@@ -194,6 +195,7 @@ export class FittedParts {
         } else node.visible = false;
       });
       for (const child of pivot.children) if (child !== wheel) this.stockBrakes.push(child);
+      if (key === 'frontRight') this.frontBrakes = this.stockBrakes.slice(brakeStart);
       const side = pivot.position.x < 0 ? -1 : 1;
       const offset = side * this.fit.face[key.startsWith('front') ? 0 : 1];
       const mount = (parent,name) => {
@@ -206,7 +208,7 @@ export class FittedParts {
         parent.add(root);
         return root;
       };
-      this.faces.push({hub: mount(wheel,'FittedHub'), upright: mount(pivot,'BrakeUpright')});
+      this.faces.push({key, hub: mount(wheel,'FittedHub'), upright: mount(pivot,'BrakeUpright')});
     }
     for (const { node,pivot } of this.fixedCalipers || []) pivot.attach(node);
   }
@@ -282,9 +284,31 @@ export class FittedParts {
       this.model.chassis.add(this.cage);
     }
     if (this.cage) this.cage.visible = ceramic;
+    if (this.inspecting) this.inspectBrakes(true);
+  }
+
+  // Expose the front brake assembly for inspection, leaving the tyre in place.
+  inspectBrakes(show) {
+    const front = this.faces.find(f => f.key === 'frontRight');
+    if (!front?.face) return;
+    this.inspecting = show;
+    // Stage 2+ already has an exposed rotor and six-pot caliper. For stock wheels
+    // the rotor is missing or baked into the alloy, so use the steel assembly.
+    const stock = !(this.stage >= 2);
+    for (const node of this.frontBrakes) node.visible = stock && !show;
+    if (show && stock && !this.brakePreview) {
+      const group = new T.Group();
+      group.add(new T.Mesh(rotor(false), this.brakeMaterial), new T.Mesh(caliper(), this.brakeMaterial));
+      group.position.x = .31;
+      front.upright.add(group);
+      this.brakePreview = group;
+    }
+    front.face.visible = !show;
+    if (this.brakePreview) this.brakePreview.visible = show && stock;
   }
 
   dispose() {
+    this.brakePreview?.children.forEach(mesh => mesh.geometry.dispose());
     for (const f of this.faces) { f.hub.removeFromParent(); f.upright.removeFromParent(); }
     this.cage?.removeFromParent();
     for (const item of [this.cage?.geometry,this.shape,this.caliper,this.rotor,
