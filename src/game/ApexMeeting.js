@@ -4,7 +4,6 @@ import { neonLevel } from '../config.js';
 import { saveStore } from '../platform/saveStore.js';
 import {ApexService,boxFor} from './apexSport.js';
 import {daylight} from './apexDaylight.js';
-import {getCar} from '../vehicle/cars.js';
 import {ApexSound} from '../audio/ApexSound.js';
 import {ApexSpray} from '../render/ApexSpray.js';
 import {loadLocalGhost,saveLocalGhost} from '../ghost/ghostStore.js';
@@ -149,7 +148,7 @@ export class ApexMeeting{
     this.resetResolution();this.baseDpr=g.renderer.getPixelRatio();this.pixelScale=1;this.windowFrames=0;this.windowTime=0;
     this.clockStage=0;g.world.apex.wetness=this.sky==='drying'?.9:0;
     this.gt=this.custom && this.handling.value==='gt';
-    if (this.gt) g.vehicle.setTuning(getCar('gt').tuning);
+    if (this.gt) g.applyActiveVehicleTuning(true);
     const race=this.custom && ['race','cup'].includes(this.sessionType) || mode.id==='circuit';
     const qualify=this.custom && this.sessionType==='qualify';
     this.grid.start((race||qualify) && !party?(this.custom?Number(this.entries.value):3):0,this.custom?Number(this.level.value):.98,race && this.format.value==='weekend'?this.gridOrder:null);

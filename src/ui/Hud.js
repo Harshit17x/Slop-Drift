@@ -497,6 +497,7 @@ export class Hud {
     this.lbNearMe = false;
     this.tuneZoom = true;
     this.selectedUpgradeSlot = 'engine';
+    this.tunePreviewStage = null;
     this.bannerId = null;
     /** CrazyGames menu banner: Game.js manages active slot visibility via activeBannerId/onBannerVisible. */
     this.onBannerVisible = () => {};
@@ -797,6 +798,7 @@ export class Hud {
                 <span class="sdh-pedal sdh-pedal-gas"><i></i></span>
               </div>
             </div>
+            <div class="sdh-fitted" role="img" hidden></div>
             <div class="sdh-nitro"><span class="sdh-k">${ICON.nitro}<span>N₂O</span></span><div class="sdh-nitro-bar"><i></i></div></div>
           </div>
         </section>
@@ -970,6 +972,9 @@ export class Hud {
       nitroOff: new Flag(this.q('.sdh-nitro'), 'is-off'),
       nitroCharge: new Flag(this.q('.sdh-nitro'), 'is-charging'),
       boosting: new Flag(this.q('.sdh-speedo'), 'is-boost'),
+      accelerating: new Flag(this.q('.sdh-fitted'), 'is-pulling'),
+      sliding: new Flag(this.q('.sdh-fitted'), 'is-sliding'),
+      braking: new Flag(this.q('.sdh-fitted'), 'is-braking'),
       loadingBar: new Style(this.q('.sdh-loading-bar i'), 'transform'),
       loadingLabel: new Text(this.q('.sdh-loading-label')),
       loadingPct: new Text(this.q('.sdh-loading-pct')),
@@ -1342,6 +1347,14 @@ export class Hud {
         case 'car-select': this.selectCarInGarage(target.dataset.car); break;
         case 'car-buy-early': this.onBuyCarEarly(this.selectedCarId()); break;
         case 'car-test-drive': this.onTestDriveCar(this.selectedCarId()); break;
+        case 'tune-compare': {
+          if (this.garageTray !== 'upgrades' || target.dataset.slot !== this.selectedUpgradeSlot) break;
+          this.tuneZoom = true;
+          this.tunePreviewStage = Number(target.dataset.stage) || null;
+          this.renderGarageShowcase();
+          if (!target.isConnected) this.q(`[data-act="tune-compare"][data-stage="${target.dataset.stage}"]`)?.focus({preventScroll:true});
+          break;
+        }
         case 'tune-view':
           this.tuneZoom = !this.tuneZoom;
           this.renderGarageShowcase();
@@ -1349,6 +1362,7 @@ export class Hud {
         case 'tune-focus': {
           const slot = target.dataset.slot;
           if (slot && UPGRADE_SLOTS.some((s) => s.id === slot)) {
+            this.tunePreviewStage = null;
             this.selectedUpgradeSlot = slot;
             this.tuneZoom = true;
             if (this.garageTray !== 'upgrades') this.setGarageMode('upgrades');
@@ -1969,6 +1983,7 @@ export class Hud {
     const id = HUB_TABS.some((t) => t.id === tab) ? tab : 'home';
     const from = this.sub && this.screen === 'menu' ? this.sub : this.hubTab;
     if (id !== 'garage' && this.inspectEngine) this.setEngineView(false);
+    if (id !== 'garage' && id !== 'settings') this.tunePreviewStage = null;
     if (from !== id || id === 'home') this.playTabTransition(id, from);
     // The gear opens over the garage. Keep even a locked test-drive preview
     // in place when adjusting its lighting or the graphics preset.
@@ -3382,6 +3397,27 @@ export class Hud {
     if (was && !this.driving) this.releaseNotifications(reason);
   }
 
+  // Read installed stages once per setup change. Garage comparisons never update this row.
+  setFittedUpgrades(upgrades, hasNitro) {
+    const row = this.q('.sdh-fitted');
+    row.hidden = !UPGRADE_SLOTS.some(({ id }) => upgrades[id]);
+    if (row.hidden) {
+      row.replaceChildren();
+      row.removeAttribute('aria-label');
+      return;
+    }
+    const labels = [];
+    row.innerHTML = UPGRADE_SLOTS.map(({ id }) => {
+      const { title, icon, short } = tunePartInfo(id);
+      const stage = upgrades[id];
+      const absent = id === 'nitro' && !hasNitro;
+      const part = stage ? 'Stage ' + stage + ' ' + short[stage-1] : absent ? 'Not fitted' : 'Stock';
+      labels.push(title + ' ' + part);
+      return `<span data-kit="${id}" class="${stage ? 'is-fitted' : ''}">${ICON[icon]}<b>${stage ? 'S' + stage : absent ? '–' : '0'}</b></span>`;
+    }).join('');
+    row.setAttribute('aria-label', labels.join(', '));
+  }
+
   releaseNotifications(reason) {
     let held = this.heldNotify.splice(0);
     // The finish ticket shows the level bar and the medal big: no second copy. Achievements, unlocks and the
@@ -4642,11 +4678,27 @@ export class Hud {
     if (!button) return;
     this.inspectEngine = Boolean(open && getCar(this.selectedCarId()).bonnet);
     this.q('.sdh-garage-view')?.classList.toggle('is-engine-open', this.inspectEngine);
-    this.q('[data-act="garage-rev"]').hidden = !this.inspectEngine;
+    this.syncGarageRev();
     button.textContent = this.inspectEngine ? 'CLOSE HOOD' : 'ENGINE';
     button.classList.toggle('is-on', this.inspectEngine);
     button.setAttribute('aria-pressed', String(this.inspectEngine));
     button.title = this.inspectEngine ? 'Close hood' : 'Open hood and inspect engine';
+  }
+
+  syncGarageRev() {
+    const button = this.q('[data-act="garage-rev"]');
+    const inspecting = this.inspectEngine || this.tuningFocus === 'engine';
+    const id = this.selectedCarId();
+    const fitted = this.garageCarEntry(id)?.upgrades ?? this.garage?.carUpgrades?.[id];
+    const stage = this.tuningFocus === 'engine' ? this.tunePreviewStage : null;
+    this.garageRevStage = inspecting ? (stage ?? fitted?.engine ?? 0) : null;
+    button.hidden = !inspecting;
+    if (!inspecting) return;
+    const build = this.garageRevStage ? 'S' + this.garageRevStage : 'STOCK';
+    button.textContent = 'REV ' + build;
+    button.title = 'Hear the ' + (stage ? 'preview' : 'fitted') + ' engine and exhaust';
+    button.setAttribute('aria-label', button.title + ', ' + build);
+    button.classList.toggle('is-preview', Boolean(stage));
   }
 
   syncGarageLightsButton() {
@@ -4665,6 +4717,7 @@ export class Hud {
       // A different car: its name and stat bars sweep in (Hud.replayAnim, hud.css .is-swap).
       if (this.shownCarId) this.replayAnim(this.q('.sdh-garage-view'));
       this.shownCarId = car.id;
+      this.tunePreviewStage = null;
       this.tuneZoom = true;
       const engine = this.q('[data-act="garage-engine"]');
       if (engine) engine.hidden = !car.bonnet;
@@ -4825,6 +4878,11 @@ export class Hud {
 
     const tuning = this.garageTray === 'upgrades';
     this.tuningFocus = tuning && this.tuneZoom ? (unlocked ? this.selectedUpgradeSlot : 'engine') : null;
+    // A purchase promotes the preview to fitted. Never carry it into another part or car.
+    const fittedStage = carUpgrades?.[this.selectedUpgradeSlot] || 0;
+    if (!this.tuningFocus || !unlocked || fittedStage >= MAX_UPGRADE_STAGE ||
+        this.tunePreviewStage !== fittedStage + 1) this.tunePreviewStage = null;
+    this.syncGarageRev();
     const viewToggle = this.q('[data-act="tune-view"]');
     viewToggle.hidden = !tuning;
     if (!viewToggle.hidden) viewToggle.innerHTML = this.tuneZoom ? `${ICON.shrink} FULL CAR` : `${ICON.expand} ZOOM IN`;
@@ -4914,7 +4972,7 @@ export class Hud {
 
     if (pinsEl && isTuning && carUnlocked) {
       const slot = UPGRADE_SLOTS.find(s => s.id === selectedSlot);
-      const content = tuneComparison(slot, computeDynoTelemetry(car, u, selectedSlot), car);
+      const content = tuneComparison(slot, computeDynoTelemetry(car, u, selectedSlot), car, this.tunePreviewStage);
       if (pinsEl._content !== content) {
         pinsEl.innerHTML = content;
         pinsEl._content = content;
@@ -4963,7 +5021,7 @@ export class Hud {
       const disabled = maxed || lvBlocked || crBlocked;
       const isSelected = slot.id === selectedSlot;
       const pips = slot.stages.map(({ stage: n }) => `<i class="${stage >= n ? 'is-on' : ''}"></i>`).join('');
-      const { title, benefit } = tunePartInfo(slot.id);
+      const { title, parts } = tunePartInfo(slot.id);
       const stageTag = maxed ? `Stage ${stage}` : stage ? `Stage ${stage} → ${stage + 1}` : 'Stock → Stage 1';
       const cost = next ? `${formatInt(next.cost)} CR` : '';
       const action = maxed ? 'Fully fitted' : lvBlocked ? `Lv ${next.level} · ${cost}` : crBlocked
@@ -4977,7 +5035,7 @@ export class Hud {
               <b class="sdh-upg-title">${title}</b>
               <span class="sdh-upg-pips" aria-label="Stage ${stage} of ${MAX_UPGRADE_STAGE}">${pips}</span>
             </span>
-            <span class="sdh-upg-effect">${maxed ? 'Fully upgraded' : benefit}</span>
+            <span class="sdh-upg-effect">${maxed ? 'Fully upgraded' : parts[stage]}</span>
             <span class="sdh-upg-stage">${stageTag}</span>
           </button>
           <button type="button" class="sdh-upg-cost${!disabled ? ' is-buy' : ''}${crBlocked && !lvBlocked ? ' is-short' : ''}"
@@ -5292,6 +5350,8 @@ export class Hud {
   /** @param {import('../core/contracts.js').CareerEvent} event Queued: one card at a time. */
   notify(event) {
     if (!event || !event.title) return;
+    // The live fitted label and highlighted hardware confirm an install without covering the engine.
+    if (event.slotId && this.garageTray === 'upgrades' && this.isGarageShowcaseActive()) return;
     if (this.driving) {
       this.heldNotify.push(event);
       if (this.heldNotify.length > 30) this.heldNotify.shift();
@@ -5551,6 +5611,9 @@ export class Hud {
     v.nitroCharge.set(boost > (this.lastBoost ?? boost) + 0.001);
     this.lastBoost = boost;
     v.boosting.set(Boolean(f.boosting));
+    v.accelerating.set(f.throttle > .2);
+    v.sliding.set(f.drift?.active);
+    v.braking.set(f.brake > .1);
     // The touch N2O button shows its own tank, since the meter is hidden on phones.
     const tank = Math.round(boost / 5);
     if (tank !== this.touchTank) {

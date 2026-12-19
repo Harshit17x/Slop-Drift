@@ -668,7 +668,7 @@ export class Career {
     this.profile.upgrades[carId] = current;
     this.profile.credits -= next.cost;
     this.profile.stats.upgradesBought = (this.profile.stats.upgradesBought || 0) + 1;
-    this.events.push({ type: 'unlock', title: `${getCar(carId).label}: ${next.label}`, detail });
+    this.events.push({ type: 'unlock', slotId, title: `${getCar(carId).label}: ${next.label}`, detail });
     this.checkStatAchievements();
     if (UPGRADE_SLOTS.every((s) => current[s.id] >= MAX_UPGRADE_STAGE)) this.trigger('max-tune');
     this.save();

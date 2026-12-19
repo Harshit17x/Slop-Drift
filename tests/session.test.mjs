@@ -4,9 +4,12 @@
 import { Game } from '../src/core/Game.js';
 import { Career } from '../src/meta/Career.js';
 import { CREDITS, XP } from '../src/meta/catalog.js';
+import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { DriftScorer } from '../src/vehicle/DriftScorer.js';
 import { NEAR_MISS_BONUS } from '../src/game/Traffic.js';
 import { RaceSession } from '../src/game/RaceSession.js';
+import { applyCarUpgrades } from '../src/vehicle/upgradeTuning.js';
+import { upgradeSound } from '../src/audio/upgradeSound.js';
 import { AudioEngine } from '../src/audio/AudioEngine.js';
 import {
   SAMPLE_RMS, centroid, cycleHz, firingHz, harmonicShare, pulseSeries, resolveSynth, spoolTarget, synthWaves, unevenness,
@@ -415,13 +418,15 @@ function scoringGame() {
   // Run the game's normal scoring, traffic and session ordering without rendering or audio.
   const game = Object.assign(Object.create(Game.prototype), {
     world, session, career, drift, mode: session.mode, state: 'running', carId: 'hatch',
-    controls: {}, vehicle: { step: () => car, velocity: { multiplyScalar() {} } },
+    controls: {}, input: {}, vehicle: new Vehicle({world}),
     scenery: {}, courseClips: [], courseTraps: [], nitro: 0, hud: { toast() {} }, cameraRig: {},
     damage: { powerFactor: 1, steerPull: 0, update() {} }, effects: { emit() {} },
-    audio: { update() {} }, audioFlags: {}, netExtras: {}, checkStuck() {},
+    audio: { update() {}, setProfile() {} }, audioFlags: {}, netExtras: {}, checkStuck() {},
     meta: { frame: career.trackFrame.bind(career), sessionEvent: career.onSessionEvent.bind(career) },
     finish(result) { this.state = 'finished'; career.finishRun(result); },
   });
+  game.applyActiveVehicleTuning();
+  game.vehicle.step = () => car;
   function step(degrees) {
     const angle = degrees * Math.PI / 180;
     car.velocity.x = 45 * Math.sin(angle);
@@ -430,6 +435,34 @@ function scoringGame() {
   }
   return { game, session, drift, career, run, step };
 }
+
+test('saved build drives input, HUD and boost, then restores after a fixed-spec event', () => {
+  const { game, career } = scoringGame();
+  const stages = { engine: 2, tires: 1, nitro: 3, chassis: 2 };
+  let buttons, row, look;
+  game.input.setNitroAvailable = enabled => { buttons = enabled; };
+  game.hud.setFittedUpgrades = (u, enabled) => { row = { ...u, enabled }; };
+  game.car = { setLook: parts => { look = parts; } };
+  game.carId = 'supra';
+  career.profile.upgrades.supra = stages;
+  game.applyActiveVehicleTuning();
+  const own = game.vehicle.tuning;
+  assert(buttons && row.enabled && row.engine === 2 && row.tires === 1 && row.nitro === 3 && row.chassis === 2);
+  assert(own.nitro.capacity === 160 && own.nitro.enabled);
+  game.nitro = 100;
+  game.updateRunning(.1, { throttle:1, brake:0, steer:0, boost:true });
+  assert(game.controls.boost && game.nitro === 99);
+  game.applyActiveVehicleTuning(true);
+  assert(game.audioProfile === carSound('gt'), 'spec event uses the stock GT sound');
+  assert(!buttons && !row.enabled && !row.nitro && !look.nitroStage && !look.engineStage);
+  assert(!game.vehicle.tuning.nitro.enabled);
+  game.updateRunning(.1, { throttle:1, brake:0, steer:0, boost:true });
+  assert(!game.controls.boost && game.nitro === 99);
+  game.applyActiveVehicleTuning();
+  assert(game.audioProfile === upgradeSound(CARS.find(c => c.id === 'supra'), stages), 'saved sound restored');
+  assert(buttons && row.enabled && look.nitroStage === 3 && look.engineStage === 2);
+  assert(game.vehicle.tuning.mass === own.mass && game.vehicle.tuning.nitro.forceMultiplier === own.nitro.forceMultiplier);
+});
 
 test('last-step flip reaches Career before finish, excluding a straight near miss', () => {
   const { game, session, drift, career, run, step } = scoringGame();
@@ -853,6 +886,53 @@ test('cars: per-car extras match the hardware', () => {
   assert(tokyo.n2o.wet && !hatch.n2o.wet && !strada.n2o.wet, 'wet vs dry kit');
 });
 
+test('each engine kit changes induction and exhaust while preserving the car’s firing pattern', () => {
+  for (const car of CARS) {
+    const stock = car.sound;
+    const before = JSON.stringify(stock);
+    const builds = [0, 1, 2, 3].map(engine => upgradeSound(car, { engine }));
+    assert(builds[0] === stock, car.id + ' stock sound');
+    assert(new Set(builds.map(p => p.synth.exhaust[0])).size === 4, car.id + ' distinct pipe resonances');
+    assert(new Set(builds.map(p => p.synth.pulse[1])).size === 4, car.id + ' distinct high RPM pulse widths');
+    for (const [engine, p] of builds.entries()) {
+      assert(p.synth.firing === stock.synth.firing && p.synth.stagger === stock.synth.stagger, car.id);
+      assert(p.whine === stock.whine && p.fires === stock.fires, car.id + ' drivetrain preserved');
+      assert(upgradeSound(car, { engine, tires: 2, chassis: 3 }) === p, 'wheel kits leave the engine alone');
+      if (car.id === 'gt') assert(Boolean(p.turbo) === (engine >= 2), 'GT adds turbo at Stage 2');
+      if (car.id === 'thar') assert(p.bov === 'chuff' && p.clatter && !p.crackle && !p.afterfire, 'diesel');
+      const kits = [1, 2, 3].map(nitro => upgradeSound(car, { engine, nitro }));
+      assert(kits.every(kit => kit.synth === p.synth), 'nitrous leaves the underlying engine unchanged');
+      const [dry, dual, direct] = kits.map(kit => kit.n2o);
+      assert(!dry.dual && dual.dual && direct.dual && direct.wet && !dual.wet);
+      assert(dry.hiss < dual.hiss && dual.hiss < direct.hiss && dry.roar < dual.roar && dual.roar < direct.roar);
+    }
+    assert(JSON.stringify(stock) === before, car.id + ' stock sound unchanged');
+  }
+});
+
+test('garage rev uses preview redline and sound without changing the fitted build', () => {
+  for (const car of CARS) {
+    const fitted = { engine: 1, nitro: 2 };
+    const preview = { ...fitted, engine: 2 };
+    let voice;
+    const game = Object.assign(Object.create(Game.prototype), {
+      state: 'menu', carId: car.id, car: { carId: car.id, model: {} },
+      vehicle: { tuning: applyCarUpgrades(car, fitted) }, settings: { engineVolume: 1 },
+      hud: { shownCarId: car.id, garageRevStage: 2, isGarageShowcaseActive: () => true },
+      audio: { volume: 1, setProfile(p) { voice = p; }, update() {}, silence() {}, unlock() {} },
+    });
+    game.startGarageRev();
+    game.updateGarageRev(.2, true);
+    assert(voice === upgradeSound(car, preview), car.id + ' preview voice');
+    assert(game.garageRev.rpmMax === applyCarUpgrades(car, preview).drivetrain.redlineRpm);
+    game.hud.garageRevStage = 1;
+    game.updateGarageRev(.1, true);
+    assert(game.garageRev === null, 'switching stages stops the rev');
+    game.syncEngineProfile();
+    assert(voice === upgradeSound(car, fitted) && game.vehicle.tuning.upgrades.engine === 1, car.id + ' fitted voice');
+  }
+});
+
 test('engineSynth: turbo spool and gear whine', () => {
   assert(spoolTarget(1000, 1, [1300, 2700]) === 0, 'no boost below threshold');
   near(spoolTarget(2700, 1, [1300, 2700]), 1, 1e-9, 'full boost');
@@ -881,7 +961,23 @@ test('AudioEngine: per-car profiles drive the synth layer without per-frame node
     assert((await audio.unlock()) === true, 'unlocked');
     const g = audio._g;
     assert(audio._synthOn && g.oscLow.wave && g.oscHigh.wave, 'gt waves loaded on unlock');
-    for (const id of ['hatch', 'gt', 'thar', 'tokyo', 'strada', 'supra']) {
+    for (const car of CARS) {
+      for (const engine of [1, 2, 3]) {
+        const profile = upgradeSound(car, { engine });
+        const rpmMax = applyCarUpgrades(car, { engine }).drivetrain.redlineRpm;
+        audio.silence();
+        audio.setProfile(profile);
+        const built = counts.nodes;
+        for (let i = 0; i < 20; i++) {
+          audio._update(1/60, { rpm: rpmMax * .7, rpmMax, gear: 3, throttle: 1, speed: 25 }, {});
+        }
+        assert(counts.nodes === built, car.id + ' steady revs reuse the graph');
+        assert(g.intakeAir.gain.value > 0 && g.synthLevel.gain.value > 0, car.id + ' upgraded intake and exhaust');
+        near(g.synthPeak.frequency.value, profile.synth.exhaust[0], 1e-9, car.id + ' fitted pipe');
+      }
+    }
+    audio.silence();
+    for (const { id } of CARS) {
       const sound = carSound(id);
       audio.setProfile(sound);
       assert(audio._synthOn, `${id} synth on`);

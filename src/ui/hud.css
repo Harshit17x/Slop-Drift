@@ -4527,6 +4527,28 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh-race .sdh-pedal { width: 3px; height: 2em; border-radius: 2px; background: rgba(255, 255, 255, 0.14); }
 .sdh-race .sdh-tach { gap: 2px; margin-top: 0.45em; }
 .sdh-race .sdh-tach i { height: 0.42em; background: rgba(255, 255, 255, 0.16); transition: background 0.08s linear; }
+/* Fitted stages, in the same order as the garage. Keep the road clear in every view. */
+.sdh-fitted:not([hidden]) {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: .14em;
+  font: italic 700 max(.84em, 12px)/1 var(--font-hud);
+}
+.sdh-fitted span {
+  display: flex; gap: .24em; align-items: center; justify-content: center;
+  padding: .22em 0; background: rgba(10,15,23,.78); color: #b5b9c2;
+  border-bottom: 2px solid #7c8593; clip-path: polygon(9% 0,100% 0,91% 100%,0 100%);
+}
+.sdh-fitted .sdh-ico { width: 1.16em; height: 1.16em; flex: none; stroke-width: 2; }
+.sdh-fitted .is-fitted { border-color: var(--marigold); color: var(--marigold); }
+.sdh-fitted .is-fitted b { color: var(--stage-ink, #fff); font-weight: 700; }
+.sdh-fitted.is-pulling [data-kit="engine"].is-fitted,
+.sdh-fitted.is-sliding [data-kit="tires"].is-fitted,
+.sdh-speedo.is-boost [data-kit="nitro"].is-fitted,
+.sdh-fitted.is-braking [data-kit="chassis"].is-fitted {
+  background: var(--marigold); color: #15171c; --stage-ink: #15171c; text-shadow: none;
+}
+.sdh.sdh--touch .sdh-fitted { font-size: max(.78em, 10px); }
+.sdh.is-calm .sdh-fitted:not([hidden]) + .sdh-nitro { opacity: 1; }
+.sdh-race .sdh-nitro.is-off { display: none; }
 .sdh-race .sdh-nitro { display: flex; align-items: center; gap: 0.5em; margin-top: 0.35em; }
 .sdh-race .sdh-nitro .sdh-k { display: inline-flex; align-items: center; gap: 0.24em; font-size: 0.72em; letter-spacing: 0.12em; color: #7cc4ff; }
 .sdh-race .sdh-nitro .sdh-ico { width: 1.25em; height: 1.25em; filter: drop-shadow(0 0 4px rgba(124, 196, 255, 0.5)); }
@@ -5935,6 +5957,22 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh-tune-pins[hidden], .sdh .is-tuning [data-act="garage-engine"] { display: none !important; }
 .sdh-tune-heading { display: flex; align-items: center; gap: .5em; font-size: 1.12em; color: var(--marigold); }
 .sdh-tune-heading .sdh-ico { width: 1.2em; height: 1.2em; }
+.sdh-tune-compare { display: flex; gap: 4px; pointer-events: auto; }
+.sdh-tune-compare button {
+  display: flex; align-items: center; justify-content: center; gap: .3em; min-height: 2em;
+  flex: 1 0 auto; padding: .24em .4em; cursor: pointer; border: 1px solid #73829688;
+  background: #1b222d; color: #e7ebf0; font: 700 1em/1.1 var(--font-ui); white-space: nowrap;
+}
+.sdh-tune-compare .sdh-ico { width: 1em; height: 1em; vertical-align: -.15em; }
+.sdh-tune-compare button:last-child { color: #7eeeff; border-color: #7eeeff88; }
+.sdh-tune-compare button[aria-pressed="true"] {
+  background: var(--marigold); color: #0d1016; border-color: transparent;
+}
+.sdh-tune-compare button:last-child[aria-pressed="true"] { background: #7eeeff; color: #0d1016; }
+.sdh-tune-compare button:hover, .sdh-tune-compare button:focus-visible { outline: 1px solid #fff; }
+@media (max-height: 420px) and (orientation: landscape) {
+  .sdh-tune-compare button { padding: .18em .15em; font-size: 12px; }
+}
 .sdh-tune-stats { width: 100%; border-collapse: collapse; margin-top: .25em; }
 .sdh-tune-stats :is(td, th) { padding: .1em 0; text-align: right; white-space: nowrap; }
 .sdh-tune-stats th:first-child { text-align: left; }
@@ -5944,7 +5982,11 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh-tune-stats tbody tr { border-top: 1px solid #ffffff1f; }
 .sdh-tune-stats td { font-variant-numeric: tabular-nums; }
 .sdh-tune-stats :is(td, th):last-child { color: #7eeeff; font-weight: 700; }
-.sdh-tune-stats.is-max :is(td, th):last-child { color: var(--signal-green); }
+.sdh-tune-stats.is-max :is(td, th):last-child { color: #82efb1; }
+.sdh .sdh-garage-view .sdh-garage-lighting [data-act="garage-rev"] {
+  color: var(--marigold); border-color: currentColor; background: #11161ef2;
+}
+.sdh .sdh-garage-view .sdh-garage-lighting [data-act="garage-rev"].is-preview { color: #7eeeff; }
 .sdh .sdh-light-btn.sdh-tune-view { color: var(--marigold); background: #11161ef2; }
 .sdh-tune-view .sdh-ico { margin-right: .3em; width: 1em; height: 1em; vertical-align: middle; }
 

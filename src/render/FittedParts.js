@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { tyreCoat } from './RallyKit.js';
+import { compoundGeometry, compoundMaterial } from './TunedTyres.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -107,31 +109,46 @@ export function wheelFace(style, centerLock) {
   return finish();
 }
 
-function rotor(ceramic) {
+function rotor(stage) {
   const { add, finish } = batch();
-  const radius = ceramic ? .815 : .78;
-  add(disk(radius,.063,-.389,48),ceramic ? 0x757981 : 0xbfc2c4);
-  add(disk(.37,.085,-.347,24),0x353840);
-  ring(10,a => add(disk(.022,.016,-.30,6).translate(0,.307,0).rotateX(a),0xbfc2c4));
+  const radius = [.66,.69,.78,.815][stage];
+  const ceramic = stage === 3;
+  add(disk(radius,.063,-.389,64),[0x939da8,0xc3cad1,0xd9dfe3,0x545c68][stage]);
+  for (const r of [.398,radius-.024]) add(lip(r,.006,-.356),ceramic ? 0x9199a2 : 0x757f8a);
+  add(disk(.37,.085,-.347,36),stage ? 0x343c49 : 0x606670);
+  add(disk(.193,.108,-.323,24),0x858d98);
+  add(disk(.117,.116,-.31,24),0x1a2028);
+  ring(5,a => add(disk(.029,.062,-.25,6).translate(0,.163,0).rotateX(a),0xd3dbe4));
+  ring(10,a => add(disk(.022,.016,-.30,6).translate(0,.307,0).rotateX(a),stage ? 0xd6dbe2 : 0x454d57));
   if (ceramic) {
-    ring(21, a => {
+    ring(24, a => {
       for (let j = 0; j < 3; j++)
-        add(disk(.022,.009,-.355,6).translate(0,.486 + .113*j,0).rotateX(a+j*.061),0x202025);
+        add(disk(.023,.009,-.355,8).translate(0,.486 + .113*j,0).rotateX(a+j*.061),0x10141b);
     });
-  } else {
-    ring(14,a => add(new T.BoxGeometry(.007,.265,.012).rotateX(.52).translate(-.356,.59,0).rotateX(a),0x55585c));
+  } else if (stage) {
+    ring(stage===1 ? 8 : 16,a => add(new T.BoxGeometry(.007,stage===1 ? .205 : .3,.017)
+      .rotateX(.52).translate(-.356,stage===1 ? .552 : .59,0).rotateX(a),0x55585c));
   }
   return finish();
 }
 
-function caliper() {
+function caliper(stage) {
   const { add, finish } = batch();
-  add(new RoundedBoxGeometry(.138,.755,.253,1,.062).translate(-.274,0,.628),0xc32519);
-  for (const y of [-.214,0,.214]) {
-    add(disk(.102,.043,-.20,12).translate(0,y,.632),0xf2341c);
-    add(disk(.06,.022,-.181,12).translate(0,y,.632),0xa21e13);
+  const height = [.42,.54,.755,.78][stage];
+  const offset = [.548,.567,.628,.653][stage];
+  const color = [0x535c66,0xe5771e,0xe62a17,0xffbf18][stage];
+  const edge = [0x363b42,0x973b12,0x941806,0xbb6808][stage];
+  // Pad edges extend beyond the bridge. The opposite pistons sit behind the disc.
+  add(new RoundedBoxGeometry(.06,height+.083,.19,1,.019).translate(-.322,0,offset-.035),
+    stage===1 ? 0xf9c469 : 0x161921);
+  add(new RoundedBoxGeometry(.14,height,.244,1,.048).translate(-.265,0,offset),color);
+  const pistons = stage===0 ? [0] : stage===1 ? [-.118,.118] : [-.214,0,.214];
+  for (const y of pistons) {
+    for (const x of [-.20,-.465]) add(disk(.099,.052,x,20).translate(0,y,offset),edge);
+    add(disk(.071,.023,-.172,20).translate(0,y,offset),color);
+    add(disk(.022,.014,-.155,6).translate(0,y,offset),0x282e38);
   }
-  add(new T.BoxGeometry(.016,.52,.035).translate(-.195,0,.534),0xffe8c4);
+  add(new T.BoxGeometry(.017,height*.77,.029).translate(-.187,0,offset-.092),stage===3 ? 0x242833 : 0xffefd5);
   return finish();
 }
 
@@ -172,20 +189,23 @@ export class FittedParts {
     this.id = id;
     this.faces = [];
     this.stockBrakes = [];
+    this.brakes = new Map();
+    this.compounds = new Map();
+    this.hiddenRubber = new T.MeshBasicMaterial({visible:false});
     this.rimMaterial = new T.MeshStandardMaterial({ vertexColors: true });
-    this.brakeMaterial = new T.MeshStandardMaterial({ vertexColors: true, metalness: .46, roughness: .4 });
+    this.brakeMaterial = new T.MeshStandardMaterial({ vertexColors: true, metalness: .46, roughness: .4, emissive: 0xffb42e, emissiveIntensity: 0 });
     this.cageMaterial = new T.MeshStandardMaterial({ vertexColors: true, metalness: .21, roughness: .43 });
     for (const [key,wheel] of model.wheels) {
       const pivot = model.wheelPivots.get(key);
+      const rubber = [];
       const brakeStart = this.stockBrakes.length;
       // Each imported face can be several independent primitives (hub, ring, bolts).
       wheel.traverse(node => {
         if (!node.isMesh) return;
-        if (id === 'hatch') {
-          if (node.material === model.rimMaterial) node.visible = false;
+        if (id === 'hatch' ? node.material !== model.rimMaterial : STOCK_TYRES.test(node.material.name)) {
+          rubber.push({node,material:node.material});
           return;
         }
-        if (STOCK_TYRES.test(node.material.name)) return;
         if (STOCK_DISCS.test(node.material.name)) this.stockBrakes.push(node);
         else if (node.material.name === 'Thar_Brake_Caliper') {
           // The source model baked this caliper into the rotating wheel.
@@ -208,7 +228,7 @@ export class FittedParts {
         parent.add(root);
         return root;
       };
-      this.faces.push({key, hub: mount(wheel,'FittedHub'), upright: mount(pivot,'BrakeUpright')});
+      this.faces.push({key, rubber, hub: mount(wheel,'FittedHub'), upright: mount(pivot,'BrakeUpright')});
     }
     for (const { node,pivot } of this.fixedCalipers || []) pivot.attach(node);
   }
@@ -246,72 +266,123 @@ export class FittedParts {
     if (this.tint) this.rimMaterial.emissive.copy(this.tint).multiplyScalar(night ? .105 : .068);
   }
 
+  setTyreStage(stage) {
+    if (this.tyreStage === stage) return;
+    this.tyreStage = stage;
+    if (stage && !this.compounds.has(stage)) {
+      const material = compoundMaterial(stage);
+      const geometries = this.fit.face.map((width, axle) => {
+        const pivot = this.model.wheelPivots.get(axle ? 'rearRight' : 'frontRight');
+        return compoundGeometry(stage,this.fit.rim,pivot.userData.restY,width);
+      });
+      // Reuse the rally car's per-wheel mud values, including when returning from a preview.
+      const materials = new Map();
+      for (const {key} of this.faces) {
+        const coat = this.model.tyreCoats?.get(key);
+        const rubber = coat && key !== 'frontRight' ? material.clone() : material;
+        if (coat) tyreCoat(rubber,coat);
+        materials.set(key,rubber);
+      }
+      this.compounds.set(stage,{materials,geometries});
+    }
+    const compound = this.compounds.get(stage);
+    for (const f of this.faces) {
+      // Some GLBs parent the hub and stock disc to the rubber mesh. Keep its children visible.
+      for (const {node,material} of f.rubber) node.material = compound ? this.hiddenRubber : material;
+      if (compound) {
+        const material = compound.materials.get(f.key);
+        const geometry = compound.geometries[f.key.startsWith('front') ? 0 : 1];
+        if (!f.tyre) {
+          f.tyre = new T.Mesh(geometry,material);
+          f.tyre.name = 'FittedTyre';
+          f.tyre.rotation.y = f.hub.rotation.y;
+          f.hub.parent.add(f.tyre);
+        }
+        f.tyre.geometry = geometry;
+        f.tyre.material = material;
+      }
+      if (f.tyre) f.tyre.visible = Boolean(compound);
+    }
+  }
+
+  brakeKit(stage) {
+    if (!this.brakes.has(stage)) this.brakes.set(stage,{disc:rotor(stage), caliper:caliper(stage)});
+    return this.brakes.get(stage);
+  }
+
   setStage(stage) {
     if (this.stage === stage) return;
     this.stage = stage;
-    const bigBrake = stage >= 2;
-    const ceramic = stage >= 3;
-    // Stage 3 adds the safety cell and replaces the discs, retaining Stage 2 hood and six-pots.
     const panels = this.model.paintMaterials || [this.model.bodyMaterial];
-    // Tokyo already uses a black carbon material for its roof and bonnet. Refinish the nose only.
     for (const mat of this.model.carbonMaterial ? panels.concat(this.model.carbonMaterial) : panels) {
       const u = mat.userData.carPaintUniforms;
       if (!u) continue;
       if (this.fit.hood) u.uBonnetFit.value.fromArray(this.fit.hood);
-      u.uCarbonHood.value = !bigBrake ? 0 : this.fit.hood ? 1 : mat.userData.bonnet ? 2 : 0;
+      u.uCarbonHood.value = stage < 2 ? 0 : this.fit.hood ? 1 : mat.userData.bonnet ? 2 : 0;
     }
-    for (const node of this.stockBrakes) node.visible = !bigBrake;
-    if (bigBrake) {
-      this.caliper ??= caliper();
-      this.rotor?.dispose();
-      this.rotor = rotor(ceramic);
+    for (const node of this.stockBrakes) node.visible = !stage;
+    if (stage) {
+      const kit = this.brakeKit(stage);
       for (const f of this.faces) {
         if (!f.disc) {
-          f.disc = new T.Mesh(this.rotor,this.brakeMaterial);
+          f.disc = new T.Mesh(kit.disc,this.brakeMaterial);
           f.disc.name = 'BrakeDisc';
           f.hub.add(f.disc);
-          f.caliper = new T.Mesh(this.caliper,this.brakeMaterial);
-          f.caliper.name = 'SixPot';
+          f.caliper = new T.Mesh(kit.caliper,this.brakeMaterial);
           f.upright.add(f.caliper);
         }
-        f.disc.geometry = this.rotor;
+        f.disc.geometry = kit.disc;
+        f.caliper.geometry = kit.caliper;
+        f.caliper.name = stage===1 ? 'SportPads' : 'SixPot';
       }
     }
-    for (const f of this.faces) if (f.disc) f.disc.visible = f.caliper.visible = bigBrake;
-    if (ceramic && !this.cage) {
+    for (const f of this.faces) if (f.disc) f.disc.visible = f.caliper.visible = stage > 0;
+    if (stage===3 && !this.cage) {
       this.cage = new T.Mesh(safetyCell(this.fit.cage),this.cageMaterial);
       this.cage.name = 'Stage3Cage';
       this.model.chassis.add(this.cage);
     }
-    if (this.cage) this.cage.visible = ceramic;
+    if (this.cage) this.cage.visible = stage===3;
     if (this.inspecting) this.inspectBrakes(true);
   }
 
-  // Expose the front brake assembly for inspection, leaving the tyre in place.
   inspectBrakes(show) {
     const front = this.faces.find(f => f.key === 'frontRight');
     if (!front?.face) return;
     this.inspecting = show;
-    // Stage 2+ already has an exposed rotor and six-pot caliper. For stock wheels
-    // the rotor is missing or baked into the alloy, so use the steel assembly.
-    const stock = !(this.stage >= 2);
+    const stock = !this.stage;
     for (const node of this.frontBrakes) node.visible = stock && !show;
     if (show && stock && !this.brakePreview) {
+      const kit = this.brakeKit(0);
       const group = new T.Group();
-      group.add(new T.Mesh(rotor(false), this.brakeMaterial), new T.Mesh(caliper(), this.brakeMaterial));
-      group.position.x = .31;
+      group.add(new T.Mesh(kit.disc,this.brakeMaterial),new T.Mesh(kit.caliper,this.brakeMaterial));
+      group.position.x = .26;
       front.upright.add(group);
       this.brakePreview = group;
     }
     front.face.visible = !show;
+    if (front.disc) front.disc.position.x = front.caliper.position.x = show ? .26 : 0;
     if (this.brakePreview) this.brakePreview.visible = show && stock;
   }
 
   dispose() {
-    this.brakePreview?.children.forEach(mesh => mesh.geometry.dispose());
-    for (const f of this.faces) { f.hub.removeFromParent(); f.upright.removeFromParent(); }
+    for (const f of this.faces) {
+      for (const {node,material} of f.rubber) node.material = material;
+      f.tyre?.removeFromParent();
+      f.hub.removeFromParent();
+      f.upright.removeFromParent();
+    }
+    for (const {materials,geometries} of this.compounds.values()) {
+      materials.get('frontRight').map.dispose();
+      for (const material of new Set(materials.values())) material.dispose();
+      for (const geometry of geometries) geometry.dispose();
+    }
+    for (const kit of this.brakes.values()) {
+      kit.disc.dispose();
+      kit.caliper.dispose();
+    }
     this.cage?.removeFromParent();
-    for (const item of [this.cage?.geometry,this.shape,this.caliper,this.rotor,
+    for (const item of [this.cage?.geometry,this.shape,this.hiddenRubber,
       this.rimMaterial,this.cageMaterial,this.brakeMaterial]) item?.dispose();
   }
 }

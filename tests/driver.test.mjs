@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as T from 'three';
+import { Career } from '../src/meta/Career.js';
+import { MetaLayer } from '../src/game/MetaLayer.js';
+import { xpForLevel } from '../src/meta/catalog.js';
 import { getPaint } from '../src/config.js';
 import { CARS } from '../src/vehicle/cars.js';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
@@ -72,7 +75,6 @@ for (const car of CARS) {
   }
   damage.repair();
   assert.equal(shell.mesh.geometry, original);
-  damage.dispose();
   visual.setNight(false);
   assert.equal(u.uNightFill.value, 0);
 
@@ -201,6 +203,14 @@ for (const car of CARS) {
   const rig = new CameraRig({world:{heightAt:()=>0}});
   const frame = {x:.28,y:-.05,width:.9,height:.35};
   rig.camera.aspect = 16/9;
+  let save;
+  const storage = { getItem:()=>save, setItem:(_,value)=>{save=value;} };
+  const career = new Career({storage});
+  career.profile.unlockedCars.push(car.id);
+  career.profile.credits = 25000;
+  career.addXp(xpForLevel(11));
+  const paintFromSave = source => MetaLayer.prototype.paintCar.call({career:source},visual,car.id);
+  paintFromSave(career);
   for (const slot of ['engine','tires','chassis','nitro']) {
     visual.inspectPart(slot);
     model.setBonnet(slot === 'engine' ? 1 : 0);
@@ -234,23 +244,131 @@ for (const car of CARS) {
       assert.equal(centreMesh()?.id, engine.id, 'reuse the same engine on reopening');
       model.setBonnet(0);
       assert.equal(centreMesh()?.id, closed.id, 'restore the original body');
+
+      assert.equal(model.engineKits, undefined, 'stock cars allocate no tuning kits');
+      model.setBonnet(1);
+      for (const stage of [1,2,3]) {
+        const credits = career.credits;
+        visual.inspectPart(slot,stage);
+        const kit = model.engineKits[stage-1];
+        assert.ok(kit.visible && kit.parent === model.engineBay && kit.geometry.attributes.position.count > 0);
+        assert.equal(career.credits, credits);
+        assert.equal(model.engineStage, stage-1);
+        assert.equal(visual.roadKit?.userData.engine ?? 0,stage-1,'preview keeps the fitted exhaust');
+        visual.inspectPart(slot);
+        assert.ok(!kit.visible);
+        assert.ok(career.buyUpgrade(car.id,'engine').ok);
+        paintFromSave(career);
+        assert.equal(model.engineStage, stage);
+        assert.equal(visual.roadKit.userData.engine,stage);
+        assert.ok(visual.nitroJets.position.z > 0);
+        assert.equal(model.engineKits.filter(k=>k.visible).length, stage);
+        assert.equal(model.engineKits[stage-1], kit, 'install reuses preview hardware');
+        visual.highlightUpgrade('engine',stage);
+        step(1);
+        assert.ok(kit.material.emissiveIntensity > 0);
+        step(60);
+        assert.equal(kit.material.emissiveIntensity, 0);
+        model.setBonnet(0);
+        assert.equal(centreMesh()?.id, closed.id, 'kits never show through the closed bonnet');
+        visual.setLook({engineStage:0});
+        paintFromSave(new Career({storage}));
+        model.setBonnet(1);
+        assert.equal(model.visibleEngineStage, stage, car.id + ' reloads the saved engine');
+      }
+      model.setBonnet(0);
+      assert.equal(model.engineKits.length,3);
     }
     if (slot === 'chassis') {
       assert.ok(visual.parts.brakePreview.visible);
-      visual.parts.setStage(2);
-      assert.ok(!visual.parts.brakePreview.visible && front.disc.visible && front.caliper.visible);
+      assert.equal(visual.parts.stage,0);
+      assert.ok(visual.parts.faces.every(f => f.tyre.visible), 'keep the fitted tyres while inspecting brakes');
     }
     if (slot === 'nitro') {
       rig.camera.updateMatrixWorld();
+      assert.equal(visual.nitrousStand.name,car.nitro ? 'Factory bottle' : 'Empty nitrous rack');
       const centre = visual.nitrousStand.localToWorld(new T.Vector3(0,.44,0)).project(rig.camera);
       assert.ok(Math.abs(centre.x * rig.camera.aspect * .5 - frame.x) < .01);
       assert.ok(Math.abs(-centre.y * .5 - frame.y) < .01);
     }
+    if (slot === 'engine') continue;
+    const shown = () => {
+      if (slot === 'tires') return front.tyre?.visible ? front.tyre.geometry : null;
+      if (slot === 'chassis') return front.disc?.visible ? front.disc.geometry : null;
+      return visual.nitrousStand.geometry;
+    };
+    const shapes = new Set([shown()]);
+    for (let stage=1; stage<=3; stage++) {
+      const before = shown(), balance = career.credits;
+      visual.inspectPart(slot,stage);
+      const preview = shown();
+      assert.ok(preview?.attributes.position.count && !shapes.has(preview), car.id + ' ' + slot + ' ' + stage);
+      shapes.add(preview);
+      assert.equal(career.carUpgrades(car.id)[slot],stage-1);
+      assert.equal(career.credits,balance);
+      if (slot === 'nitro') assert.equal(visual.nitroJets.material.uniforms.kitStage.value,stage-1);
+      visual.inspectPart(slot);
+      assert.equal(shown(),before,'return to fitted');
+      assert.ok(career.buyUpgrade(car.id,slot).ok);
+      paintFromSave(career);
+      assert.equal(shown(),preview,'reuse preview on install');
+      visual.highlightUpgrade(slot,stage);
+      step(1);
+      const material = visual.upgradeMaterial(slot,stage);
+      assert.ok(material.emissiveIntensity>0);
+      step(60);
+      assert.equal(material.emissiveIntensity,0);
+      visual.inspectPart(null);
+      step(1);
+      assert.equal(visual.roadKit.parent,model.chassis);
+      assert.ok(visual.roadKit.visible);
+      assert.equal(visual.roadKit.userData.nitro,career.carUpgrades(car.id).nitro);
+      assert.equal(visual.roadKit.userData.engine,3);
+      assert.equal(visual.parts.tyreStage,career.carUpgrades(car.id).tires);
+      assert.equal(visual.parts.stage,career.carUpgrades(car.id).chassis);
+      assert.ok(visual.parts.faces.every(f=>f.face.visible && f.tyre.visible));
+      if (visual.parts.stage) assert.ok(visual.parts.faces.every(f=>f.disc.visible && f.caliper.visible &&
+        f.disc.position.x === 0 && f.caliper.position.x === 0));
+      assert.ok(front.face.visible && !visual.nitrousStand?.visible);
+      visual.setLook({tyreStage:0,nitroStage:0,chassisStage:0});
+      paintFromSave(new Career({storage}));
+      visual.inspectPart(slot);
+      assert.equal(shown(),preview,'restore saved stage on the same car');
+      if (slot === 'tires') {
+        for (const f of visual.parts.faces) {
+          assert.equal(f.tyre.parent,model.wheels.get(f.key));
+          assert.ok(f.rubber.length && f.rubber.every(r => !r.node.material.visible));
+          f.tyre.geometry.computeBoundingBox();
+          const radius = model.wheelPivots.get(f.key).userData.restY;
+          assert.ok(Math.abs(f.tyre.geometry.boundingBox.max.y-radius)<.0001);
+        }
+      } else if (slot === 'chassis') {
+        assert.ok(!front.face.visible && !visual.parts.brakePreview.visible);
+        assert.ok(visual.parts.faces.every(f => f.disc.visible && f.caliper.visible &&
+          f.disc.parent === f.hub && f.caliper.parent === f.upright));
+        assert.equal(Boolean(visual.parts.cage?.visible),stage===3);
+      } else {
+        assert.equal(visual.nitrousStand.children.length,stage===1 ? 1 : 2);
+        assert.equal(visual.nitroJets.material.uniforms.kitStage.value,stage);
+      }
+    }
   }
   assert.ok(visual.nitrousStand.visible);
   visual.inspectPart(null);
+  const fitted = visual.roadKit;
+  paintFromSave(career);
+  assert.equal(visual.roadKit,fitted,'unchanged setup keeps its geometry');
+  damage.attach(visual);
+  assert.ok(!damage.meshes.some(({mesh})=>mesh===fitted));
+  damage.dispose();
   visual.setInteriorView(true);
+  assert.ok(!fitted.visible);
   visual.setInteriorView(false);
+  assert.ok(fitted.visible);
+  visual.setLook({engineStage:0,tyreStage:0,chassisStage:0,nitroStage:0});
+  assert.equal(fitted.parent,null);
+  assert.ok(!visual.roadKit && !visual.nitroJets.position.z);
+  assert.ok(visual.parts.faces.every(f=>!f.tyre.visible && !f.disc.visible && !f.caliper.visible));
   assert.ok(!visual.nitrousStand.visible && !visual.model.engineBay?.visible && front.face.visible);
   visual.dispose();
   console.log(car.label, 'driver and control poses passed');

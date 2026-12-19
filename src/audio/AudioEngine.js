@@ -191,7 +191,6 @@ export class AudioEngine {
     this._profile = DEFAULT_PROFILE;
     this._synth = null; // synthWaves() of the profile's synth block
     this._synthOn = false; // its PeriodicWaves are loaded into the oscillators
-    this._spool = 0;
     this._resetDrive();
     this._silenceHooks = new Set();
     prefetchSamples();
@@ -516,7 +515,7 @@ export class AudioEngine {
   // ------------------------------------------------------------------ internals
 
   _resetDrive() {
-    this._load = 0;
+    this._load = this._spool = 0;
     this._prevThrottle = 0;
     this._liftWindow = this._liftBoost = 0;
     this._prevBoost = false;
@@ -802,7 +801,10 @@ export class AudioEngine {
     // Compressor air rush ("whoosh") under boost.
     const whooshGain = gain(0, engineBus);
     const whooshFilter = filter('bandpass', 1500, 0.9, whooshGain);
-    noiseSource(whooshFilter);
+    // The open intake admits broadband air noise through the same resonance
+    // as the induction pulses. Reuse the compressor source, even off boost.
+    const intakeAir = gain(0, intakeFilter);
+    noiseSource(whooshFilter).connect(intakeAir);
     // Straight-cut gear whine: input head-set mesh (follows rpm) and final-drive mesh (follows road speed).
     const whineGain = gain(0, engineBus);
     const whineA = gain(0, whineGain);
@@ -855,7 +857,7 @@ export class AudioEngine {
 
     this._g = {
       output, musicBus, sfxBus, envBus, engineBus, tireBus, noiseBuffer, sources, beds,
-      engineAmp, limiterGate, body, tone, driveMix, onBus, offBus, intakeGain, intakeFilter,
+      engineAmp, limiterGate, body, tone, driveMix, onBus, offBus, intakeGain, intakeFilter, intakeAir,
       fallbackGain, fallbackTone, fallbackOsc, clatterLevel, clatterOsc, turboGain, turboOsc,
       synthLevel, synthLp, synthPeak, synthClean, synthDriveMix, synthToIntake, synthLow, synthHigh, oscLow, oscHigh,
       synthRough, synthJitter, whooshGain, whooshFilter, whineGain, whineA, whineB, whineOscA, whineOscB,
@@ -1004,14 +1006,15 @@ export class AudioEngine {
     // The pedal is filtered in Vehicle. Remember the last loaded frame so
     // easing off across several frames still vents the compressor once.
     const burst = this._profile.overrunBurst;
-    if (burst && throttle > .62) {
+    const trackLift = burst || this._profile.intakeAir;
+    if (trackLift && throttle > .62) {
       this._liftWindow = .34;
       this._liftBoost = this._spool;
     } else this._liftWindow = Math.max(0, this._liftWindow - dt);
-    const lifted = burst && this._liftWindow > 0 && throttle < .18;
+    const lifted = trackLift && this._liftWindow > 0 && throttle < .18;
     if (lifted) {
       this._liftWindow = 0;
-      if (this._liftBoost > .32) this._blowOff(this._liftBoost, false);
+      if (!electricOnly && this._liftBoost > .32) this._blowOff(this._liftBoost, false);
     }
     this._forced(rpm, rpmN, load, throttle, speed, dt, now, state.turboLoad);
 
@@ -1023,11 +1026,17 @@ export class AudioEngine {
         this._crackle(.52 + .38 * rpmN, rpmN > .74, .025);
       }
       if (throttle > .3 || !canPop) this._overrun = 0;
-    } else if (!electricOnly && this._prevThrottle > 0.6 && throttle < 0.15 && rpmN > 0.45) {
+    } else if (!electricOnly && (lifted || (this._prevThrottle > 0.6 && throttle < 0.15)) && rpmN > 0.45) {
       this._overrun = 0.5 + 0.5 * rpmN;
       if (Math.random() < 0.7) this._crackle(0.5 + 0.3 * rpmN, rpmN > 0.65 && Math.random() < 0.35);
     }
+    const previousOverrun = this._overrun;
     this._overrun *= Math.exp(-dt / (burst ? .52 : 1.1));
+    // A hot race pipe gives a second bark as the first burst decays.
+    // Reapplying the throttle cancels it, with no timer surviving a pause.
+    if (this._profile.afterfire && previousOverrun > .57 && this._overrun <= .57 && rpmN > .36) {
+      this._crackle(.87, true);
+    }
     if (!electricOnly && throttle < 0.15 && rpmN > 0.3 && !limiting && this._cut <= 0) {
       const rate = (burst ? 11 * this._overrun : .8 + 8 * this._overrun) * rpmN;
       if (Math.random() < rate * dt) this._crackle((0.15 + 0.3 * Math.random()) * (0.6 + this._overrun));
@@ -1037,16 +1046,17 @@ export class AudioEngine {
     // intake, pressurised hiss bed, purge release
     const n2o = this._profile.n2o;
     if (!this._prevBoost && boosting && this._canPlay()) {
-      this._shot('solenoid', 0.32, 0.95 + Math.random() * 0.1);
-      if (n2o.wet) this._shot('solenoid', 0.24, 1.12 + Math.random() * 0.08, 0.022);
+      this._engineShot('solenoid', 0.32, 0.95 + Math.random() * 0.1);
+      if (n2o.wet) this._engineShot('solenoid', 0.24, 1.12 + Math.random() * 0.08, 0.022);
       this._safe(() => {
-        this._noise({ dur: 0.28, vol: 0.5 * n2o.roar, filter: 'lowpass', freq: 420, freqEnd: 110, q: 0.8, attack: 0.012 });
-        this._noise({ dur: 0.22, vol: 0.2 * n2o.hiss, filter: 'highpass', freq: 3500, q: 0.7, attack: 0.004 });
+        this._noise({ target: this._g.engineBus, dur: 0.28, vol: 0.5 * n2o.roar, filter: 'lowpass', freq: 420, freqEnd: 110, q: 0.8, attack: 0.012 });
+        this._noise({ target: this._g.engineBus, dur: 0.22, vol: 0.2 * n2o.hiss, filter: 'highpass', freq: 3500, q: 0.7, attack: 0.004 });
       });
     }
     if (this._prevBoost && !boosting) {
-      this._shot('purge', 0.42 * n2o.hiss, 0.95 + Math.random() * 0.12);
-      this._shot('solenoid', 0.22, 0.9 + Math.random() * 0.1);
+      this._engineShot('purge', (n2o.dual ? .31 : .42) * n2o.hiss, 0.95 + Math.random() * 0.12);
+      if (n2o.dual) this._engineShot('purge', .28 * n2o.hiss, 1.16, .085);
+      this._engineShot('solenoid', 0.22, 0.9 + Math.random() * 0.1);
     }
     if (boosting) {
       this._bed(g.nitroGain.gain, 0.5 * n2o.hiss, 0.04, now);
@@ -1153,7 +1163,7 @@ export class AudioEngine {
       const target = spoolTarget(rpm, load, p.spoolRpm, p.antiLag);
       const tc = target > this._spool ? Math.max(0.05, p.spoolLag) : p.antiLag ? 0.6 : 0.22;
       // A lift at boost: blow-off valve, compressor surge or wastegate chuff (sampled before the spool drops).
-      if (!p.overrunBurst && this._prevThrottle > 0.55 && throttle < 0.2 && this._spool > 0.35) this._blowOff(this._spool, false);
+      if (!p.overrunBurst && !p.intakeAir && this._prevThrottle > 0.55 && throttle < 0.2 && this._spool > 0.35) this._blowOff(this._spool, false);
       if (Number.isFinite(turboLoad)) this._spool = saturate(turboLoad);
       else this._spool += (target - this._spool) * (1 - Math.exp(-dt / tc));
       const s = this._spool;
@@ -1282,6 +1292,7 @@ export class AudioEngine {
     const intakeHz = p.intakeOrder
       ? p.intakeOrder * p.fires * rpmCar / 60
       : p.intakeFreq[0] + (p.intakeFreq[1] - p.intakeFreq[0]) * rpmN;
+    g.intakeAir.gain.setTargetAtTime((p.intakeAir ?? 0) * load, now, .045);
     g.intakeFilter.frequency.setTargetAtTime(intakeHz, now, p.intakeOrder ? .035 : .05);
   }
 
@@ -1322,23 +1333,25 @@ export class AudioEngine {
     if (!kind || !this._canPlay() || !this._cooldown('bov', shift ? 0.25 : 0.4)) return;
     const s = saturate(spool);
     const k = shift ? 0.55 : 1;
+    const pitch = this._profile.ventPitch ?? 1;
+    const hold = (this._profile.ventHold ?? 0) * k * s;
     this._safe(() => {
       if (kind === 'valve') {
-        this._noise({ dur: (0.3 + 0.35 * s) * k, vol: 0.3 * s * k, filter: 'bandpass', freq: 3600, freqEnd: 1300, q: 0.8, attack: 0.006 });
-        this._noise({ dur: 0.08 + 0.12 * k, vol: 0.1 * s * k, filter: 'highpass', freq: 5500, q: 0.7, attack: 0.003 });
+        this._noise({ target: this._g.engineBus, dur: (0.3 + 0.35 * s) * k, hold, vol: (hold ? .46 : .3) * s * k, filter: 'bandpass', freq: 3600 * pitch, freqEnd: 1300 * pitch, q: 0.8, attack: 0.006 });
+        this._noise({ target: this._g.engineBus, dur: 0.08 + 0.12 * k, vol: 0.1 * s * k, filter: 'highpass', freq: 5500, q: 0.7, attack: 0.003 });
       } else if (kind === 'flutter') {
         let t = 0;
-        let gap = 0.048;
-        let vol = 0.5 * s * k;
+        let gap = .048 / pitch;
+        let vol = (hold ? .72 : .5) * s * k;
         const n = shift ? 3 : 6;
         for (let i = 0; i < n; i += 1) {
-          this._noise({ dur: 0.034, vol, filter: 'bandpass', freq: 1150 - 70 * i, q: 1.6, when: t, attack: 0.004 });
+          this._noise({ target: this._g.engineBus, dur: hold ? .05 : .034, hold: hold ? .012 : 0, vol, filter: 'bandpass', freq: (1150 - 70 * i) * pitch, q: 1.6, when: t, attack: 0.004 });
           t += gap;
           gap *= 1.16;
           vol *= 0.76;
         }
       } else if (kind === 'chuff') {
-        this._noise({ dur: 0.34 * k + 0.06, vol: 0.25 * s * k, filter: 'lowpass', freq: 900, freqEnd: 220, q: 0.7, attack: 0.02 });
+        this._noise({ target: this._g.engineBus, dur: 0.34 * k + 0.06, hold, vol: (hold ? .48 : .25) * s * k, filter: 'lowpass', freq: 900 * pitch, freqEnd: 220 * pitch, q: 0.7, attack: 0.02 });
       }
     });
   }
@@ -1350,8 +1363,8 @@ export class AudioEngine {
     const pitch = finite(this._profile.cracklePitch, 1);
     const brap = Math.random() < 0.35;
     const name = brap ? BRAPS[Math.floor(Math.random() * BRAPS.length)] : CRACKLES[Math.floor(Math.random() * CRACKLES.length)];
-    this._shot(name, Math.min(0.85, 0.55 * i + 0.15), (0.68 + 0.2 * Math.random()) * pitch, delay);
-    this._safe(() => this._noise({ dur: 0.09, vol: 0.6 * i, filter: 'lowpass', freq: 240, freqEnd: 90, q: 0.9, when: delay, attack: 0.002 }));
+    this._engineShot(name, Math.min(0.85, 0.55 * i + 0.15), (0.68 + 0.2 * Math.random()) * pitch, delay);
+    this._safe(() => this._noise({ target: this._g.engineBus, dur: 0.09, vol: 0.6 * i, filter: 'lowpass', freq: 240, freqEnd: 90, q: 0.9, when: delay, attack: 0.002 }));
   }
 
   /** A real overrun crackle (or a multi-crackle "brap") with random pitch and level. */
@@ -1363,11 +1376,12 @@ export class AudioEngine {
       // The low tailpipe pulse and sharp first reflection also work while
       // the shared sample bank is loading or the browser lacks AAC support.
       const level = saturate(intensity);
+      const pitch = this._profile.cracklePitch ?? 1;
       this._safe(() => {
-        this._tone({ type: 'sine', freq: 168, freqEnd: 54, dur: .095, attack: .002, vol: .36 * level, when: delay });
-        this._noise({ filter: 'lowpass', freq: 2800, freqEnd: 290, q: .8, dur: .059, attack: .001,
+        this._tone({ target: this._g.engineBus, type: 'sine', freq: 168 * pitch, freqEnd: 54 * pitch, dur: .095, attack: .002, vol: .36 * level, when: delay });
+        this._noise({ target: this._g.engineBus, filter: 'lowpass', freq: 2800 * pitch, freqEnd: 290 * pitch, q: .8, dur: .059, attack: .001,
           vol: .46 * level, when: delay });
-        if (brap) this._noise({ filter: 'bandpass', freq: 1200, freqEnd: 390, q: 1.1,
+        if (brap) this._noise({ target: this._g.engineBus, filter: 'bandpass', freq: 1200, freqEnd: 390, q: 1.1,
           dur: .068, attack: .002, vol: .35 * level, when: delay + .081 });
       });
     }
@@ -1381,11 +1395,15 @@ export class AudioEngine {
       name = CRACKLES[k];
     }
     const pitch = finite(this._profile.cracklePitch, 1);
-    this._shot(name, Math.min(0.8, (brap ? 0.5 : 0.42) * saturate(intensity) + 0.08), (0.85 + Math.random() * 0.35) * pitch, delay);
+    this._engineShot(name, Math.min(0.8, (brap ? 0.5 : 0.42) * saturate(intensity) + 0.08), (0.85 + Math.random() * 0.35) * pitch, delay);
+  }
+
+  _engineShot(name, vol, rate, delay) {
+    return this._shot(name, vol, rate, delay, this._g.engineBus);
   }
 
   /** Play a decoded one-shot. Returns false if it is not available. */
-  _shot(name, vol, rate = 1, delay = 0) {
+  _shot(name, vol, rate = 1, delay = 0, target = this._g?.sfxBus) {
     if (!this._canPlay() || !bank.sfx) return false;
     const buffer = bank.sfx[name];
     if (!buffer) return false;
@@ -1398,7 +1416,7 @@ export class AudioEngine {
       const env = ctx.createGain();
       env.gain.setValueAtTime(Math.max(0, vol), t);
       src.connect(env);
-      env.connect(this._g.sfxBus);
+      env.connect(target);
       src.onended = () => {
         try {
           src.disconnect();
@@ -1441,7 +1459,7 @@ export class AudioEngine {
   }
 
   /** Enveloped, filtered noise one-shot (UI cues and the no-sample fallback). */
-  _noise({ dur, vol, filter = 'lowpass', freq = 1000, freqEnd, q = 0.8, when = 0, attack = 0.004, pan = 0, target = this._g.sfxBus }) {
+  _noise({ dur, vol, filter = 'lowpass', freq = 1000, freqEnd, q = 0.8, when = 0, attack = 0.004, hold = 0, pan = 0, target = this._g.sfxBus }) {
     const ctx = this.ctx;
     const t = ctx.currentTime + when;
     const src = ctx.createBufferSource();
@@ -1454,6 +1472,7 @@ export class AudioEngine {
     const env = ctx.createGain();
     env.gain.setValueAtTime(0, t);
     env.gain.linearRampToValueAtTime(Math.max(0.0002, vol), t + attack);
+    if (hold) env.gain.linearRampToValueAtTime(vol * .65, t + attack + hold);
     env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(biquad);
     biquad.connect(env);

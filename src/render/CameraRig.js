@@ -497,7 +497,7 @@ export class CameraRig {
       point.y += .44;
       yaw = 1.8;
       elevation = .18;
-      width = .94;
+      width = 1.07;
       height = 1.06;
     } else {
       const wheel = model.wheelPivots.get('frontRight');

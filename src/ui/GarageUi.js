@@ -112,8 +112,8 @@ export function eventCategoryBadge(mode) {
 let partSvgSeq = 0;
 
 /**
- * Shaded part illustrations for the Garage // Tuning cards: a turbocharger, a tyre on its rim, a nitrous bottle,
- * and a drilled brake disc with a coilover. The stage tints the accents (grey stock, yellow tuned, green maxed).
+ * Shaded parts for the tuning cards. The engine illustration tracks the next upgrade.
+ * Kits and colour accents mirror the available hardware.
  */
 export function tuningPartSvg(slotId, stage = 0) {
   const accent = stage >= 3 ? '#6dff8b' : stage > 0 ? '#f2b01e' : '#8c96a1';
@@ -126,6 +126,7 @@ export function tuningPartSvg(slotId, stage = 0) {
   const wrap = (defs, body) => `<svg class="sdh-part-svg" viewBox="${bounds[slotId]}" aria-hidden="true"><defs>${defs}</defs>${body}</svg>`;
 
   if (slotId === 'tires') {
+    const compound = ['#eaeef7','#3bdeff','#ffbe25'][Math.min(stage,2)];
     const spokes = [0, 72, 144, 216, 288].map((a) => `<path d="M0 -5.5 L-3.2 -19 Q0 -21 3.2 -19 Z" fill="url(#${id('rim')})" stroke="#4a525c" stroke-width="0.6" transform="rotate(${a})"/>`).join('');
     const tread = Array.from({ length: 13 }, (_, i) => {
       const t = -1.2 + (i / 12) * 2.4;
@@ -137,10 +138,10 @@ export function tuningPartSvg(slotId, stage = 0) {
       `${radial('rim', '#f4f7fa', '#8f99a4')}${metal('tyre', '#30343a', '#16181c', '#0b0c0e')}${radial('disc', '#b9c0c8', '#5b636c')}`,
       `<ellipse cx="88" cy="45" rx="26" ry="38" fill="#0d0e10"/>
        <path d="M70 7 L88 7 A26 38 0 0 1 88 83 L70 83 Z" fill="url(#${id('tyre')})"/>
-       ${tread}
-       <ellipse cx="70" cy="45" rx="26" ry="38" fill="#121316" stroke="#2a2e34" stroke-width="1.2"/>
+       ${stage<2 ? tread : ''}
+       <ellipse cx="70" cy="45" rx="26" ry="38" fill="#121316" stroke="${compound}" stroke-width="2"/>
        <ellipse cx="70" cy="45" rx="20.5" ry="30" fill="#07080a"/>
-       <text x="70" y="13.5" text-anchor="middle" font-size="4.2" font-weight="700" fill="#4a5059" letter-spacing="0.6">SLOP R</text>
+       <text x="70" y="13.5" text-anchor="middle" font-size="4.2" font-weight="700" fill="${compound}" letter-spacing="0.6">SD ///</text>
        <g transform="translate(70 45) scale(0.86 1.26)">
          <circle r="22" fill="url(#${id('rim')})"/>
          <circle r="20.3" fill="#1b1e23"/>
@@ -155,6 +156,22 @@ export function tuningPartSvg(slotId, stage = 0) {
   }
 
   if (slotId === 'nitro') {
+    if (stage > 0) {
+      const cryo = stage >= 2;
+      const tank = `<rect x="-16" y="21" width="32" height="62" rx="14" fill="url(#${id('tank')})"/>
+        <rect x="-7" y="14" width="14" height="9" rx="2" fill="#db9d32"/>
+        <rect x="-10" y="9" width="20" height="6" rx="2" fill="${cryo?'#25ccff':'#ed331b'}"/>
+        <rect x="-16" y="40" width="32" height="18" fill="${cryo?'#172d50':'#f2f4f7'}"/>
+        <text x="0" y="53" text-anchor="middle" font-size="11" font-weight="900" fill="${cryo?'#fff':'#123a86'}">N₂O</text>
+        ${cryo ? '<path d="M-16 30 H16 M-16 35 H16 M-16 63 H16" stroke="#16dfff" stroke-width="3"/>' : ''}`;
+      return wrap(
+        metal('tank',cryo?'#eafcff':'#659bff',cryo?'#b8e0eb':'#234cc3',cryo?'#416c89':'#0c2456'),
+        `<path d="M57 16 H110" stroke="#c5ceda" stroke-width="6"/>
+        <g transform="translate(58 0)">${tank}</g><g transform="translate(108 0)">${tank}</g>
+        <rect x="35" y="72" width="96" height="10" rx="3" fill="#444d60"/>
+        ${cryo ? [48,62,76,90,104,118].map(x=>`<rect x="${x}" y="69" width="6" height="16" fill="#eda634"/>`).join('') : ''}`,
+      );
+    }
     return wrap(
       `<linearGradient id="${id('body')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b8fe8"/><stop offset="0.35" stop-color="#2a63c9"/><stop offset="1" stop-color="#123a86"/></linearGradient>
        ${metal('brass', '#f6d78a', '#c89a32', '#7d5b14')}${metal('steel', '#e9edf1', '#a5aeb8', '#5c656f')}${radial('gauge', '#ffffff', '#c9d0d8')}`,
@@ -178,37 +195,64 @@ export function tuningPartSvg(slotId, stage = 0) {
   }
 
   if (slotId === 'chassis') {
-    const holes = [];
-    for (let ring = 0; ring < 2; ring += 1) {
-      const r = ring ? 22 : 17;
-      for (let i = 0; i < 10; i += 1) {
-        const a = ((i + ring * 0.5) / 10) * Math.PI * 2;
-        holes.push(`<circle cx="${(Math.cos(a) * r).toFixed(1)}" cy="${(Math.sin(a) * r).toFixed(1)}" r="1.5" fill="#2a2e34"/>`);
-      }
-    }
-    const lugs = [0, 72, 144, 216, 288].map((a) => `<circle cx="0" cy="-7" r="1.6" fill="#c9d0d8" transform="rotate(${a})"/>`).join('');
-    const coils = Array.from({ length: 8 }, (_, i) => `<path d="M104 ${18 + i * 7} Q117 ${21.5 + i * 7} 130 ${18 + i * 7}" fill="none" stroke="${accent}" stroke-width="3.2" stroke-linecap="round"/>`).join('');
-    const coilsBack = Array.from({ length: 7 }, (_, i) => `<path d="M104 ${18 + i * 7} Q117 ${21.5 + i * 7 + 3.5} 130 ${25 + i * 7}" fill="none" stroke="#000" stroke-opacity="0.45" stroke-width="2.6"/>`).join('');
+    const ceramic = stage >= 2;
+    const tone = ['#f79533','#ee3625','#ffc13c'][Math.min(2,stage)];
+    const holes = Array.from({length:ceramic ? 15 : stage ? 13 : 8},(_,i) =>
+      ceramic ? `<g transform="rotate(${i*24})"><circle cy="-19" r="1.7"/><circle cx="2" cy="-25" r="1.7"/></g>`
+        : `<path d="M0 -16 L5 -27" stroke="#46505c" stroke-width="1.6" transform="rotate(${360*i/(stage?13:8)})"/>`).join('');
+    const piston = (cy) => `<circle cx="105" cy="${cy}" r="8" fill="#171b23" opacity=".65"/>
+      <circle cx="105" cy="${cy}" r="5.5" fill="${tone}"/><circle cx="105" cy="${cy}" r="2" fill="#33241d"/>`;
     return wrap(
-      `${radial('disc', '#e3e8ed', '#7b848e')}${radial('hat', '#8d96a0', '#3d444c')}${metal('caliper', '#f0553f', '#c42a1d', '#7d150c')}${metal('steel', '#eef1f4', '#a7b0ba', '#5a636d')}`,
-      `<g transform="translate(52 46)">
-         <circle r="31" fill="url(#${id('disc')})" stroke="#59616a" stroke-width="1"/>
-         <circle r="29.5" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2"/>
-         ${holes.join('')}
-         <circle r="12.5" fill="url(#${id('hat')})" stroke="#2c3238" stroke-width="1"/>
-         ${lugs}
-         <circle r="3.4" fill="#1b1e22" stroke="${accent}" stroke-width="1.2"/>
-       </g>
-       <path d="M56 13 A33 33 0 0 1 84 33 L78 38 A26 26 0 0 0 57 21 Z" fill="url(#${id('caliper')})" stroke="#5c0f08" stroke-width="0.8"/>
-       <text x="70" y="27" font-size="5" font-weight="900" font-style="italic" fill="#fff" transform="rotate(32 70 27)">SD</text>
-       <rect x="112" y="6" width="10" height="8" rx="1.5" fill="url(#${id('steel')})"/>
-       <rect x="99" y="13" width="36" height="5" rx="2.5" fill="#2f353c"/>
-       <rect x="111" y="16" width="12" height="62" rx="2" fill="url(#${id('steel')})"/>
-       ${coilsBack}
-       ${coils}
-       <rect x="101" y="73" width="32" height="5" rx="2.5" fill="#2f353c"/>
-       <rect x="113" y="78" width="8" height="9" rx="1.5" fill="#3a4048"/>
-       <circle cx="117" cy="84" r="2" fill="#9aa3ad"/>`,
+      `${radial('disc',ceramic?'#a1a9bc':'#f0f4f7',ceramic?'#515966':'#838e9e')}${metal('brake',tone,'#fff3cf',tone)}`,
+      `<g transform="translate(54 45)">
+        <circle r="35" fill="#404853"/>
+        <circle r="33" fill="url(#${id('disc')})" stroke="#bec6ce"/>
+        <g fill="#17191e">${holes}</g>
+        <circle r="14" fill="#3c444f"/><circle r="6" fill="#181d27"/>
+        ${[0,72,144,216,288].map(a=>`<circle cy="-10" r="1.75" fill="#ddd" transform="rotate(${a})"/>`).join('')}
+      </g>
+      <rect x="86" y="12" width="31" height="66" rx="10" fill="#30363e"/>
+      <rect x="90" y="15" width="35" height="60" rx="10" fill="${tone}"/>
+      <path d="M118 23 V66" stroke="url(#${id('brake')})" stroke-width="5"/>
+      ${(stage ? [26,45,64] : [34,56]).map(piston).join('')}`
+    );
+  }
+
+  // The engine card illustrates the next purchase. At maximum stage it keeps the forged kit.
+  if (slotId === 'engine' && stage === 0) {
+    const pleats = Array.from({length:12}, (_,i) =>
+      `<path d="M40 ${24+i*3.7} L88 ${15+i*5.3}" stroke="#680f18" stroke-width="2"/>`).join('');
+    return wrap(
+      `${metal('rubber','#222632','#4b5464','#0e1016')}${metal('cotton','#9c1016','#ff5148','#830e16')}
+       ${metal('steel','#6a7787','#f5fcff','#556174')}`,
+      `<g transform="rotate(-9 84 46)">
+        <path d="M84 45 H114 Q126 45 126 32 V17" fill="none" stroke="#424e60" stroke-width="30"/>
+        <path d="M84 45 H114 Q126 45 126 32 V17" fill="none" stroke="url(#${id('steel')})" stroke-width="26"/>
+        <rect x="108" y="12" width="36" height="10" rx="3" fill="url(#${id('rubber')})"/>
+        <rect x="94" y="28" width="9" height="34" rx="2" fill="url(#${id('steel')})"/>
+        <path d="M40 22 L90 12 V76 L40 66Z" fill="url(#${id('cotton')})"/>${pleats}
+        <rect x="84" y="10" width="11" height="68" rx="4" fill="url(#${id('rubber')})"/>
+        <path d="M86 13 V75" stroke="#d5deec" stroke-width="2"/>
+        <ellipse cx="40" cy="44" rx="13" ry="25" fill="url(#${id('rubber')})"/>
+        <ellipse cx="39" cy="44" rx="10" ry="20" fill="url(#${id('steel')})"/>
+        <ellipse cx="38" cy="44" rx="6" ry="13" fill="#1b202b"/>
+      </g>`,
+    );
+  }
+  if (slotId === 'engine' && stage >= 2) {
+    const piston = `<path d="M-7 23 L-10 56 H10 L7 23" fill="url(#${id('rod')})" stroke="#734524" stroke-width="2"/>
+      <path d="M0 30 V50" stroke="#8b4c24" stroke-width="4"/>
+      <circle cy="62" r="13" fill="url(#${id('rod')})" stroke="#764120" stroke-width="1.5"/>
+      <circle cy="62" r="8" fill="#202431" stroke="#b0bbcc" stroke-width="2"/>
+      <rect x="-22" width="44" height="28" rx="4" fill="url(#${id('piston')})" stroke="#66707a"/>
+      <ellipse rx="22" ry="4" fill="#e0e7ee" stroke="#818c97"/>
+      <path d="M-22 6 Q0 12 22 6 M-22 11 Q0 17 22 11" fill="none" stroke="#303744" stroke-width="2"/>
+      <circle cy="21" r="5" fill="#222937" stroke="#b8c5d1" stroke-width="2"/>`;
+    return wrap(
+      `<linearGradient id="${id('piston')}"><stop stop-color="#78838f"/><stop offset=".35" stop-color="#fff"/>
+       <stop offset=".8" stop-color="#8a99ad"/><stop offset="1" stop-color="#343f51"/></linearGradient>
+       ${metal('rod','#eeaf63','#ffc574','#8e5125')}`,
+      `<g transform="translate(53 15) rotate(-17)">${piston}</g><g transform="translate(115 15) rotate(17)">${piston}</g>`,
     );
   }
 
@@ -263,19 +307,23 @@ function dynoSmoothPath(values, maxVal, x0 = 26, x1 = 216, y0 = 86, y1 = 10) {
 // Every value comes from the same fitted and next-stage physics used by the car.
 const TUNE_PARTS = {
   engine: {
-    title: 'Engine', icon: 'piston', benefit: 'Accelerate faster',
+    parts: ['High-flow intake', 'Twin-scroll turbo', 'Forged pistons'], short: ['Intake', 'Twin-scroll', 'Forged build'],
+    title: 'Engine', icon: 'piston',
     stats: [['Est. power', 'peakHp', ' hp'], ['Torque', 'peakTorqueNm', ' Nm'], ['Redline', 'redlineRpm', ' rpm']],
   },
   tires: {
-    title: 'Tyres', icon: 'wheel', benefit: 'Hold tighter turns',
+    parts: ['Semi-slick tread', 'Wide angle kit', 'Pro compound'], short: ['Semi-slick', 'Wide angle', 'Pro spec'],
+    title: 'Tyres', icon: 'wheel',
     stats: [['Tyre grip', 'grip', ' μ', 2], ['Steering angle', 'lockDeg', '°']],
   },
   nitro: {
-    title: 'Nitrous', icon: 'bottle', benefit: 'Longer boosts',
+    parts: ['Dry shot kit', 'Dual purge kit', 'Direct-port cryo'], short: ['Dry shot', 'Dual purge', 'Cryo'],
+    title: 'Nitrous', icon: 'bottle',
     stats: [['Tank size', 'nitroTank', ''], ['Extra thrust', 'nitroThrustPct', '%'], ['Drift refill', 'driftRefill', '/s', 1]],
   },
   chassis: {
-    title: 'Brakes', icon: 'brakeDisc', benefit: 'Stop faster',
+    parts: ['Sport pads', 'Six-piston calipers', 'Carbon ceramic'], short: ['Sport pads', 'Six-pot', 'Ceramic'],
+    title: 'Brakes', icon: 'brakeDisc',
     stats: [['Weight', 'massKg', ' kg'], ['Brake force', 'brakeForceN', ' N']],
   },
 };
@@ -284,7 +332,22 @@ export function tunePartInfo(slotId) {
   return TUNE_PARTS[slotId];
 }
 
-export function tuneComparison(slot, { upgrades, now, next }, car) {
+function partComparison(slot, fitted, previewStage, stockName) {
+  const { title, short } = tunePartInfo(slot.id);
+  const current = fitted ? `S${fitted} ${short[fitted-1]}` : stockName;
+  const next = slot.stages[fitted];
+  const preview = next.stage === previewStage;
+  return `<div class="sdh-tune-compare" role="group" aria-label="${title} view">
+    <button type="button" data-act="tune-compare" data-slot="${slot.id}" data-stage="0" aria-pressed="${!preview}" aria-label="Show fitted ${escHtml(current)}">
+      ${ICON.check} ${escHtml(current)}
+    </button>
+    <button type="button" data-act="tune-compare" data-slot="${slot.id}" data-stage="${next.stage}" aria-pressed="${preview}" aria-label="Preview ${escHtml(next.label)}">
+      Preview · ${short[fitted]}
+    </button>
+  </div>`;
+}
+
+export function tuneComparison(slot, { upgrades, now, next }, car, previewStage = null) {
   const engine = slot.id === 'engine' ? car?.engineLabel : null;
   const heading = engine || (next ? 'Performance' : 'Fully upgraded');
   const { icon, stats } = tunePartInfo(slot.id);
@@ -295,7 +358,10 @@ export function tuneComparison(slot, { upgrades, now, next }, car) {
       : data[key].toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + unit;
     return `<tr><th scope="row">${name}</th><td>${value(now)}</td>${next ? `<td>${value(next)}</td>` : ''}</tr>`;
   }).join('');
-  return `<div class="sdh-tune-heading">${ICON[icon]}<b>${escHtml(part.label.replace('N2O', 'N₂O'))}</b></div>
+  const stockName = slot.id === 'nitro' && !now.nitroFitted ? 'No kit' : 'Stock';
+  const title = next ? partComparison(slot, fitted, previewStage, stockName)
+    : `<div class="sdh-tune-heading">${ICON[icon]}<b>${escHtml(part.label.replace('N2O', 'N₂O'))}</b></div>`;
+  return `${title}
     <table class="sdh-tune-stats${next ? '' : ' is-max'}">
       <thead><tr><th scope="col">${escHtml(heading)}</th><th scope="col">${engine && !next ? 'Fully upgraded' : 'Fitted'}</th>${next ? `<th scope="col">Stage ${part.stage}</th>` : ''}</tr></thead>
       <tbody>${rows}</tbody>

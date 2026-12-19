@@ -90,8 +90,7 @@ export function textureRallySurface(material, finish) {
 
 /** Wet clay lodges preferentially in the tyre texture's brown recesses.
  * Each wheel has its own uniform so a muddy inside wheel can differ from the outside pair. */
-export function tyreCoat(material) {
-  const coat = { value: 0.08 };
+export function tyreCoat(material, coat = { value: 0.08 }) {
   const previous = material.onBeforeCompile;
   const key = material.customProgramCacheKey.bind(material);
   material.onBeforeCompile = function(shader, renderer) {

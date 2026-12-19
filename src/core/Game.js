@@ -30,6 +30,7 @@ import { PaperPractice, HandlingTask, paperSectors, describeSector, TASKS } from
 import { DriftScorer } from '../vehicle/DriftScorer.js';
 import { OFF_TRACK_RESET, RaceSession } from '../game/RaceSession.js';
 import { synthWaves } from '../audio/engineSynth.js';
+import { upgradeSound } from '../audio/upgradeSound.js';
 import { AudioEngine } from '../audio/AudioEngine.js';
 import { Input } from '../input/Input.js';
 import { ControllerHaptics } from '../input/ControllerHaptics.js';
@@ -58,7 +59,7 @@ import { RemotePlayers } from '../render/RemotePlayers.js';
 import { patchUnderglowTree, underglowFrame } from '../render/underglowLight.js';
 import { loadCarModels, hasCarModel, trimCarModels } from '../render/ModelCar.js';
 import { CARS, getCar } from '../vehicle/cars.js';
-import { applyCarUpgrades, effectiveClassInfo, effectiveNitroStats, hasCarNitro } from '../vehicle/upgradeTuning.js';
+import { applyCarUpgrades, effectiveClassInfo } from '../vehicle/upgradeTuning.js';
 import { allTracksFinished, isRoamOpen, isTrackOpen, nextUnfinishedTrack, trackBefore } from '../meta/trackLock.js';
 import { PartyRace, syncPartyClock } from '../game/PartyRace.js';
 import { Traffic, NEAR_MISS_BONUS } from '../game/Traffic.js';
@@ -658,9 +659,8 @@ export class Game {
     this.carId = getCar(initialCarId).id;
     this.carModelLoading = null;
     this.hud.setCarLoading?.(false);
-    this.audio.setProfile(getCar(this.carId).sound || null);
-    this.audioCarId = this.carId;
     this.applyActiveVehicleTuning();
+    this.syncEngineProfile();
     const wheelLayout = this.vehicle.wheelLayout.map((w) => ({ ...w }));
     this.car = new CarVisual({ wheelLayout, carId: this.carId });
     this.garageShot = null;
@@ -764,7 +764,7 @@ export class Game {
       } else if (action === 'save') this.clip.download();
       else if (this.clip.start(action === 'vertical', {
         volume: this.audio.muted ? 0 : this.audio.volume * this.settings.engineVolume,
-        synth: getCar(this.carId).sound?.synth,
+        synth: this.audioProfile?.synth,
       })) {
         this.cameraRig.resetMotion();
         const r = this.replay;
@@ -824,14 +824,7 @@ export class Game {
       if (tab !== 'garage') this.meta?.applyLook?.(this.car);
       this.cameraRig?.startBlend();
     };
-    hud.onGarageRev = () => {
-      if (this.state !== 'menu' || !hud.inspectEngine || !this.car.model.bonnet || this.car.carId !== this.carId) return;
-      this.audio.unlock();
-      this.syncEngineProfile();
-      const { idleRpm, redlineRpm } = getCar(this.carId).tuning.drivetrain;
-      this.garageRev = { time: 0, throttle: 0, rpm: this.garageRev?.rpm ?? idleRpm, idleRpm,
-        rpmMax: redlineRpm, gear: 'N', speed: 0 };
-    };
+    hud.onGarageRev = () => this.startGarageRev();
     hud.onGarageOrbit = (dx, dy, dragging) => {
       if (hud.tuningFocus && !hud.inspectEngine) {
         const part = this.partOrbit;
@@ -1296,10 +1289,18 @@ export class Game {
     } finally {
       this.startingRun = false;
     }
+    // Leave the garage with the installed rims and brakes, even on the first rendered frame.
+    this.car.inspectPart(null);
+    if (this.bonnetAngle) this.car.model.setBonnet(0);
+    this.bonnetAngle = 0;
     this.warmToken = (this.warmToken || 0) + 1;
     if (this.isLowQuality()) this.trimGarageCars([]);
-    this.syncEngineProfile();
+    if (this.garageRev) {
+      this.audio.silence();
+      this.garageRev = null;
+    }
     this.applyActiveVehicleTuning();
+    this.syncEngineProfile();
     if (!practice) this.partyRace?.onRunStart(modeId, options);
     this.audio.unlock();
     this.mode = mode;
@@ -1313,7 +1314,7 @@ export class Game {
       records: practice || this.weekly || this.partyRun ? {} : meeting ? (meeting.sessionType === 'timeTrial' ? meeting.trialRecords(mode.route) : {}) : this.records,
       raceTimeLimit,
     });
-    this.hud.runSetup = challengeSetup(this.carId, this.career?.carUpgrades?.(this.carId));
+    this.hud.runSetup = challengeSetup(this.carId, this.vehicle.tuning.upgrades);
     if (practice?.sector) {
       practice.task = new HandlingTask(this.carId, this.vehicle.tuning.inertiaBox.width);
       practice.previous = options.previous;
@@ -1340,10 +1341,7 @@ export class Game {
     this.drift.reset();
     this.effects.clear();
     this.damage.reset();
-    const upgrades = this.career?.carUpgrades?.(this.carId);
-    const nitroStats = effectiveNitroStats(CONFIG.nitro, upgrades);
-    this.vehicle.nitroForceMult = nitroStats.forceMultiplier;
-    this.nitroCapacity = nitroStats.capacity;
+    const { upgrades } = this.vehicle.tuning;
     this.nitro = 0; // earned by drifting (CONFIG.nitro)
     this.fujimiClipsHit = new Set();
     this.roadPasses?.reset();
@@ -1412,11 +1410,32 @@ export class Game {
     return true;
   }
 
-  // Only load the synth profile for driving or an explicit garage rev.
-  syncEngineProfile() {
-    if (this.audioCarId === this.carId) return;
-    this.audio.setProfile(getCar(this.carId).sound || null);
-    this.audioCarId = this.carId;
+  // A cached voice identifies the actual engine and nitrous build, even when
+  // changing a single part on the same car. Browsing alone never starts audio.
+  syncEngineProfile(upgrades = this.vehicle.tuning.upgrades) {
+    const profile = upgradeSound(getCar(this.fixedGT ? 'gt' : this.carId), upgrades);
+    if (this.audioProfile === profile) return;
+    this.audio.setProfile(profile);
+    this.audioProfile = profile;
+  }
+
+  startGarageRev() {
+    const stage = this.hud.garageRevStage;
+    if (this.state !== 'menu' || stage == null || !this.hud.isGarageShowcaseActive() ||
+        this.hud.settingsOpen || this.car.carId !== this.carId || this.hud.shownCarId !== this.carId) return;
+    if (this.audio.muted || !this.audio.volume || !this.settings.engineVolume) {
+      this.hud.toast('Turn on engine audio in Settings to hear the rev');
+      return;
+    }
+    const upgrades = { ...this.vehicle.tuning.upgrades, engine: stage };
+    const car = getCar(this.carId);
+    const { idleRpm, redlineRpm, peakTorque } = applyCarUpgrades(car, upgrades).drivetrain;
+    const response = 3.8 * peakTorque / car.tuning.drivetrain.peakTorque;
+    if (this.garageRev) this.audio.silence();
+    this.audio.unlock();
+    this.syncEngineProfile(upgrades);
+    this.garageRev = { carId: this.carId, stage, response, time: 0, throttle: 0, rpm: idleRpm,
+      idleRpm, rpmMax: redlineRpm, gear: 'N', speed: 0 };
   }
 
   // Run a short, unloaded throttle blip on the audio graph without applying
@@ -1424,7 +1443,7 @@ export class Game {
   updateGarageRev(dt, inspecting) {
     const rev = this.garageRev;
     if (!rev) return;
-    if (!inspecting || rev.time >= 2.8) {
+    if (!inspecting || rev.carId !== this.carId || rev.stage !== this.hud.garageRevStage || rev.time >= 2.8) {
       if (this.state === 'menu') this.audio.silence();
       this.garageRev = null;
       return;
@@ -1432,17 +1451,27 @@ export class Game {
     rev.time += dt;
     rev.throttle = rev.time < .12 || rev.time > 1.03 ? 0 : .94;
     const target = rev.idleRpm + rev.throttle * (rev.rpmMax - rev.idleRpm);
-    rev.rpm = THREE.MathUtils.damp(rev.rpm, target, rev.throttle ? 3.8 : 2.1, dt);
-    this.car.model.spinFan(dt, rev.rpm);
+    rev.rpm = THREE.MathUtils.damp(rev.rpm, target, rev.throttle ? rev.response : 2.1, dt);
+    this.car.model.spinFan?.(dt, rev.rpm);
     this.audio.update(dt, rev, REV_PREVIEW);
   }
 
   /** Apply stock + garage upgrade tuning for the currently equipped car. */
-  applyActiveVehicleTuning() {
-    const car = getCar(this.carId);
-    const upgrades = this.career?.carUpgrades?.(car.id);
-    this.vehicle.setTuning(applyCarUpgrades(car, upgrades));
-    this.input.setNitroAvailable?.(hasCarNitro(car, upgrades));
+  applyActiveVehicleTuning(fixedGT = false) {
+    const car = getCar(fixedGT ? 'gt' : this.carId);
+    const saved = fixedGT ? null : this.career?.carUpgrades?.(car.id);
+    this.vehicle.setTuning(applyCarUpgrades(car, saved));
+    const { upgrades, nitro } = this.vehicle.tuning;
+    this.input.setNitroAvailable?.(nitro.enabled);
+    this.hud.setFittedUpgrades?.(upgrades, nitro.enabled);
+    // The fixed-spec weekend overrides the driver's build only for that event.
+    if (fixedGT) this.hud.runSetup = challengeSetup('gt', upgrades);
+    if (fixedGT || this.fixedGT) {
+      this.fixedGT = fixedGT;
+      this.syncEngineProfile();
+      this.car?.setLook({ engineStage: upgrades.engine, tyreStage: upgrades.tires,
+        chassisStage: upgrades.chassis, nitroStage: upgrades.nitro });
+    }
   }
 
   /**
@@ -1665,8 +1694,8 @@ export class Game {
       if (hasCarModel(id) && this.carId !== id) {
         // The first synthesis of a new engine's harmonics also costs a frame on a phone.
         const car = getCar(id);
-        if (car.sound?.synth) idle(() => { if (current()) synthWaves(car.sound.synth); });
         const tuning = applyCarUpgrades(car, this.career?.carUpgrades?.(id));
+        if (car.sound?.synth) idle(() => { if (current()) synthWaves(upgradeSound(car, tuning.upgrades).synth); });
         const { wheelLayout } = new Vehicle({ world, tuning });
         const key = carVisualKey(id, wheelLayout);
         if (!this.carVisuals.has(key)) {
@@ -2484,12 +2513,9 @@ export class Game {
       return state;
     }
     const controls = this.controls;
-    const car = getCar(this.carId);
-    const upgrades = this.career?.carUpgrades?.(this.carId);
-    const nitroStats = effectiveNitroStats(CONFIG.nitro, upgrades);
+    const { upgrades, nitro: nitroStats } = this.vehicle.tuning;
     const meeting = this.mode?.id === 'apex-meeting' ? this.apexMeeting : null;
-    // GT racing rules on the weekend: no nitrous.
-    const boosting = !meeting?.gt && hasCarNitro(car, upgrades) && input.boost && input.throttle > 0.1 && this.nitro > 0.5;
+    const boosting = nitroStats.enabled && input.boost && input.throttle > 0.1 && this.nitro > 0.5;
     this.boosting = boosting; // Drift School's nitro step (tickHowTo)
     // Crash damage: a crushed nose loses power, bent front suspension pulls to one side.
     controls.throttle = input.throttle * this.damage.powerFactor;
@@ -2551,7 +2577,7 @@ export class Game {
       if (drift.active) this.drift.score += NEAR_MISS_BONUS;
       else this.drift.bank += NEAR_MISS_BONUS;
       if (this.drift.comboTimer > 0) this.drift.comboTimer = this.drift.comboWindow;
-      this.nitro = Math.min(nitroStats.capacity, this.nitro + 15);
+      if (nitroStats.enabled) this.nitro = Math.min(nitroStats.capacity, this.nitro + 15);
       this.hud.flashStyleCallout?.({ kind: 'nearMiss', label: 'NEAR MISS', bonus: NEAR_MISS_BONUS });
       this.audio.stylePing?.('transition');
       this.haptics?.cue?.('nearMiss');
@@ -2592,7 +2618,7 @@ export class Game {
       if (exit.bonus) {
         this.drift.bankDrift('exit', exit.bonus);
         drift = this.drift.snapshot();
-        if (hasCarNitro(car, upgrades)) this.nitro = Math.min(nitroStats.capacity, this.nitro + 25);
+        if (nitroStats.enabled) this.nitro = Math.min(nitroStats.capacity, this.nitro + 25);
         this.scenery.celebrateMill?.(this.isLowQuality() || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
         if (!this.mode?.practice && !this.weekly) {
           this.career?.completeMastery?.('paper');
@@ -2616,12 +2642,12 @@ export class Game {
       this.audio.stylePing?.(drift.styleEvent.kind);
       if (drift.styleEvent.kind === 'wallTap') {
         this.effects.sparkShower(state, 16, 1.1);
-        this.nitro = Math.min(nitroStats.capacity, this.nitro + 12);
+        if (nitroStats.enabled) this.nitro = Math.min(nitroStats.capacity, this.nitro + 12);
       }
     }
 
     if (boosting) this.nitro = Math.max(0, this.nitro - nitroStats.drainPerSecond * dt);
-    else this.nitro = Math.min(nitroStats.capacity, this.nitro + (nitroStats.refillPerSecond + (drift.active ? nitroStats.driftRefill : 0)) * dt);
+    else if (nitroStats.enabled) this.nitro = Math.min(nitroStats.capacity, this.nitro + (nitroStats.refillPerSecond + (drift.active ? nitroStats.driftRefill : 0)) * dt);
 
     // No toast per drift: the combo meter already shows the banked points and a wipeout.
 
@@ -2733,10 +2759,8 @@ export class Game {
     frame.rpmMax = state.rpmMax;
     frame.throttle = state.throttle;
     frame.brake = state.brake;
-    const upgrades = this.career?.carUpgrades?.(this.carId);
-    const cap = Math.max(1, this.nitroCapacity || effectiveNitroStats(CONFIG.nitro, upgrades).capacity);
-    const gtRules = this.mode?.id === 'apex-meeting' && this.apexMeeting?.gt;
-    frame.boost = !gtRules && hasCarNitro(getCar(this.carId), upgrades) ? (this.nitro / cap) * 100 : null; // null: this car has no nitrous
+    const { nitro } = this.vehicle.tuning;
+    frame.boost = nitro.enabled ? (this.nitro / nitro.capacity) * 100 : null;
     frame.boosting = state.boosting;
     frame.ghostDelta = this.meta?.ghostDelta ?? null;
     frame.surface = SURFACE_PROPS[state.surface]?.name || 'asphalt';
@@ -2820,8 +2844,8 @@ export class Game {
         this.state === 'running' ? { drift: this._lastDrift, boosting: this.boosting } : null,
       );
     }
-    if (this.garageRev) this.updateGarageRev(dt, this.state === 'menu' && this.hud.inspectEngine
-      && this.hud.isGarageShowcaseActive() && !this.hud.settingsOpen && this.car.model.bonnet);
+    if (this.garageRev) this.updateGarageRev(dt, this.state === 'menu'
+      && this.hud.isGarageShowcaseActive() && !this.hud.settingsOpen);
     // The loading screen is opaque: drawing the world under it only costs frames. The live title is the exception.
     if (this.hud.loadingActive && !this.hud.titleLive) return;
     if (this.hud.settingsOpen && (this.pendingQuality || this.qualityTimer)) return;
@@ -2832,7 +2856,7 @@ export class Game {
     const enteringCabin = !this.cameraRig.needsSnap && this.cameraRig.blendTime < 0.55;
     this.car.setInteriorView(this.cameraRig.mode === 'cockpit' && !enteringCabin && (this.state === 'running' || this.state === 'countdown' || paused));
     state.displayUnits = this.settings.units;
-    this.car.sync(state, paused ? 0 : dt, this.nitro / Math.max(1, this.nitroCapacity || 1),
+    this.car.sync(state, paused ? 0 : dt, this.nitro / this.vehicle.tuning.nitro.capacity,
       this.world.apex?.wetness ?? (this.map?.id === 'jungle' ? 1 : 0), this.apexMeeting?.service?.phase === 'service');
     if (this.state !== 'menu' && this.hud.inspectEngine) this.hud.setEngineView(false);
     const garage = this.state === 'menu' && this.hud.isGarageShowcaseActive?.();
@@ -2842,9 +2866,10 @@ export class Game {
     if (shot !== this.garageShot) {
       if (garage) this.cameraRig.startBlend();
       this.partOrbit.yaw = this.partOrbit.pitch = 0;
+      this.tyreViewAngle = 0;
       this.garageShot = shot;
-      this.car.inspectPart(part);
     }
+    this.car.inspectPart(part, part ? this.hud.tunePreviewStage : null);
     if (this.car.model.bonnet) {
       const target = engineOpen || part === 'engine' ? 1 : 0;
       const current = this.bonnetAngle || 0;
@@ -2869,6 +2894,12 @@ export class Game {
           maxElevation: 1.12,
         });
       } else if (part && this.hud.garageFrame) {
+        // Turn the steering for the wide-angle kit after syncing the car, only in the garage.
+        if (part === 'tires') {
+          const angle = this.car.parts?.tyreStage >= 2 ? -.26 : 0;
+          this.tyreViewAngle = THREE.MathUtils.damp(this.tyreViewAngle || 0, angle, 12, dt);
+          for (const key of ['frontRight','frontLeft']) this.car.model.wheelPivots.get(key).rotation.y += this.tyreViewAngle;
+        }
         this.cameraRig.inspectPart(dt, this.car, part, this.partOrbit, this.hud.garageFrame);
       } else if (garage) {
         if (!this.garageOrbit.dragging) this.garageOrbit.yaw += dt * 0.09;
@@ -3003,7 +3034,7 @@ export class Game {
 
   tickHowTo(dt, state) {
     if (!this.lesson?.showing || this.state !== 'running') return;
-    const noKit = !hasCarNitro(getCar(this.carId), this.career?.carUpgrades?.(this.carId));
+    const noKit = !this.vehicle.tuning.nitro.enabled;
     this.hud.setCoachKit?.(!noKit);
     const s = this.session;
     const loc = s._loc;

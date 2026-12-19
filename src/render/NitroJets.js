@@ -15,7 +15,7 @@ const vertexShader = /* glsl */ `
   }`;
 
 const fragmentShader = /* glsl */ `
-  uniform float age, duration, strength, phase;
+  uniform float age, duration, strength, phase, kitStage;
   varying vec3 entry, eye;
   varying float seed;
   void main() {
@@ -24,7 +24,7 @@ const fragmentShader = /* glsl */ `
     if (t <= 0. || t >= 1.) discard;
     float power = smoothstep(0., .18, t) * (1. - smoothstep(.47, 1., t)) * strength;
     float wave = age * 57. + phase + seed * 6.;
-    float reach = .75 * (.32 + .68 * power) * (1. + .065 * sin(wave));
+    float reach = (.75 + kitStage * .12) * (.32 + .68 * power) * (1. + .065 * sin(wave));
     vec3 ray = normalize(entry - eye);
     vec3 direction = mix(vec3(-1.), vec3(1.), step(vec3(0.), ray));
     vec3 exitFace = mix(vec3(-.15, -.14, 0.), vec3(.15, .16, reach), step(vec3(0.), ray));
@@ -43,7 +43,7 @@ const fragmentShader = /* glsl */ `
                 * (.004 + .026 * z * z);
       bend.y += .017 * z * z;
       vec2 xy = s.xy - bend;
-      float radius = (.044 + .041 * sin(3.14159 * z)) * (1. - .82 * z * z);
+      float radius = (.044 + kitStage * .007 + .041 * sin(3.14159 * z)) * (1. - .82 * z * z);
       float ripple = sin(z * 21. - wave * 1.7 + xy.x * 47.)
                    * cos(z * 13. - wave + xy.y * 64.);
       float radial = length(xy) / radius + ripple * (.07 + .24 * z);
@@ -53,6 +53,8 @@ const fragmentShader = /* glsl */ `
                   * hot * (1. - smoothstep(.08, .60, z));
       vec3 gas = mix(vec3(1.65, .19, .018), vec3(3.6, 2.45, .92), hot);
       gas = mix(gas, vec3(.40, .43, 2.2), (1. - smoothstep(.015, .24, z)) * (.54 + .34 * clamp(radial, 0., 1.)));
+      // Fitted nitrous hardware gives the hot core a progressively cooler blue-white tint.
+      gas = mix(gas, vec3(.31, 1.15, 2.7) + hot * vec3(2.3, 1.7, .8), kitStage * .24);
       gas += bands * vec3(.85, .95, 1.35);
       float alpha = 1. - exp(-density * power * stepSize * 28.);
       radiance += (1. - opacity) * alpha * gas;
@@ -75,8 +77,8 @@ export class NitroJets extends THREE.Mesh {
 
   constructor(tips, random = Math.random) {
     const pipes = tips.map(([x, y, z], i) => {
-      const pipe = new THREE.BoxGeometry(.30, .30, .84);
-      pipe.translate(x, y + .01, z + .42);
+      const pipe = new THREE.BoxGeometry(.32, .32, 1.20);
+      pipe.translate(x, y + .01, z + .60);
       const outlets = new THREE.Float32BufferAttribute(new Float32Array(pipe.attributes.position.count * 4), 4);
       for (let v = 0; v < outlets.count; v++) outlets.setXYZW(v, x, y, z, i / Math.max(1, tips.length - 1));
       pipe.setAttribute('outlet', outlets);
@@ -86,7 +88,7 @@ export class NitroJets extends THREE.Mesh {
     pipes.forEach(pipe => pipe.dispose());
     const material = new THREE.ShaderMaterial({
       vertexShader, fragmentShader, transparent: true, depthWrite: false,
-      uniforms: { age: { value: 0 }, duration: { value: .22 }, strength: { value: 1 }, phase: { value: 0 } },
+      uniforms: { kitStage: {value: 0}, age: { value: 0 }, duration: { value: .22 }, strength: { value: 1 }, phase: { value: 0 } },
     });
     super(geometry, material);
     this.name = 'NitroJets';

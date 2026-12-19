@@ -12,6 +12,7 @@ const scalePoints = (points, sx, sy, sz) => points.map(([x, y, z, ...rest]) => [
 export const CARS = Object.freeze([
   Object.freeze({
     id: 'hatch',
+    kitBase: { mu: 1.15, brakeForce: 18000 },
     engineLabel: '1.6 L turbo four',
     label: 'Rally Hatch',
     titleLines: Object.freeze(['RALLY', 'HATCH']),
@@ -170,6 +171,7 @@ export const CARS = Object.freeze([
   }),
   Object.freeze({
     id: 'thar',
+    kitBase: { lockDeg: 36 },
     engineLabel: '2.2 L turbodiesel',
     rearSurfaces: Object.freeze({ reverse: [2.134889, 2.160141] }),
     label: 'Hill 4x4',

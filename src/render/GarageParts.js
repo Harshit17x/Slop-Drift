@@ -75,46 +75,111 @@ export function rallyEngine(model) {
   return bay;
 }
 
-// A display stand beside the rear wheel, so a kit can be inspected even before it is fitted.
-export function nitrousDisplay() {
+export const bottleColours = [[0x394862,iron],[0x1159e6,red],[0x143ccc,red],[0xc9eaf1,0x06cbff]];
+
+// A workshop stand beside the rear axle. The rack stays empty on cars without factory nitrous.
+export function nitrousDisplay(stage, factoryKit, ports) {
   const { add, box, cylinder, hose, finish } = assembly();
-  const blue = 0x1159e6;
-  box(black,.42,.048,.36,0,.028,0);
-  box(iron,.28,.052,.25,0,.074,0);
-  cylinder(blue,.128,.49,0,.35,0);
-  add(new T.SphereGeometry(.128,32,16),blue,0,.595,0);
-  for (const y of [.16,.55]) {
-    cylinder(steel,.134,.042,0,y,0);
-    box(iron,.06,.046,.03,0,y,.13);
-    cylinder(steel,.009,.016,0,y,.15,Math.PI/2);
+  const twin = stage >= 2, cryo = stage === 3;
+  const empty = !factoryKit && !stage;
+  const width = twin ? .755 : .455;
+  const [colour, accent] = bottleColours[stage];
+  const height = stage ? .6 : .50;
+  const radius = cryo ? .145 : stage ? .127 : .111;
+  const xs = twin ? [-.17,.17] : [0];
+  box(black,width,.05,.395,0,.03,0);
+  box(iron,width-.04,.028,.363,0,.065,0);
+  box(black,width-.09,.07,.045,0,.55,-.142);
+  for (const x of xs) {
+    box(iron,.082,.58,.043,x,.33,-.153);
+    cylinder(black,radius+.018,.05,x,.098,0);
+    cylinder(iron,radius,.012,x,.124,0);
+    box(iron,.069,.046,.064,x,.108,-.133);
+    for (const y of [.205,height-.038]) {
+      add(new T.CylinderGeometry(radius+.012,radius+.012,.042,32,1,true),steel,x,y,0);
+      box(iron,.064,.048,.026,x,y,radius+.015);
+      box(iron,.052,.035,.047,x,y,-.132);
+      cylinder(steel,.009,.018,x,y,radius+.032,Math.PI/2);
+    }
+    if (empty) continue;
+    const top = height+radius;
+    cylinder(colour,radius,height-.113,x,(height+.113)/2,0);
+    add(new T.SphereGeometry(radius,32,12,0,2*Math.PI,0,Math.PI/2),colour,x,height,0);
+    cylinder(black,.056,.032,x,top,0);
+    cylinder(brass,.032,.11,x,top+.058,0);
+    cylinder(accent,.058,.024,x,top+.124,0);
+    cylinder(steel,.017,.008,x,top+.14,0);
+    cylinder(brass,.023,.19,x,top+.057,0,0,0,Math.PI/2);
+    if (!stage) continue;
+    const gauge = x + (x<0 ? -.094 : .094);
+    cylinder(black,.056,.046,gauge,top+.069,.02,Math.PI/2);
+    cylinder(0xfaf4db,.046,.008,gauge,top+.069,.046,Math.PI/2);
+    box(red,.006,.063,.004,gauge,top+.069,.052,0,0,-.5);
+    cylinder(iron,.008,.008,gauge,top+.069,.055,Math.PI/2);
+    // Feed hose and solenoid. On a dual purge kit the two outlets join at the centre.
+    const sign=x<0 ? -1 : 1;
+    const out = x-sign*.148;
+    hose(black,.013,[[x-sign*.077,top+.058,0],[out,top+.038,-.035],
+      [out,.39,-.1],[out,.14,-.028],[x,.113,.145]]);
+    if (twin) {
+      cylinder(steel,.028,.094,x-sign*.086,top+.063,0);
+      hose(steel,.012,[[x-sign*.086,top+.09,0],[x-sign*.094,top+.143,0],[0,top+.152,0]]);
+    }
+    if (cryo) {
+      for (let i=0;i<4;i++) {
+        add(new T.TorusGeometry(radius+.003,.009,8,32),0x05bcff,x,.47+i*.022,0,Math.PI/2);
+      }
+    }
   }
-  cylinder(black,.06,.039,0,.72,0);
-  cylinder(brass,.034,.111,0,.789,0);
-  cylinder(red,.062,.023,0,.852,0);
-  cylinder(brass,.023,.178,0,.783,0,0,0,Math.PI/2);
-  cylinder(black,.056,.044,.096,.797,.02,Math.PI/2);
-  cylinder(0xfaf4db,.045,.008,.096,.797,.045,Math.PI/2);
-  box(red,.006,.062,.004,.096,.797,.052,0,0,-.52);
-  hose(black,.014,[[-.067,.784,0],[-.181,.754,0],[-.21,.4,.02],[-.15,.09,.13],[-.12,.04,.43],[-.48,.026,.5]]);
-  const rack = finish('NitrousDisplay');
+  if (stage === 1) {
+    box(black,.08,.145,.071,-.172,.20,.11);
+    cylinder(brass,.022,.068,-.172,.297,.11);
+    hose(steel,.012,[[-.172,.31,.11],[-.19,.44,.065],[-.182,.732,.025],[-.078,.786,0]]);
+  } else if (stage === 2) {
+    box(black,.538,.065,.077,0,.13,.146);
+    for (const x of [-.17,.17]) {
+      cylinder(brass,.023,.043,x,.13,.20,Math.PI/2);
+      cylinder(black,.012,.009,x,.13,.225,Math.PI/2);
+    }
+  } else if (cryo) {
+    box(0x124490,.647,.067,.055,0,.172,.189);
+    for (let i=0;i<ports;i++) {
+      const x=.56*(i/(ports-1)-.5);
+      cylinder(brass,.017,.07,x,.21,.19);
+      hose(0x33cfff,.009,[[x,.238,.19],[x*.97,.276,.17],[x*.92,.27,.13]]);
+      cylinder(steel,.014,.042,x,.13,.19);
+    }
+  }
+  const rack = finish(empty ? 'Empty nitrous rack' : ['Factory bottle','Dry shot','Dual purge','Direct port'][stage]);
+  rack.material.emissive.setHex(0xffb42e);
+  rack.material.emissiveIntensity = 0;
+  rack.rotation.y = Math.PI / 2 - .24;
+  if (empty) return rack;
   const label = document.createElement('canvas');
   label.width = 256;
-  label.height = 128;
+  label.height = 144;
   const ctx = label.getContext('2d');
-  ctx.fillStyle = '#fbf8ed';
-  ctx.fillRect(0,0,256,128);
-  ctx.fillStyle = '#ef3820';
-  ctx.fillRect(0,0,256,15);
-  ctx.fillStyle = '#112c6d';
-  ctx.font = 'italic 900 85px sans-serif';
+  ctx.fillStyle = cryo ? '#102753' : '#fbf8ed';
+  ctx.fillRect(0,0,256,144);
+  ctx.fillStyle = cryo ? '#12dcff' : '#ef3820';
+  ctx.fillRect(0,0,256,13);
+  ctx.fillStyle = cryo ? '#ffffff' : '#112c6d';
+  ctx.font = 'italic 900 80px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('N₂O',128,100);
+  ctx.fillText('N',82,84);
+  ctx.fillText('O',176,84);
+  ctx.font = 'italic 900 45px sans-serif';
+  ctx.fillText('2',129,96);
+  ctx.font = '900 22px sans-serif';
+  ctx.fillText(['FACTORY','DRY SHOT','DUAL PURGE','DIRECT PORT'][stage],128,126);
   const texture = new T.CanvasTexture(label);
   texture.colorSpace = T.SRGBColorSpace;
-  const wrap = new T.CylinderGeometry(.129,.129,.152,32,1,true,-1.18,2.36);
-  const decal = new T.Mesh(wrap,new T.MeshStandardMaterial({map:texture,roughness:.52}));
-  decal.position.y = .35;
-  rack.add(decal);
-  rack.rotation.y = Math.PI / 2;
+  const wrap = new T.CylinderGeometry(radius+.001,radius+.001,.165,32,1,true,-1.18,2.36);
+  const material = new T.MeshStandardMaterial({map:texture,roughness:.52});
+  for (const x of xs) {
+    const decal = new T.Mesh(wrap,material);
+    decal.position.set(x,stage ? .362 : .336,0);
+    rack.add(decal);
+  }
   return rack;
 }

@@ -97,51 +97,41 @@ export function effectiveNitroStats(baseNitro, upgrades = null) {
  * Safe to pass directly into Vehicle.setTuning(overrides).
  */
 export function applyCarUpgrades(car, upgrades = null) {
-  const base = car?.tuning || {};
+  // Start from this model's resolved defaults, even for a kit with only nitrous.
+  const out = resolveTuning(car?.tuning);
   const u = normalizeCarUpgrades(upgrades);
-  if (!u.engine && !u.tires && !u.chassis) return base;
-
+  out.upgrades = u;
+  // Preserve the Rally Hatch and Thar kit baselines used by existing saves.
+  const kit = car?.kitBase;
+  out.nitro = { ...effectiveNitroStats(CONFIG.nitro, u), enabled: hasCarNitro(car, u) };
   const engine = stageSpec('engine', u.engine);
   const tires = stageSpec('tires', u.tires);
   const chassis = stageSpec('chassis', u.chassis);
 
-  const out = {
-    ...base,
-    drivetrain: base.drivetrain ? { ...base.drivetrain } : {},
-    tire: base.tire ? { ...base.tire } : {},
-    steering: base.steering ? { ...base.steering } : {},
-    brakes: base.brakes ? { ...base.brakes } : {},
-  };
-
   if (engine) {
-    const baseTorque = out.drivetrain.peakTorque ?? 360;
-    const baseRedline = out.drivetrain.redlineRpm ?? 7000;
-    const baseLimiter = out.drivetrain.limiterRpm ?? (baseRedline + 200);
-    const baseUpshift = out.drivetrain.upshiftRpm ?? (baseRedline - 250);
-    const baseShift = out.drivetrain.shiftTime ?? 0.12;
-    out.drivetrain.peakTorque = Math.round(baseTorque * engine.torqueMult);
-    out.drivetrain.redlineRpm = baseRedline + engine.rpmAdd;
-    out.drivetrain.limiterRpm = baseLimiter + engine.rpmAdd;
-    out.drivetrain.upshiftRpm = baseUpshift + engine.rpmAdd;
-    out.drivetrain.shiftTime = Math.max(0.03, Number((baseShift * engine.shiftMult).toFixed(3)));
+    const d = out.drivetrain;
+    d.peakTorque = Math.round(d.peakTorque * engine.torqueMult);
+    d.redlineRpm += engine.rpmAdd;
+    d.limiterRpm += engine.rpmAdd;
+    // Allow an automatic shift before wheelspin can trap the engine inside
+    // the limiter's 250 rpm cut band, especially on the short-geared GT.
+    d.upshiftRpm = Math.min(d.upshiftRpm + engine.rpmAdd, d.limiterRpm - 320);
+    d.shiftTime = Math.max(0.03, Number((d.shiftTime * engine.shiftMult).toFixed(3)));
   }
 
   if (tires) {
-    const baseMu = out.tire.mu ?? 1.15;
-    const baseSlide = out.tire.slideRatio ?? 0.86;
-    const baseMaxLock = out.steering.maxLockDeg ?? 36;
-    const baseMechLock = out.steering.mechanicalLockDeg ?? (baseMaxLock + 6);
-    out.tire.mu = Number((baseMu * tires.muMult).toFixed(3));
-    out.tire.slideRatio = Math.min(0.98, Number((baseSlide + tires.slideAdd).toFixed(3)));
-    out.steering.maxLockDeg = baseMaxLock + tires.lockAdd;
-    out.steering.mechanicalLockDeg = baseMechLock + tires.lockAdd;
+    out.tire.mu = Number(((kit?.mu ?? out.tire.mu) * tires.muMult).toFixed(3));
+    out.tire.slideRatio = Math.min(0.98, Number((out.tire.slideRatio + tires.slideAdd).toFixed(3)));
+    out.steering.maxLockDeg = (kit?.lockDeg ?? out.steering.maxLockDeg) + tires.lockAdd;
+    out.steering.mechanicalLockDeg += tires.lockAdd;
   }
 
   if (chassis) {
-    const baseMass = out.mass ?? car?.specs?.massKg ?? 1350;
-    const baseBrake = out.brakes.maxForce ?? 18000;
-    out.mass = Math.round(baseMass * chassis.massMult);
-    out.brakes.maxForce = Math.round(baseBrake * chassis.brakeMult);
+    out.mass = Math.round(out.mass * chassis.massMult);
+    out.brakes.maxForce = Math.round((kit?.brakeForce ?? out.brakes.maxForce) * chassis.brakeMult);
+    // Better brake modulation uses progressively more of the remaining
+    // contact patch. ABS still respects lateral load and the surface grip.
+    out.brakes.absRatio += (1 - out.brakes.absRatio) * .3 * chassis.stage;
   }
 
   return out;
@@ -203,7 +193,7 @@ function torqueAt(dt, rpm) {
 
 /** Everything the tuning screen shows, read from the physics the car actually drives with. */
 function measure(car, upgrades) {
-  const t = resolveTuning(applyCarUpgrades(car, upgrades));
+  const t = applyCarUpgrades(car, upgrades);
   const dt = t.drivetrain;
   // Torque is linear between knots so power is quadratic. Include its
   // interior peaks instead of estimating peak HP from ten display samples.
@@ -223,8 +213,8 @@ function measure(car, upgrades) {
   if (rpms.at(-1) < dt.redlineRpm) rpms.push(dt.redlineRpm);
   const torque = rpms.map(rpm => Math.round(torqueAt(dt, rpm)));
   const hp = rpms.map(rpm => Math.round(toHp(torqueAt(dt, rpm), rpm)));
-  const nitroFitted = hasCarNitro(car, upgrades);
-  const nitro = effectiveNitroStats(CONFIG.nitro, upgrades);
+  const nitro = t.nitro;
+  const nitroFitted = nitro.enabled;
   const peakHp = Math.max(...hp);
   return {
     rpms, torque, hp,

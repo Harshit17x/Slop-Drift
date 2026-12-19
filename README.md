@@ -99,7 +99,16 @@ Open the garage to make it yours.
 - 🛞 **Rims** with 12 combinations of spokes, centre caps and finishes
 - 💡 **Neon** with separate Factory and Off settings, including the Raijin GT
 - 💨 **Details** offers Stock smoke, Sea mist at Level 2, Lilac haze at Level 4 and a one or two digit door number at Level 6
-- 🔩 **Tuning** lets you select Engine, Tyres, Nitrous or Brakes to inspect the part and compare your fitted setup with the next stage. Every car opens its bonnet or rear engine cover in the Engine view. You can preview locked cars before buying them. Choose **Full car** to zoom out, or **Install** to buy the selected stage. Stage 2 chassis adds a carbon hood and brake hardware. Stage 3 keeps the hood and adds carbon-ceramic rotors and a cage. Visibility depends on the body, wheels and camera.
+- 🔩 **Tuning** lets you compare your fitted parts with a free **Preview**. Choose **Install** to buy a stage or **Full car** to see your fitted setup. You can inspect the engine of a locked car before buying it.
+  - **Engine** opens the bonnet or rear cover. Stage 1 adds a high-flow intake, Stage 2 adds a larger turbo and charge pipes, and Stage 3 shows the forged build with machined covers and coil packs.
+    Select the fitted part or the next upgrade, then press **Rev** to hear the intake, engine and exhaust at that stage. The sound follows each car’s firing pattern and tuned redline. Only fitted parts carry into a drive. Nitrous kits also change the boost and purge sounds.
+  - **Tyres** progress from white-letter semi-slicks to wider directional tyres with blue markings and finally gold-letter pro tyres. Your chosen rims stay fitted.
+  - **Nitrous** shows a factory bottle or an empty rack, then a dry-shot bottle, dual purge bottles and a direct-port cryo kit. The exhaust plume gets bluer with each fitted stage.
+  - The **Brakes** view hides the front rim for a clear view of the sport pads, six-piston calipers and carbon-ceramic rotors. Stage 2 also fits a carbon bonnet and Stage 3 adds a cage.
+
+On the road, the four icons below the speedometer show your installed engine, tyre, nitrous and brake stages. **S1–S3** indicate upgrades, **0** means stock and **–** means no nitrous. The icons light up under throttle, in a drift, during boost or under braking. The bonnet stays closed while driving. Look for the exhaust sleeves, bottles behind the seats, tyre markings and brakes through the spokes.
+
+Engine stages increase torque and usable revs. Tyres add grip and steering lock. Nitrous stages increase thrust, capacity and refill from drifting. Each brake kit reduces weight, adds braking force and lets ABS use more of the available grip. The weekly loaner and fixed-spec GT events retain their competition setups.
 
 Spin your ride 360° and check it at **dawn, day, dusk, night** or under the **lamps** before you hit the road.
 

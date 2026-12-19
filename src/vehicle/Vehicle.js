@@ -721,14 +721,20 @@ export class Vehicle {
       }
       wheelOmega = (cnt > 0 ? sum / cnt : fwdSpeed) / radius;
     }
-    const boostMult = boost && drive > 0 ? (this.nitroForceMult ?? CONFIG.nitro.forceMultiplier) : 1;
-    this.boosting = boost && drive > 0 && dtr.gear !== 0;
+    this.boosting = boost && drive > 0 && dtr.gear !== 0 && t.nitro?.enabled !== false;
+    const boostMult = this.boosting ? (t.nitro?.forceMultiplier ?? CONFIG.nitro.forceMultiplier) : 1;
     const auto = this.assists.transmission !== 'manual';
     // A manual shift asked for mid-shift waits for the gearbox instead of being dropped.
     const shiftReq = auto || dtr.shiftTimer > dt ? 0 : this.pendingShift;
     if (auto || shiftReq) this.pendingShift = 0;
     const driveForce = dtr.update(dt, wheelOmega, drive, auto, auto ? 0 : shiftReq, boostMult, this.driveSpin);
     if (dtr.shifted) this.frameShifted = true;
+    // A tuned motor can spin the tyres straight into the rev cut between shifts.
+    // With assists on, trim excess drive as slip grows. Leave intentional slides alone.
+    const tuned = t.upgrades?.engine || (this.boosting && t.upgrades?.nitro);
+    const spinTrim = tuned && handling && !handbrake
+      ? smoothstep(1, 3, this.driveSpin * radius) * (1 - driftWindow) : 0;
+    const traction = (handling + (1 - handling) * spinTrim) * (1 - .75 * driftWindow);
     let drivenInContact = 0;
     // Only a mechanical AWD split can redirect rear drive under handbrake.
     for (const w of this.wheels) if (w.geared && w.contact && !(handbrake && !w.front)) drivenInContact += 1;
@@ -843,7 +849,7 @@ export class Vehicle {
         const room = Math.sqrt(Math.max(0, w.muN * w.muN - fy * fy));
         if (Math.abs(fx) > room) {
           w.tcActive = true;
-          fx = lerp(fx, Math.sign(fx) * room, handling * (1 - 0.75 * driftWindow));
+          fx = lerp(fx, Math.sign(fx) * room, traction);
         }
       }
       const fxAsked = fx;

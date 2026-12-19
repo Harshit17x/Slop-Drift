@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { computeCarPaintBounds, PAINT_MODES, patchCarPaint, setCarPaintUniforms } from './carPaintShader.js';
 import { LOW } from './headlightBeam.js';
 import { patchUnderglow } from './underglowLight.js';
+import { buildEngineKit } from './EngineKits.js';
 import { rallyEngine } from './GarageParts.js';
 import { rallyLivery, rallyPart, textureRallySurface, tyreCoat } from './RallyKit.js';
 import { SURFACE } from '../config.js';
@@ -407,6 +408,30 @@ export class ProceduralCar extends THREE.Group {
     return this;
   }
 
+  // Keep the saved stage separate from a temporary comparison. Hidden bays cost no kit
+  // geometry until inspected. Reopening and switching views reuse the same hardware.
+  engineStage = 0;
+  enginePreviewStage = null;
+
+  syncEngineKits() {
+    if (!this.engineBay?.visible) return;
+    // Keep raised hardware under the moving lid during the first few degrees of travel.
+    const requested = this.enginePreviewStage ?? this.engineStage;
+    const stage = Math.abs(this.bonnet.rotation.x) < .26 ? 0 : requested;
+    if (stage === (this.visibleEngineStage ?? 0)) return;
+    this.engineKits ??= [];
+    while (this.engineKits.length < stage) {
+      const mesh = buildEngineKit(this.carDef?.id || 'hatch', this.engineKits.length+1);
+      this.engineKits.push(mesh);
+      this.engineBay.add(mesh);
+      // ModelCar owns its transient buffers explicitly. The procedural hatch traverses its geometry.
+      this.ownGeometries?.push(mesh.geometry);
+      (this.ownMaterials ?? this.materials).push(mesh.material);
+    }
+    this.engineKits.forEach((mesh,i) => { mesh.visible = i < stage; });
+    this.visibleEngineStage = stage;
+  }
+
   setBonnet(fraction) {
     if (fraction > 0 && !this.engineBay) {
       this.engineBay = rallyEngine(this);
@@ -422,6 +447,7 @@ export class ProceduralCar extends THREE.Group {
     }
     this.bonnet.rotation.x = 1.25 * THREE.MathUtils.clamp(fraction, 0, 1);
     if (this.engineBay) this.engineBay.visible = this.bonnetLining.visible = fraction > 0;
+    this.syncEngineKits();
   }
 
   buildWheels(layout) {

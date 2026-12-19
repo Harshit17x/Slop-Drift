@@ -467,9 +467,12 @@ export class ModelCar extends ProceduralCar {
   setBonnet(fraction) {
     if (!this.bonnet || !this.engineBay) return;
     fraction = THREE.MathUtils.clamp(fraction, 0, 1);
-    if (this.moveCover) return this.moveCover(fraction);
-    this.bonnet.rotation.x = 1.14 * fraction;
-    this.engineBay.visible = fraction > 0;
+    if (this.moveCover) this.moveCover(fraction);
+    else {
+      this.bonnet.rotation.x = 1.14 * fraction;
+      this.engineBay.visible = fraction > 0;
+    }
+    this.syncEngineKits();
   }
 
   setPaint(paint) {

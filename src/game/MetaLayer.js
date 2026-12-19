@@ -264,12 +264,14 @@ export class MetaLayer {
     hud.onBuyUpgrade = (carId, slotId) => {
       const res = career.buyUpgrade(carId, slotId);
       if (res.ok) {
+        hud.tuneZoom = true;
         this.game.audio?.purchase?.();
         this.game.applyActiveVehicleTuning?.();
         this.flushEvents();
         this.refreshAll();
         this.applyLook(this.game.car, carId);
-        hud.toast(`${res.stage.label} installed!`, 'good');
+        if (this.game.car.carId === carId) this.game.car.highlightUpgrade(slotId, res.upgrades[slotId]);
+        else hud.toast(`${res.stage.label} installed!`, 'good');
       } else {
         const msg = res.reason === 'level-locked' ? `Reach Level ${res.level} for this stage`
           : res.reason === 'insufficient-credits' ? `Need ${res.cost?.toLocaleString('en-US')} CR`
@@ -521,9 +523,10 @@ export class MetaLayer {
     const activeCarId = overrideCarId || this.career.activeCarId?.() || cosmetics.car;
     // A locked car previewed in the garage stays matte grey-black (no rims colour, no neon) until it is yours.
     if (overrideCarId && !this.career.isCarUnlocked?.(overrideCarId) && this.career.trialCar !== overrideCarId) {
-      car.setLook({ paint: LOCKED_PAINT, chassisStage: 0, rimColor: 0x1b1c1e, number: cosmetics.number, neon: getNeon('off') });
+      car.setLook({ paint: LOCKED_PAINT, engineStage: 0, tyreStage: 0, nitroStage: 0, chassisStage: 0, rimColor: 0x1b1c1e, number: cosmetics.number, neon: getNeon('off') });
       return;
     }
+    const upgrades = car === this.game?.car && this.game.fixedGT ? null : this.career.carUpgrades?.(activeCarId);
     const rim = RIM_OPTIONS.find((entry) => entry.id === cosmetics.rim) || RIM_OPTIONS[0];
     car.setLook({
       paint: getPaint(this.career.activePaintId?.() || cosmetics.paint),
@@ -531,7 +534,10 @@ export class MetaLayer {
       rimColor: rim.color,
       number: cosmetics.number,
       neon: getNeon(cosmetics.neon === 'factory' ? getCar(activeCarId).neon || 'off' : cosmetics.neon),
-      chassisStage: this.career.carUpgrades?.(activeCarId)?.chassis || 0,
+      engineStage: upgrades?.engine || 0,
+      tyreStage: upgrades?.tires || 0,
+      nitroStage: upgrades?.nitro || 0,
+      chassisStage: upgrades?.chassis || 0,
     });
     if (car === this.game?.car) {
       const smoke = SMOKE_OPTIONS.find(s => s.value === cosmetics.smoke);

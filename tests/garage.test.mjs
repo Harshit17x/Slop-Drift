@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { Scene } from 'three';
-import { tuneComparison } from '../src/ui/GarageUi.js';
+import { escHtml, tuneComparison } from '../src/ui/GarageUi.js';
 import { Career } from '../src/meta/Career.js';
 import { FEATURE_UNLOCKS, RIM_OPTIONS, SMOKE_OPTIONS, xpForLevel } from '../src/meta/catalog.js';
 import { CARS, getCar } from '../src/vehicle/cars.js';
 import { UPGRADE_SLOTS, applyCarUpgrades, computeDynoTelemetry, effectiveNitroStats, upgradeEffect } from '../src/vehicle/upgradeTuning.js';
+import { Vehicle } from '../src/vehicle/Vehicle.js';
 import { resolveTuning } from '../src/vehicle/tuning.js';
-import { CONFIG } from '../src/config.js';
+import { CONFIG, SURFACE } from '../src/config.js';
 import { Effects } from '../src/render/Effects.js';
 import { wheelFace } from '../src/render/FittedParts.js';
 
@@ -47,6 +48,51 @@ assert.match(upgradeEffect(getCar('hatch'),null,'tires'),/\+7.9%/);
 assert.match(upgradeEffect(getCar('hatch'),null,'chassis'),/\+11.1%/);
 assert.match(upgradeEffect(getCar('thar'),null,'tires'),/\+4°/);
 console.log(count,'possible next purchases checked plus 1792 maxed slots');
+
+
+// Measure motion with the same drivetrain, contact solver and fixed step used by a run.
+// Each pass starts on level dry asphalt. Only the slot under test changes.
+const world = {
+  waterLevel: -Infinity,
+  sampleGround: (_, __, o) => Object.assign(o, { y:0, nx:0, ny:1, nz:0,
+    surface:SURFACE.ASPHALT, grip:1, rolling:.012, roughness:.02, roadId:0 }),
+};
+const roadDt = CONFIG.physics.fixedDt;
+function measureDrive(car, stages, test) {
+  const v = new Vehicle({ world });
+  v.setTuning(applyCarUpgrades(car, stages));
+  const launch = test === 'launch' || test === 'boosted launch';
+  const turn = test === 'corner', stop = test === 'brake';
+  v.setAssists({ handling:'balanced', abs:true, driftAssist:true, transmission:launch ? 'auto' : 'manual' });
+  v.teleport({ position:{x:0,y:0,z:0}, quaternion:{x:0,y:0,z:0,w:1} });
+  v.velocity.z = -(turn ? 50 : launch ? 0 : 100) / 3.6;
+  v.drivetrain.gear = launch ? 1 : turn ? 2 : 4;
+  const controls = {
+    throttle: launch ? 1 : test === 'nitro' ? .7 : 0,
+    brake: stop ? 1 : 0, steer: turn ? 1 : 0, handbrake: false, shift: 0,
+    boost: test === 'nitro' || test === 'boosted launch',
+  };
+  const seconds = launch ? 6 : turn ? .75 : stop ? 8 : 1.5;
+  for (let i=0; i<Math.round(seconds/roadDt); i++) {
+    const state = v.step(roadDt, controls);
+    if (stop && state.forwardSpeed < .2) return -state.position.z;
+  }
+  assert.ok(!stop, car.id + ' did not stop');
+  if (controls.boost) assert.equal(v.boosting, Boolean(car.nitro || stages.nitro));
+  return turn ? Math.abs(v.position.x) : -v.velocity.z * 3.6;
+}
+for (const car of CARS) {
+  for (const [slot, test] of [['engine','launch'],['tires','corner'],['nitro','nitro'],
+    ['chassis','brake'],['all','launch'],['all','boosted launch'],['all','brake']]) {
+    const values = [0,1,2,3].map(stage => measureDrive(car,
+      slot === 'all' ? {engine:stage, tires:stage, nitro:stage, chassis:stage} : {[slot]:stage}, test));
+    for (let i=1; i<values.length; i++) {
+      const improvement = (values[i]-values[i-1]) * (test === 'brake' ? -1 : 1);
+      assert.ok(improvement > .01, car.id + ' ' + slot + ' ' + test + ' ' + values.join(', '));
+    }
+  }
+}
+console.log('Road tests passed for all cars and stages with individual and combined upgrades');
 
 let saved;
 const storage = { getItem:() => saved, setItem:(key,value) => { saved=value; } };
@@ -130,11 +176,8 @@ for (const r of RIM_OPTIONS) {
 console.log('Passed particle isolation at two intensities and 12 wheel builds');
 
 // Run identical, seeded handbrake slides through the real Vehicle, scorer and tyre FX.
-const {Vehicle} = await import('../src/vehicle/Vehicle.js');
 const {DriftScorer} = await import('../src/vehicle/DriftScorer.js');
-const {SURFACE} = await import('../src/config.js');
 const {MetaLayer} = await import('../src/game/MetaLayer.js');
-const world={waterLevel:-Infinity,sampleGround:(x,z,o)=>Object.assign(o,{y:0,nx:0,ny:1,nz:0,surface:SURFACE.ASPHALT,grip:1,rolling:.012,roughness:.02,roadId:0})};
 for(const id of CARS.map(c=>c.id)) {
   for (const neon of ['factory','off','magenta']) {
     assert.ok(career.setCosmetic('neon',neon));
@@ -221,6 +264,13 @@ for (const car of CARS) {
       assert.ok(rows.length >= 2);
       for (const row of rows) assert.equal(row.split('<td>').length, stage === 3 ? 2 : 3);
       if (slot.id === 'nitro' && !car.nitro && !stage) assert.match(panel, /None/);
+      if (stage < 3) {
+        assert.match(panel, /data-stage="0" aria-pressed="true"/);
+        const preview = tuneComparison(slot, data, car, stage+1);
+        assert.ok(preview.includes(`data-slot="${slot.id}" data-stage="${stage+1}" aria-pressed="true"`));
+        assert.ok(preview.includes(`aria-label="Preview ${escHtml(slot.stages[stage].label)}"`));
+        assert.doesNotMatch(preview, /buy-upgrade/);
+      } else assert.doesNotMatch(panel, /tune-compare/);
       if (slot.id === 'engine') {
         assert.ok(panel.includes(data.now.peakHp + ' hp'));
         if (stage < 3) assert.ok(panel.includes(data.next.peakHp + ' hp'));

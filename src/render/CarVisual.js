@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { nitrousDisplay } from './GarageParts.js';
+import { roadKit, outletExtension } from './RoadKits.js';
 import { FittedParts } from './FittedParts.js';
 import { NitroJets } from './NitroJets.js';
 import { Cockpit, cockpitEye } from './Cockpit.js';
@@ -70,6 +71,7 @@ export class CarVisual {
     this.cockpit = null;
     if (!deferCockpit) this.ensureCockpit();
     this.interior = false;
+    this.tyreStage = this.nitroStage = this.chassisStage = 0;
     const eye = cockpitEye(style);
     /** Driver's eye in car space, for the cockpit camera. */
     this.cockpitEye = { ...eye, y: eye.y + this.model.chassisOffsetY };
@@ -125,9 +127,9 @@ export class CarVisual {
 
   /**
    * Apply the player's cosmetics.
-   * @param {{paint?: {color:number, metalness?:number, roughness?:number}, rimColor?: number, number?: string, neon?: {color:(number|null), cycle?:boolean}}} look
+   * @param {{paint?: {color:number, metalness?:number, roughness?:number}, rimColor?: number, number?: string, neon?: {color:(number|null), cycle?:boolean}, engineStage?:number, tyreStage?:number, nitroStage?:number, chassisStage?:number}} look
    */
-  setLook({ paint, rim, rimColor, number, neon, chassisStage } = {}) {
+  setLook({ paint, rim, rimColor, number, neon, engineStage, tyreStage, nitroStage, chassisStage } = {}) {
     if (paint) this.model.setPaint(paint);
     if (rim || rimColor !== undefined) {
       this.model.setRimColor(rim || rimColor);
@@ -136,7 +138,15 @@ export class CarVisual {
       this.parts.setNight(this.night);
       if (this.night) this.model.setNightFinish(true);
     }
-    if (chassisStage !== undefined) this.parts?.setStage(chassisStage);
+    if (engineStage !== undefined) this.model.engineStage = engineStage;
+    if (tyreStage !== undefined) this.tyreStage = tyreStage;
+    if (nitroStage !== undefined) {
+      this.nitroStage = nitroStage;
+      this.nitroJets.material.uniforms.kitStage.value = nitroStage;
+    }
+    if (chassisStage !== undefined) this.chassisStage = chassisStage;
+    this.syncRoadKit();
+    this.syncUpgrades();
     if (number) this.model.setNumber(number);
     if (neon !== undefined) this.model.setUnderglow(neon);
   }
@@ -186,6 +196,13 @@ export class CarVisual {
    * @param {number} [dt]  Frame time, for the interior animation.
    */
   sync(state, dt = 1 / 60, chargeFraction = 1, wetness = 0, pitService = false) {
+    if (this.upgradeGlow) {
+      const glow = this.upgradeGlow;
+      glow.remaining = Math.max(0, glow.remaining - dt);
+      glow.material ??= this.upgradeMaterial(glow.slot,glow.stage);
+      if (glow.material) glow.material.emissiveIntensity = .65 * (glow.remaining / .85) ** 2;
+      if (!glow.remaining) this.upgradeGlow = null;
+    }
     this.model.position.copy(state.position);
     this.model.quaternion.copy(state.quaternion);
     this.model.setSteering(state.steerAngle, dt, state);
@@ -204,6 +221,7 @@ export class CarVisual {
     else bodyPoseTarget(state.wheels, this.poseGeometry, this.bodyPoseTarget);
     smoothBodyPose(this.bodyPose, this.bodyPoseTarget, dt);
     this.model.setBodyDynamics?.(this.bodyPose);
+    if (this.roadKit) this.roadKit.visible = !this.interior && !this.model.engineBay?.visible;
     this.nitroJets.update(dt, state.boosting, chargeFraction);
     if (this.interior) this.cockpit.update(state, dt, this.lights, pitService);
 
@@ -234,26 +252,87 @@ export class CarVisual {
     this.model.quaternion.multiply(spinQuat);
   }
 
-  inspectPart(slot) {
-    if (this.inspectedPart === slot) return;
+  highlightUpgrade(slot, stage) {
+    // Blink only the purchased assembly. The preview may already be showing its final shape.
+    if (this.upgradeGlow?.material) this.upgradeGlow.material.emissiveIntensity = 0;
+    this.upgradeGlow = {slot, stage, remaining: .85};
+  }
+
+  upgradeMaterial(slot, stage) {
+    if (slot === 'engine') return this.model.engineKits?.[stage-1]?.material;
+    if (slot === 'tires') return this.parts?.compounds.get(stage)?.materials.get('frontRight');
+    if (slot === 'chassis') return this.parts?.brakeMaterial;
+    if (slot === 'nitro') return this.displays?.get(stage)?.material;
+  }
+
+  inspectPart(slot, previewStage = null) {
+    if (this.inspectedPart === slot && this.previewStage === previewStage) return;
     this.inspectedPart = slot;
+    this.previewStage = previewStage;
+    this.syncUpgrades();
     this.parts?.inspectBrakes(slot === 'chassis');
-    if (slot === 'nitro' && !this.nitrousStand) {
-      this.nitrousStand = nitrousDisplay();
+  }
+
+  // Only installed parts go on the road. Share one draw for all fixed hardware,
+  // including the cylinders behind the glass and the engine's exhaust outlets.
+  syncRoadKit() {
+    const engine = this.model.engineStage, nitro = this.nitroStage;
+    const current = this.roadKit?.userData;
+    if (!current && !engine && !nitro) return;
+    if (current?.engine === engine && current?.nitro === nitro) return;
+    this.removeRoadKit();
+    this.nitroJets.position.z = outletExtension(engine);
+    if (!engine && !nitro) return;
+    const kit = this.roadKit = roadKit(getCar(this.carId),engine,nitro);
+    kit.position.y = -this.model.chassisOffsetY;
+    kit.visible = !this.interior;
+    this.model.chassis.add(kit);
+  }
+
+  removeRoadKit() {
+    if (!this.roadKit) return;
+    this.roadKit.removeFromParent();
+    this.roadKit.geometry.dispose();
+    this.roadKit.material.dispose();
+    this.roadKit = null;
+  }
+
+  syncUpgrades() {
+    const slot = this.inspectedPart;
+    const stage = (id, fitted) => slot === id && this.previewStage != null ? this.previewStage : fitted;
+    this.model.enginePreviewStage = slot === 'engine' ? this.previewStage : null;
+    this.model.syncEngineKits();
+    this.parts?.setTyreStage(stage('tires',this.tyreStage));
+    this.parts?.setStage(stage('chassis',this.chassisStage));
+    if (this.nitrousStand) this.nitrousStand.visible = false;
+    if (slot !== 'nitro') return;
+
+    const shown = stage('nitro',this.nitroStage);
+    this.displays ??= new Map();
+    if (!this.displays.has(shown)) {
+      const car = getCar(this.carId);
+      const rack = nitrousDisplay(shown,car.nitro,car.sound.synth.firing.length);
       const wheel = this.model.wheelPivots.get('rearRight').position;
-      this.nitrousStand.position.set(wheel.x + .6, 0, wheel.z - .38);
-      this.model.add(this.nitrousStand);
+      rack.position.set(wheel.x + .6, 0, wheel.z - .38);
+      this.model.add(rack);
+      this.displays.set(shown,rack);
     }
-    if (this.nitrousStand) this.nitrousStand.visible = slot === 'nitro';
+    this.nitrousStand = this.displays.get(shown);
+    this.nitrousStand.visible = true;
   }
 
   dispose() {
-    this.nitrousStand?.removeFromParent();
-    this.nitrousStand?.traverse(node => {
-      node.geometry.dispose();
-      node.material.map?.dispose();
-      node.material.dispose();
-    });
+    for (const display of this.displays?.values() || []) {
+      display.removeFromParent();
+      // The two label meshes on a twin kit share their geometry and texture.
+      for (const mesh of [display,display.children[0]]) {
+        if (!mesh) continue;
+        mesh.geometry.dispose();
+        mesh.material.map?.dispose();
+        mesh.material.dispose();
+      }
+    }
+    this.removeRoadKit();
     this.parts?.dispose();
     this.nitroJets.dispose();
     this.lights.dispose();
