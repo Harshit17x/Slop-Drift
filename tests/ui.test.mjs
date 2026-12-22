@@ -17,7 +17,7 @@ import { patchCarPaint, setCarPaintUniforms, loadSkinTexture, computeCarPaintBou
 import { CARS } from '../src/vehicle/cars.js';
 import {
   CAR_SORT_MODES, HUB_TABS, MAP_SUBTITLES, TITLE_BACKDROP_URL, boostDialSvg,
-  carRatingRows, driveUnitSvg, dynoGraphSvg, eventCategoryBadge, garageHubMarkup,
+  carRatingRows, driveUnitSvg, dynoGraphSvg, eventCategoryBadge, forzaMapHubMarkup, garageHubMarkup,
   homeHubMarkup, hubHeaderMarkup, mapSubtitleMarkup, rimShowcaseSvg, sortCars, tuningPartSvg,
 } from '../src/ui/GarageUi.js';
 import { RIM_OPTIONS } from '../src/meta/catalog.js';
@@ -389,6 +389,30 @@ test('theme.css font urls exist in src/ui/fonts and public/assets/fonts', () => 
     assert.ok(fs.existsSync(path.join(rootDir, 'src/ui/fonts', file)), `missing src/ui/fonts/${file}`);
     assert.ok(fs.existsSync(path.join(rootDir, 'public/assets/fonts', file)), `missing public/assets/fonts/${file}`);
   }
+});
+
+test('Drive Now shares region cards across layouts and steps in visible order', () => {
+  const markup = forzaMapHubMarkup();
+  const ids = [...markup.matchAll(/data-act="map-preview" data-map="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(ids.sort(), Object.keys(MAPS).sort());
+  assert.equal(markup.match(/data-act="region-step"/g)?.length, 2);
+  assert.ok(!markup.includes('data-region-select'));
+
+  // Alpine is active, Mussoorie is open and PaperRazzi is locked.
+  const card = (map, order) => ({
+    dataset: { map }, style: { order }, classList: { contains: () => map === 'alpine' },
+  });
+  const cards = [card('mussoorie', '2'), card('paper', '103'), card('alpine', '1')];
+  const hud = { el: { querySelectorAll: () => cards }, previewMap(id) { this.preview = id; } };
+  Hud.prototype.stepRegion.call(hud, 1);
+  assert.equal(hud.preview, 'mussoorie');
+  Hud.prototype.stepRegion.call(hud, -1);
+  assert.equal(hud.preview, 'paper');
+  let focused;
+  cards[2].focus = () => { focused = 'alpine'; };
+  Hud.prototype.stepRegion.call(hud, 1, cards[1]);
+  assert.equal(hud.preview, 'alpine');
+  assert.equal(focused, 'alpine');
 });
 
 test('hud.css keeps map chooser, tabs, and garage responsive on phone portrait, phone landscape, and narrow tabs', () => {

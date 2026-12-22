@@ -1335,12 +1335,7 @@ export class Hud {
         }
         case 'garage-quick-drive': this.onStart('roam'); break;
         case 'tray-step': this.pageTray(Number(target.dataset.dir)); break;
-        case 'region-step': {
-          const select = this.q('[data-region-select]');
-          const index = (select.selectedIndex + Number(target.dataset.dir) + select.length) % select.length;
-          this.previewMap(select.options[index].value);
-          break;
-        }
+        case 'region-step': this.stepRegion(Number(target.dataset.dir)); break;
         case 'car-prev': this.stepCar(-1); break;
         case 'car-next': this.stepCar(1); break;
         case 'car-retry': this.onPreviewCar(this.selectedCarId()); break;
@@ -1515,7 +1510,6 @@ export class Hud {
     };
     this.el.addEventListener('wheel', this.onStripWheel, { passive: false });
 
-    this.q('[data-region-select]').addEventListener('change', e => this.previewMap(e.target.value));
     this.form = this.q('.sdh-form');
     this.onFormInput = (event) => {
       if (event.target.type === 'range') {
@@ -1794,13 +1788,10 @@ export class Hud {
         this.openLeaderboard(next.dataset.tab, this.subSource);
         this.q(`[role="tab"][data-tab="${CSS.escape(next.dataset.tab)}"]`)?.focus();
       }
-      else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && event.target.matches?.('.sdh-forza-region')) {
-        const tabs = [...event.target.parentElement.querySelectorAll('.sdh-forza-region')];
-        const next = tabs[(tabs.indexOf(event.target) + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+      else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) && event.target.matches?.('.sdh-forza-region')) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        next?.focus();
-        if (next) this.previewMap(next.dataset.map);
+        this.stepRegion(event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1, event.target);
       }
       else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && event.target.matches?.('.sdh-mode-card, .sdh-stack .sdh-btn')) {
         const list = [...event.target.parentElement.querySelectorAll('button')];
@@ -1857,6 +1848,7 @@ export class Hud {
     this.onWindowResize = () => {
       this.pageTray();
       this.syncHubOffset();
+      if (this.screen === 'menu' && this.hubTab === 'map') revealInStrip(this.q('.sdh-forza-region.is-current'));
       this.drawOverviews();
     };
     window.addEventListener('resize', this.onWindowResize);
@@ -3996,6 +3988,16 @@ export class Hud {
     this.renderForzaMap();
   }
 
+  stepRegion(direction, focused = null) {
+    // The active map and unlocked maps come first, regardless of career order.
+    const cards = [...this.el.querySelectorAll('.sdh-forza-region')].sort((a, b) => a.style.order - b.style.order);
+    const index = cards.findIndex(card => focused ? card === focused : card.classList.contains('is-current'));
+    const next = cards[(index + direction + cards.length) % cards.length];
+    if (!next) return;
+    if (focused) next.focus({ preventScroll: true });
+    this.previewMap(next.dataset.map);
+  }
+
   renderForzaMap() {
     const map = MAPS[this.previewMapId] || MAPS[this.mapId];
     if (!map || !this.el) return;
@@ -4048,8 +4050,6 @@ export class Hud {
         ...(map.highlights || []).map((text) => `<li class="sdh-map-chip">${esc(localizeUnits(text, this.settings.units))}</li>`),
       ].join('');
     }
-    const picker = this.q('[data-region-select]');
-    if (picker) picker.value = map.id;
     let lockedMaps = 0;
     for (const tab of this.el.querySelectorAll('.sdh-forza-region')) {
       const id = tab.dataset.map;
@@ -4061,13 +4061,10 @@ export class Hud {
       const open = mapUnlocked || id === this.mapId;
       tab.style.order = id === this.mapId ? '1' : open ? '2' : String(100 + mapLv);
       if (!open) lockedMaps += 1;
-      const option = picker?.querySelector(`option[value="${id}"]`);
-      if (option) option.textContent = MAPS[id].label + (open ? '' : ` · Lv ${mapLv}`);
       const on = id === map.id;
       tab.setAttribute('aria-pressed', String(on));
       tab.classList.toggle('is-current', on);
       tab.classList.toggle('is-locked', !mapUnlocked && id !== this.mapId);
-      if (on && this.hubTab === 'map') revealInStrip(tab);
       const badge = tab.querySelector('[data-fmap-badge]');
       if (badge) {
         const locked = !mapUnlocked && id !== this.mapId;
@@ -4087,6 +4084,7 @@ export class Hud {
     }
     const lockedHead = this.q('.sdh-region-group[data-group="locked"]');
     if (lockedHead) lockedHead.hidden = lockedMaps === 0;
+    if (this.hubTab === 'map') revealInStrip(this.q('.sdh-forza-region.is-current'));
 
     // View toggle: the drawn route needs the loaded map's roads; other regions show their flyover.
     const showDrone = !here || this.forzaView === 'drone';

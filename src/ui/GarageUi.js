@@ -751,7 +751,7 @@ export function garageHubMarkup(uid = 'garage') {
 
 /** Forza Horizon-inspired Mountain Map & Event Route Chooser. */
 export function forzaMapHubMarkup() {
-  // Keep the mobile picker, keyboard order and region cards in career order.
+  // Use the same region cards in the sidebar and the narrow-screen strip.
   const ordered = Object.values(MAPS).sort((a, b) => MAP_UNLOCKS[a.id].level - MAP_UNLOCKS[b.id].level);
   const regions = ordered.map((map) => `
     <button type="button" class="sdh-forza-region" data-act="map-preview" data-map="${escHtml(map.id)}" aria-pressed="false">
@@ -770,22 +770,17 @@ export function forzaMapHubMarkup() {
     <section class="sdh-hub-view sdh-forza-view" data-hub-view="map" aria-label="Choose region and stage" hidden>
       <div class="sdh-forza-backdrop" aria-hidden="true"><img class="sdh-forza-bgimg" alt="" decoding="async"></div>
       <aside class="sdh-forza-side">
-        <div class="sdh-region-picker">
-          <button type="button" data-act="region-step" data-dir="-1" aria-label="Previous region">${ICON.chevronLeft}</button>
-          <select aria-label="Choose region" data-region-select>
-            ${ordered.map(map => `<option value="${escHtml(map.id)}">${escHtml(map.label)}</option>`).join('')}
-          </select>
-          <button type="button" data-act="region-step" data-dir="1" aria-label="Next region">${ICON.chevronRight}</button>
-        </div>
         <header class="sdh-tour-head">
           <h2 class="sdh-tour-title">SELECT<br>REGION <span class="sdh-slashes" aria-hidden="true"></span></h2>
           <p class="sdh-tour-sub">A DRIFT JOURNEY ACROSS ${count} REGIONS</p>
         </header>
+        <button type="button" class="sdh-region-step" data-act="region-step" data-dir="-1" aria-label="Previous region">${ICON.chevronLeft}</button>
         <div class="sdh-forza-regions" role="group" aria-label="Regions">
           <div class="sdh-region-group" data-group="open">Unlocked</div>
           ${regions}
           <div class="sdh-region-group" data-group="locked">Locked · level &amp; credits to open</div>
         </div>
+        <button type="button" class="sdh-region-step" data-act="region-step" data-dir="1" aria-label="Next region">${ICON.chevronRight}</button>
       </aside>
 
       <div class="sdh-forza-grid">

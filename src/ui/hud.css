@@ -5851,12 +5851,6 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh-gtray { margin-top: 0.3em; padding: 0.3em 0.8em; }
   .sdh-gtab { min-height: 1.8em; font-size: 0.95em; }
   .sdh .sdh-garage-view { gap: 0.3em; }
-  /* Drive Now: no route map or big title on a short screen; regions, tracks, details and DRIVE fit. */
-  .sdh .sdh-tour-head { display: none; }
-  .sdh .sdh-forza-canvas-wrap, .sdh .sdh-forza-stage-tools, .sdh .sdh-map-stage-chips { display: none; }
-  .sdh .sdh-forza-info .sdh-map-stage-name { font-size: 1.8em; }
-  .sdh .sdh-forza-info .sdh-map-stage-status, .sdh .sdh-forza-info .sdh-map-stage-tag { display: none; }
-  .sdh .sdh-forza-stage { justify-content: flex-end; }
 }
 /* Landscape phones, Drive Now: the screen does not scroll; the track list does, DRIVE stays in view on the right. */
 @media (max-height: 540px) and (min-aspect-ratio: 1/1) {
@@ -6619,7 +6613,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh-forza-view.is-enter .sdh-stage-medals { animation-delay: 0.15s; }
 }
 
-/* Tablets: regions above, info and route side by side. */
+/* Tablets: leave room for the stage details. */
 @media (max-width: 1080px) {
   .sdh .sdh-forza-side { padding-right: 0; border-right: 0; }
   .sdh .sdh-forza-grid { grid-template-columns: minmax(0, 1fr); }
@@ -6990,12 +6984,6 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 }
 @media (max-height: 540px) and (min-aspect-ratio: 1/1) {
   .sdh { --u: clamp(10px, min(1.3vw, 2.8vh), 12.5px); }
-}
-/* Drive Now region strip scrolls sideways on phones: tiles size to their full name instead of cutting it. */
-@media (max-height: 540px) and (min-aspect-ratio: 1/1), (max-aspect-ratio: 1/1) and (max-width: 560px) {
-  .sdh .sdh-forza-regions .sdh-forza-region { flex: 0 0 auto; width: auto; max-width: none; }
-  .sdh .sdh-forza-regions .sdh-forza-region-top b { overflow: visible; text-overflow: clip; white-space: nowrap; }
-  .sdh .sdh-forza-region-badge { white-space: nowrap; }
 }
 @media (max-height: 540px) and (min-aspect-ratio: 1/1), (max-aspect-ratio: 1/1) and (max-width: 560px) {
   /* Race HUD labels */
@@ -7378,14 +7366,10 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 .sdh.sdh .sdh-fin-details .sdh-chip { font-size: max(12.5px, 0.85em) !important; }
 .sdh.sdh .sdh-tour-sub { font-size: max(13px, 0.8em) !important; }
 .sdh.sdh .sdh-td-note { font-size: max(13px, 0.9em) !important; }
-/* Drive Now region list. In the tall layout it was flex: 0 0 auto, so it grew past the bottom of the screen
-   (at 1366x768 the last three regions sat below the fold) and never scrolled. It now fills the side column and
-   scrolls inside it. */
-@media (min-height: 541px) and (min-aspect-ratio: 1/1) and (min-width: 721px) {
-  .sdh.sdh .sdh-forza-side { min-height: 0; overflow: hidden; }
-  .sdh.sdh .sdh-forza-regions { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-}
-/* The sideways strip (short windows, portrait): keep momentum scrolling, drop mandatory-feeling snap on mouse,
+/* The region list scrolls independently of the route and launch controls. */
+.sdh.sdh .sdh-forza-side { min-width: 0; min-height: 0; overflow: hidden; }
+.sdh.sdh .sdh-forza-regions { flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }
+/* The sideways strip on narrow screens: keep momentum scrolling, drop scroll snap on mouse,
    and show a thin scrollbar on mouse devices so it reads as scrollable. */
 .sdh.sdh .sdh-forza-regions { overscroll-behavior-x: contain; }
 @media (hover: hover) and (pointer: fine) {
@@ -7412,14 +7396,6 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 }
 .sdh.sdh .sdh-garage-view.is-locked-car .sdh-gtab.is-on { box-shadow: inset 0 -3px 0 var(--mist), inset 0 0 0 1px rgba(244, 241, 232, 0.16), 0 6px 18px rgba(0, 0, 0, 0.35); }
 .sdh.sdh .sdh-garage-view.is-locked-car .sdh-gtray { opacity: 0.7; }
-/* Drive Now region strip (phones, short windows, portrait): the map name took the tile's full width
-   (flex: 1 1 100%), pushing the stars or the lock price past the tile onto the next map's thumbnail.
-   In the strip the badge sits on its own line under the name, and the tile sizes to fit both. */
-@media (max-height: 540px) and (min-aspect-ratio: 1/1), (max-aspect-ratio: 1/1), (max-width: 720px) {
-  .sdh.sdh .sdh-forza-regions .sdh-forza-region-top { flex-direction: column; align-items: flex-start; gap: 0.15em; }
-  .sdh.sdh .sdh-forza-regions .sdh-forza-region-top b { flex: none; }
-  .sdh.sdh .sdh-forza-regions .sdh-forza-region-badge { margin: 0; }
-}
 /* Leave the driving line clear and the score readable against a bright sky. */
 .sdh-race .sdh-drift { text-shadow: 0 1px 3px #000, 0 0 10px #0009; }
 .sdh-race .sdh-drift::before { background: radial-gradient(closest-side, #08080991, #08080952 58%, transparent); }
@@ -7473,11 +7449,107 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh.sdh[data-screen="race"] .sdh-toasts { top: calc(max(var(--edge), env(safe-area-inset-top)) + 8.4em); }
 }
 
+/* Drive Now uses the same cards at every size. Width determines whether they
+   sit beside the stage or scroll across the top. Height only changes spacing. */
+.sdh.sdh .sdh-forza-view:not([hidden]) {
+  display: grid; flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); overflow: hidden;
+}
+.sdh.sdh .sdh-forza-view .sdh-forza-grid {
+  min-height: 0; grid-template-rows: minmax(0, 1fr); overflow: hidden;
+}
+.sdh .sdh-forza-view .sdh-forza-info { min-width: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.sdh .sdh-forza-view .sdh-forza-stage { min-height: 0; min-width: 0; }
+.sdh .sdh-forza-view .sdh-forza-canvas-wrap { display: flex; flex: 1 1 0; min-height: 0; height: auto; }
+.sdh .sdh-forza-view .sdh-forza-drone { flex: 1 1 0; min-height: 0; max-height: none; aspect-ratio: auto; }
+.sdh .sdh-forza-view .sdh-forza-launch { position: static; margin: 0; padding: 0 5px; background: none; }
+.sdh .sdh-forza-view .sdh-forza-car-pill b { white-space: normal; line-height: 1.1; }
+.sdh .sdh-forza-view .sdh-stage-plate b { white-space: normal; text-align: center; }
+.sdh .sdh-forza-view .sdh-forza-region-top { flex-flow: column nowrap; align-items: flex-start; gap: 2px; }
+.sdh .sdh-forza-view .sdh-forza-region-top b { flex: none; max-width: 100%; overflow-wrap: anywhere; }
+.sdh .sdh-forza-view .sdh-forza-region { flex-shrink: 0; }
+.sdh .sdh-forza-region.is-current { opacity: 1; }
+.sdh-region-step { display: none; }
+@media (min-width: 721px) {
+  .sdh .sdh-forza-view .sdh-forza-regions { flex-direction: column; overflow: hidden auto; padding: 0 6px 0 0; }
+  .sdh .sdh-forza-view .sdh-forza-region { flex-basis: auto; min-width: 0; max-width: none; }
+  .sdh .sdh-forza-view .sdh-region-group { display: block; writing-mode: horizontal-tb; border: 0; }
+  .sdh .sdh-forza-view :is(.sdh-forza-stage-tools, .sdh-forza-row) { display: flex; }
+}
+@media (min-width: 721px) and (max-width: 899px),
+       (min-width: 721px) and (max-height: 640px),
+       (min-width: 721px) and (max-aspect-ratio: 1/1) {
+  .sdh.sdh .sdh-forza-view:not([hidden]) { grid-template-columns: 30% minmax(0, 1fr); gap: 1.5vw; }
+  .sdh.sdh .sdh-forza-view .sdh-forza-grid { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 1.5vw; }
+  .sdh .sdh-forza-view .sdh-forza-side { padding: 0; gap: 6px; border: 0; }
+  .sdh .sdh-forza-view .sdh-tour-title { font-size: clamp(28px, min(4.8vw, 8vh), 46px); }
+  .sdh .sdh-forza-view .sdh-tour-sub { display: none; }
+  .sdh .sdh-forza-view .sdh-region-group { letter-spacing: .12em; }
+  .sdh .sdh-forza-view .sdh-forza-region { grid-template-columns: 27% minmax(0, 1fr); gap: 7px; padding: 4px; }
+  .sdh .sdh-forza-view .sdh-forza-region-img { height: 100%; min-height: 38px; max-height: 54px; align-self: center; }
+  .sdh .sdh-forza-view .sdh-forza-region-top b { font-size: clamp(16px, 2.1vw, 20px); }
+  .sdh .sdh-forza-view .sdh-forza-region-badge { letter-spacing: .04em; }
+  .sdh .sdh-forza-view .sdh-map-stage-name { font-size: clamp(28px, 4.2vw, 42px); }
+  .sdh .sdh-forza-view .sdh-forza-stage { gap: 6px; }
+  .sdh .sdh-forza-view .sdh-forza-start { font-size: 20px; }
+  .sdh .sdh-forza-view .sdh-subpill { padding-inline: 9px; }
+  .sdh .sdh-forza-view .sdh-stage-step svg { width: 20px; height: 20px; }
+  .sdh .sdh-forza-view .sdh-forza-car-pill { padding: 4px 6px; gap: 5px; }
+  .sdh .sdh-forza-view .sdh-forza-car-pill > span { display: none; }
+}
+@media (max-height: 780px), (max-width: 899px) {
+  .sdh .sdh-forza-view .sdh-forza-info { gap: clamp(5px, 1.5vh, 13px); padding: 0 3px 3px; }
+  .sdh .sdh-stage-pick { margin: 0; gap: 2px; }
+  .sdh .sdh-stage-step { min-width: 36px; min-height: 36px; }
+  .sdh .sdh-stage-plate { gap: 5px; padding: 7px 6px; }
+  .sdh .sdh-stage-pips { padding-inline: 39px; }
+  .sdh .sdh-stage-rows { margin: 0; }
+  .sdh .sdh-stage-rows > div { padding-block: clamp(3px, 1.8vh - 5px, 8px); grid-template-columns: 40% minmax(0, 1fr); }
+  .sdh .sdh-stage-rows .sdh-sr-type { grid-template-columns: auto 1fr; }
+  .sdh .sdh-stage-rows .sdh-sr-type dd { justify-content: flex-end; }
+  .sdh .sdh-stage-medals { margin: 0; gap: 5px; }
+  .sdh .sdh-sm-medal small, .sdh .sdh-stage-medals .sdh-section-label { display: block; }
+  .sdh .sdh-forza-launch { gap: 6px; }
+  .sdh .sdh-forza-launch .sdh-btn { min-height: 40px; padding: 5px 10px; white-space: normal; }
+}
+@media (max-width: 720px) {
+  .sdh.sdh .sdh-forza-view:not([hidden]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 6px; }
+  .sdh .sdh-forza-view .sdh-tour-head, .sdh .sdh-forza-view .sdh-forza-title { display: none; }
+  .sdh .sdh-forza-view .sdh-forza-side { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; padding: 0; gap: 4px; }
+  .sdh .sdh-forza-view .sdh-region-step { display: grid; place-items: center; padding: 0; cursor: pointer; color: var(--chalk); background: #111b; border: 1px solid #fff3; }
+  .sdh .sdh-forza-view .sdh-forza-regions { flex-direction: row; overflow: auto hidden; gap: 4px; padding: 0; background: #0a0a0be6; }
+  .sdh .sdh-forza-view .sdh-forza-region {
+    flex: 0 0 calc((100% - 4px) / 2); min-width: 0; max-width: none; scroll-snap-align: start;
+    grid-template-columns: 25% minmax(0, 1fr); gap: 6px; padding: 4px;
+  }
+  .sdh .sdh-forza-view .sdh-forza-region-badge { letter-spacing: .04em; }
+  .sdh .sdh-forza-regions .sdh-forza-region-top b { font-size: 16px; }
+  .sdh .sdh-forza-view .sdh-forza-region-img { height: 40px; align-self: center; }
+  .sdh.sdh .sdh-forza-view .sdh-forza-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 6px; }
+  .sdh .sdh-forza-view .sdh-forza-info { gap: 5px; }
+  .sdh .sdh-forza-view :is(.sdh-forza-row, .sdh-forza-stage-tools) { display: none; }
+}
+@media (max-width: 479px), (max-width: 720px) and (orientation: portrait) {
+  .sdh.sdh .sdh-forza-view .sdh-forza-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(96px, 1fr); overflow-y: auto; }
+  .sdh .sdh-forza-view .sdh-forza-region { flex-basis: 100%; }
+  .sdh .sdh-forza-view .sdh-forza-info { background: linear-gradient(90deg, transparent, #08080970); }
+  .sdh .sdh-forza-view .sdh-forza-stage { gap: 4px; }
+}
+@media (max-height: 440px), (max-width: 720px) and (max-height: 740px) {
+  .sdh .sdh-stage-medals .sdh-section-label, .sdh .sdh-stage-medals .sdh-sm-coin { display: none; }
+  .sdh .sdh-forza-view .sdh-forza-info { gap: 4px; }
+  .sdh .sdh-forza-view .sdh-stage-rows > div { padding-block: 1px; }
+  .sdh .sdh-forza-view .sdh-forza-stage { gap: 3px; }
+}
+
+@media (max-height: 345px) {
+  .sdh .sdh-forza-view .sdh-stage-pips { display: none; }
+}
+
 /* The atlas sits over the paint gradient, so a late image still shows the correct colour. */
 .sdh-swatch-art { position: absolute; inset: 0; background-image: var(--garage-sheet); }
 .sdh .sdh-cos.is-locked .sdh-cos-swatch { filter: none; opacity: .88; }
 .sdh .sdh-cos.is-locked .sdh-cos-swatch .sdh-ico { background: #111b; border-radius: 3px; }
-.sdh-region-picker, .sdh-tray-step { display: none; }
+.sdh-tray-step { display: none; }
 
 /* Touch hub. Keep the existing type scale. Use the screen edges for navigation
    and give the remaining height to the car / route, with the actions in flow. */
@@ -7497,7 +7569,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh[data-screen="menu"] .sdh-panel-menu {
     padding: calc(var(--hub-top-h) + 5px) max(9px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(9px, env(safe-area-inset-left));
   }
-  .sdh.sdh .sdh-garage-view:not([hidden]), .sdh.sdh .sdh-forza-view:not([hidden]) {
+  .sdh.sdh .sdh-garage-view:not([hidden]) {
     display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
     flex: 1 1 0; height: auto; min-height: 0; gap: 4px; padding: 0;
   }
@@ -7536,7 +7608,7 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh .sdh-gtray-head .sdh-try-wrap-btn { min-height: 34px; padding: 3px 7px; margin: 0; }
   .sdh .sdh-garage-view.is-locked-car .sdh-gtray-head { display: none; }
   .sdh .sdh-gtray-row { flex-direction: row; align-items: center; gap: 3px; }
-  .sdh .sdh-region-picker button, .sdh .sdh-tray-step {
+  .sdh .sdh-tray-step {
     display: grid; place-items: center; width: 36px; height: 48px; flex: none; padding: 0;
     background: #f4f1e817; color: var(--chalk); border: 1px solid #f4f1e832; cursor: pointer;
   }
@@ -7560,24 +7632,6 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh .is-tuning .sdh-car-sub { display: none; }
   .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-stage .sdh-garage-lighting { padding-inline: 4px; flex-wrap: wrap; justify-content: center; }
   .sdh.sdh .sdh-garage-view.is-tuning .sdh-garage-lighting .sdh-light-btn { padding-inline: 4px; font-size: 12px !important; }
-
-  .sdh.sdh .sdh-forza-view:not([hidden]) { grid-template-rows: auto minmax(0, 1fr); }
-  .sdh .sdh-forza-view .sdh-forza-side { display: block; padding: 0; }
-  .sdh .sdh-forza-view :is(.sdh-tour-head,.sdh-forza-regions,.sdh-forza-title) { display: none; }
-  .sdh .sdh-region-picker { display: flex; gap: 4px; width: min(100%, 440px); margin: auto; }
-  .sdh .sdh-region-picker button { height: 38px; }
-  .sdh .sdh-region-picker select { min-width: 0; flex: 1; border: 1px solid var(--marigold); background: var(--ink); color: var(--chalk); padding: 0 8px; text-transform: uppercase; font: inherit; }
-  .sdh.sdh .sdh-forza-view .sdh-forza-grid { min-height: 0; grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); gap: 4px; }
-  .sdh.sdh .sdh-forza-view .sdh-forza-info { min-height: 0; gap: 4px; padding: 0; overflow: visible; }
-  .sdh .sdh-stage-pick { margin: 0; }
-  .sdh .sdh-stage-step { min-width: 36px; min-height: 36px; }
-  .sdh .sdh-stage-rows { margin: 0; }
-  .sdh .sdh-stage-rows > div { padding-block: 3px; }
-  .sdh.sdh .sdh-forza-view .sdh-forza-stage { min-height: 0; height: auto; max-height: none; gap: 4px; }
-  .sdh.sdh .sdh-forza-view .sdh-forza-canvas-wrap { min-height: 0; height: auto; flex: 1 1 0; }
-  .sdh.sdh .sdh-forza-view .sdh-forza-launch { position: static; flex: none; margin: 0; padding: 2px; gap: 5px; }
-  .sdh .sdh-forza-launch .sdh-btn { min-height: 38px; padding: 4px 8px; white-space: normal; }
-  .sdh .sdh-forza-launch .sdh-map-go { flex: 1 1 auto; }
 
   /* Settings owns the viewport while open. No duplicate hub tabs behind it. */
   .sdh[data-hub-tab="settings"] .sdh-hub-top { display: none; }
@@ -7616,7 +7670,6 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
 @media (max-aspect-ratio: 1/1) and (max-height: 740px), (max-height: 540px) {
   .sdh .service-book :is(.book-head, .book-instrument, .book-page h3, .sdh-field-hint, .sdh-toggle small) { display: none; }
   .sdh .sdh-garage-view :is(.sdh-car-lock-note,.sdh-car-sub) { display: none; }
-  .sdh .sdh-stage-medals .sdh-section-label, .sdh .sdh-stage-medals .sdh-sm-coin { display: none; }
   .sdh .sdh-home-view :is(.sdh-home-hello,.sdh-home-tag) { display: none; }
   .sdh .sdh-home-foot .sdh-home-k { letter-spacing: .04em; }
   .sdh .sdh-home-view .sdh-home-foot > button { min-height: 0; padding: 5px 10px; }
@@ -7637,10 +7690,6 @@ button.sdh-upnext-row:hover, button.sdh-upnext-row:focus-visible { outline: 3px 
   .sdh.sdh .sdh-garage-view .sdh-stat-list { display: grid; grid-template-columns: minmax(0,1fr); }
   .sdh .sdh-garage-view .sdh-stat-row { grid-template-columns: 8em minmax(0,1fr) auto; gap: 6px; }
   .sdh.sdh .sdh-garage-view .sdh-upgrades-list { grid-template-columns: repeat(4,minmax(0,1fr)); }
-  .sdh .sdh-forza-view .sdh-forza-row { display: none; }
-  .sdh.sdh .sdh-forza-view .sdh-forza-grid { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); grid-template-rows: minmax(0,1fr); gap: 8px; }
-  .sdh .sdh-forza-view .sdh-stage-rows > div { padding-block: 1px; grid-template-columns: 8em minmax(0,1fr); }
-  .sdh .sdh-stage-pips { display: none; }
   .sdh .service-book .book-page:not([hidden]) { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: center; }
   .sdh .service-book .book-audio .book-radio { grid-row: span 2; padding: 3px; }
   .sdh .service-book .book-tape { display: none; }
