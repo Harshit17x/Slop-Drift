@@ -66,3 +66,48 @@ for (const car of CARS) {
   }
 }
 console.log('Invalid motion recovery, wheelspin and total friction checks passed.');
+
+function stop(car, abs, dt = DT) {
+  const v = new Vehicle({ tuning: car.tuning, assists: { abs } });
+  v.velocity.z = -100 / 3.6;
+  v.syncWheelSpeeds();
+  const start = v.position.z;
+  let first = 0;
+  let modulated = false;
+  for (let i = 1; i < 8 / dt; i++) {
+    v._fixedStep(dt, { brake: 1 });
+    for (const w of v.wheels) {
+      assert.ok(w.omega >= 0, car.id + ' spun backwards under braking');
+      if (w.vLong < 4) continue;
+      modulated ||= w.absActive;
+      if (w.locked) {
+        assert.equal(Math.abs(w.omega), 0);
+        if (!first) first = i * dt;
+      }
+    }
+    if (v.velocity.length() < .05) {
+      assert.equal(modulated, abs);
+      if (abs) assert.equal(first, 0);
+      else assert.ok(first >= .1 && first <= .3, car.id + ' lock time ' + first);
+      return start - v.position.z;
+    }
+  }
+  assert.fail(car.id + ' failed to stop');
+}
+
+for (const car of CARS) {
+  const distance = stop(car, true);
+  assert.ok(stop(car, false) > distance, car.id + ' must stop sooner with ABS');
+  assert.ok(Math.abs(stop(car, true, DT / 2) - distance) < .5);
+}
+
+const hatch = new Vehicle({ tuning: getCar('hatch').tuning });
+hatch.velocity.z = -20;
+for (let i = 0; i < 24; i++) hatch.step(DT, { handbrake: true });
+for (const w of hatch.wheels) {
+  assert.equal(w.locked, !w.front);
+  const angle = w.spinAngle;
+  hatch.step(DT, { handbrake: true });
+  assert.equal(w.spinAngle === angle, !w.front);
+}
+console.log('Lock timing, ABS, 240 Hz and independent handbrake checks passed.');

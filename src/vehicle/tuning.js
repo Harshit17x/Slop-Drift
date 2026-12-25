@@ -148,13 +148,13 @@ export const BASE_TUNING = Object.freeze({
     /** Total brake force at full pedal, before the friction limit. */
     maxForce: 17500,
     frontBias: 0.66,
-    /** ABS keeps braking wheels at this fraction of the remaining friction. */
-    absRatio: 0.86,
+    /** ABS slip target in units of longitudinal peak slip. */
+    absSlip: .65,
+    /** Static friction multiples at the rear wheels. */
+    handbrakeRatio: 2,
     /** Hill hold: below this speed with no input the brakes hold the car. */
     hillHoldSpeed: 0.5,
     hillHoldForce: 3500,
-    /** Without ABS a wheel locks when its brake force exceeds this multiple of mu*N. */
-    lockThreshold: 1.0,
     reverseSpeed: 0.6,
     reverseDelay: 0.2,
   },

@@ -161,7 +161,7 @@ export const CARS = Object.freeze([
           [7500,0.97],[8000,0.935],[8600,0.879],[9000,0.83],[9250,0.785]],
         gearRatios: [3.15, 2.22, 1.72, 1.40, 1.19, 1.02], finalDrive: 4.10, shiftTime: 0.065,
       },
-      brakes: { maxForce: 24800, frontBias: 0.584, absRatio: 0.95 },
+      brakes: { maxForce: 24800, frontBias: 0.584, absSlip: .9 },
       aero: { airborneWingShare: 0.4, dragArea: 1.08, liftArea: 2.7, downforceFront: 0.42 },
       body: {
         contactPoints: scalePoints(BASE_TUNING.body.contactPoints, 1.10, 0.92, 1.05),
@@ -266,7 +266,8 @@ export const CARS = Object.freeze([
         gearRatios: [4.7, 2.9, 1.8, 1.2, 0.85, 0.65], finalDrive: 4.1, shiftTime: 0.22,
         engineBrakeBase: 14,
       },
-      brakes: { maxForce: 17000 },
+      // The tall body unloads the rear tyres quickly under braking.
+      brakes: { maxForce: 20000, frontBias: .68, absSlip: .61 },
       aero: { dragArea: 1.5, liftArea: 0 },
       body: {
         // Underbody, rocker panels and roof corners in the exported model's metre frame.
@@ -718,7 +719,7 @@ export const CARS = Object.freeze([
         shiftTime: 0.04,
         engineBrakeBase: 14,
       },
-      brakes: { maxForce: 26500, frontBias: 0.60, absRatio: 0.94 },
+      brakes: { maxForce: 26500, frontBias: 0.60, absSlip: .9 },
       aero: { dragArea: 1.14, liftArea: 1.45, downforceFront: 0.41 },
       body: {
         contactPoints: [
@@ -805,7 +806,7 @@ export const CARS = Object.freeze([
         rollCentreFront: .058, rollCentreRear: .103, antiRollFront: 15300, antiRollRear: 8300 },
       steering: { maxLockDeg: 38, mechanicalLockDeg: 44, rate: 4.1, returnRate: 6.6 },
       tire: { mu: 1.11, rearGrip: 1.018, peakSlipDeg: 9.3, relaxationLength: .34, slideRatio: .873, falloff: 1.08 },
-      brakes: { maxForce: 19300, frontBias: .627 },
+      brakes: { maxForce: 20500, frontBias: .627 },
       aero: { dragArea: .64, liftArea: .18, downforceFront: .32 },
       body: { contactPoints: scalePoints(BASE_TUNING.body.contactPoints, .99, .93, 1.05),
         collisionSpheres: scalePoints(BASE_TUNING.body.collisionSpheres, 1, .94, 1.06) },

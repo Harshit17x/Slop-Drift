@@ -131,7 +131,7 @@ export function applyCarUpgrades(car, upgrades = null) {
     out.brakes.maxForce = Math.round((kit?.brakeForce ?? out.brakes.maxForce) * chassis.brakeMult);
     // Better brake modulation uses progressively more of the remaining
     // contact patch. ABS still respects lateral load and the surface grip.
-    out.brakes.absRatio += (1 - out.brakes.absRatio) * .3 * chassis.stage;
+    out.brakes.absSlip += (1 - out.brakes.absSlip) * .3 * chassis.stage;
   }
 
   return out;
