@@ -116,6 +116,12 @@ export const BASE_TUNING = Object.freeze({
      */
     wheelInertia: 1.1,
     engineInertia: 0.16,
+    /** Reflect part of the crank inertia through the compliant driveline. */
+    coupledInertia: 1,
+    /** Maximum wheel overspeed included in auto gear selection. */
+    shiftSlip: 0,
+    /** A discontinuous speed change resets the rolling reference (m/s). */
+    resyncSpeed: 5,
     rpmSmoothing: 18,
     /** Drive all four wheels (an even split between the axles) instead of the rear two. */
     awd: false,

@@ -79,7 +79,7 @@
  * @property {number} compression   Suspension compression in metres relative to rest (+ compressed).
  * @property {number} steerAngle    Radians, positive steers right.
  * @property {number} spinAngle     Accumulated rolling angle in radians.
- * @property {number} spinSpeed     Rolling speed in rad/s.
+ * @property {number} spinSpeed     Wheel angular velocity in rad/s, positive forward, zero at lock.
  * @property {number} slip          0 = full grip, 1 = at the friction limit, >1 = sliding.
  * @property {number} load          Normal force in newtons.
  * @property {number} [temperature]  Simulated tread temperature in Celsius.

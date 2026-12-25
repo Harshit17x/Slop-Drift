@@ -2490,7 +2490,10 @@ export class Game {
       this.input.setDrivingEnabled(true);
     }
     const state = this.vehicle.step(dt, HOLD);
-    if (this.paperPractice?.sector && this.state === 'running') this.vehicle.velocity.copy(state.forward).multiplyScalar(22);
+    if (this.paperPractice?.sector && this.state === 'running') {
+      this.vehicle.velocity.copy(state.forward).multiplyScalar(22);
+      this.vehicle.syncWheelSpeeds();
+    }
     if (!this.paperPractice) this.sendNetState(state, false, false);
     return state;
   }
@@ -2603,6 +2606,7 @@ export class Game {
         this.damage.hit(contact);
         this.effects.emitImpact(contact);
       }
+      this.vehicle.syncWheelSpeeds();
       if (drift.active) this.drift.endDrift('wipeout');
       this.haptics?.impact?.(Math.max(8, speed * 0.6));
       this.hud.toast('Crashed into traffic · combo lost', 'warn');

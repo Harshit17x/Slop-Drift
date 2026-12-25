@@ -114,7 +114,9 @@ export class Drivetrain {
       this.wheelRpm(wheelOmega + spinOmega, this.gear - 1) < t.limiterRpm;
     if (auto) {
       if (this.gear >= 1 && this.shiftTimer <= 0) {
-        const rpm = this.wheelRpm(wheelOmega, this.gear);
+        // The limiter can arrive before the shift point under traction.
+        // Count normal driven slip, but ignore the excess of a burnout.
+        const rpm = this.wheelRpm(wheelOmega + Math.min(spinOmega, wheelOmega * t.shiftSlip), this.gear);
         const movingForward = wheelOmega > 0;
         if (movingForward && rpm > t.upshiftRpm && this.gear < this.gearCount) {
           this.setGear(this.gear + 1);
