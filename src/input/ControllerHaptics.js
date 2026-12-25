@@ -6,7 +6,7 @@
 // Safe in headless/Node environments and across Chromium (dual-rumble + trigger-rumble),
 // Firefox/Safari (hapticActuators pulse), and unsupported controllers.
 
-import { scrubLevel } from '../audio/driveCues.js';
+import { scrubLevel, tyreLoadScale } from '../audio/driveCues.js';
 import { SURFACE, SURFACE_PROPS } from '../config.js';
 import { clamp, saturate, smoothstep } from '../core/math.js';
 
@@ -17,6 +17,7 @@ const REFRESH_MS = 34; // ~29 Hz continuous motor refresh
 const KEEP_ALIVE_MS = 95; // refresh before 140 ms duration expires even at steady state
 const EFFECT_DURATION_MS = 140;
 const NOISE_GATE = 0.015;
+const ABS_HZ = 9; // Below half the gamepad refresh frequency so the pulses survive sampling.
 
 function finite(value, fallback = 0) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -461,11 +462,11 @@ export class ControllerHaptics {
     let looseSlip = 0;
     let absCount = 0;
     let tcCount = 0;
-    let lockedFrontCount = 0;
+    let lockedLoad = 0;
 
     for (let i = 0; i < wheels.length; i += 1) {
       const w = wheels[i];
-      if (!w || !w.contact) continue;
+      if (!w || !w.contact || w.load <= 0) continue;
       grounded += 1;
       const surf = finite(w.surface, SURFACE.ASPHALT) | 0;
       const props = SURFACE_PROPS[surf] || SURFACE_PROPS[SURFACE.ASPHALT];
@@ -474,7 +475,9 @@ export class ControllerHaptics {
       else if (surf === SURFACE.COBBLE) cobbleCount += 1;
       else if (surf === SURFACE.WOOD) woodCount += 1;
       else if (surf === SURFACE.WATER) waterCount += 1;
-      const slip = Math.max(0, finite(w.slip, 0));
+      // A stopped wheel gets a steady low motor instead of the rolling slide buzz.
+      if (w.locked) lockedLoad += tyreLoadScale(w);
+      const slip = w.locked ? 0 : Math.max(0, finite(w.slip, 0));
       if (slip > maxSlip) maxSlip = slip;
       if (surf === SURFACE.ASPHALT || surf === SURFACE.CONCRETE || surf === SURFACE.KERB || surf === SURFACE.COBBLE) {
         if (slip > asphaltSlip) asphaltSlip = slip;
@@ -483,7 +486,6 @@ export class ControllerHaptics {
       }
       if (w.absActive) absCount += 1;
       if (w.tcActive) tcCount += 1;
-      if (w.locked && i < 2) lockedFrontCount += 1;
     }
 
     let strong = 0;
@@ -545,17 +547,19 @@ export class ControllerHaptics {
       rt += driftFeel * throttle * 0.16;
     }
 
-    // ---- Braking, ABS pulse & front wheel lockup
+    // ---- Braking, ABS pulse and lock-up on either axle
     const brake = saturate(finite(state.brake, 0));
     if (grounded > 0 && speed > 2) {
-      if (absCount > 0 && brake > 0.1) {
-        const absPulse = Math.sin(this._time * 100) > -0.15 ? 1 : 0.15;
+      if (lockedLoad > 0) {
+        const drag = speedMove * Math.min(1, Math.sqrt(lockedLoad / 2));
+        strong += .32 * drag;
+        weak += .09 * drag;
+        lt += .4 * drag * brake;
+      } else if (absCount > 0 && brake > 0.1) {
+        const absPulse = Math.sin(this._time * TAU * ABS_HZ) > -0.15 ? 1 : 0.15;
         lt += 0.52 * absPulse;
         weak += 0.16 * absPulse;
         strong += 0.09 * absPulse;
-      } else if (lockedFrontCount > 0 && brake > 0.1) {
-        lt += 0.40 * clamp(brake, 0.35, 1);
-        weak += 0.22 * speedMove;
       } else if (brake > 0.08) {
         lt += brake * smoothstep(4, 28, speed) * 0.12;
       }

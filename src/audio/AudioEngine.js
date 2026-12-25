@@ -39,7 +39,7 @@
 // With no AudioContext, a context that failed to build, or after dispose(), every method is a silent no-op.
 
 import { SURFACE, SURFACE_PROPS } from '../config.js';
-import { scrubLevel, middleWind } from './driveCues.js';
+import { scrubLevel, squealLevel, middleWind } from './driveCues.js';
 import { SPRITES } from './audioSprites.js';
 import { cycleHz, spoolTarget, synthWaves, whineHz } from './engineSynth.js';
 
@@ -529,6 +529,7 @@ export class AudioEngine {
     this._jit = 0;
     this._lope = 0;
     this._skidAmt = 0;
+    this._lockAmt = 0;
     this._skidLow = 0; // time since the screech was last quiet (for the onset chirp)
     this._lastImpact = 0;
     this._lastCrackle = -1;
@@ -1069,7 +1070,7 @@ export class AudioEngine {
 
     // ---- tyres and surfaces
     const wheels = Array.isArray(state.wheels) ? state.wheels : EMPTY;
-    let screech = 0;
+    let screech = 0, lock = 0;
     let peakSlip = 0, absActive = false;
     let asphalt = 0;
     let rough = 0;
@@ -1077,15 +1078,18 @@ export class AudioEngine {
     let grass = 0;
     for (let i = 0; i < wheels.length; i += 1) {
       const w = wheels[i];
-      if (!w || !w.contact) continue;
+      if (!w || !w.contact || w.load <= 0) continue;
       const surface = finite(w.surface, SURFACE.ASPHALT) | 0;
       const props = SURFACE_PROPS[surface] || SURFACE_PROPS[SURFACE.ASPHALT];
       const slip = Math.max(0, finite(w.slip, 0));
       peakSlip = Math.max(peakSlip, slip);
       absActive ||= w.absActive;
-      if (surface === SURFACE.ASPHALT || surface === SURFACE.ROCK) {
+      if (surface === SURFACE.ASPHALT || surface === SURFACE.CONCRETE || surface === SURFACE.KERB
+        || surface === SURFACE.COBBLE || surface === SURFACE.ROCK) {
         asphalt += 1;
-        screech += saturate((slip - 0.9) / 1.3) * (surface === SURFACE.ROCK ? 0.5 : 1);
+        const level = squealLevel(w, speed) * (surface === SURFACE.ROCK ? .5 : 1);
+        screech += level;
+        if (w.locked) lock = Math.max(lock, saturate(level));
         if (surface === SURFACE.ROCK) rough += props.roughness;
       } else {
         rough += props.roughness;
@@ -1096,18 +1100,19 @@ export class AudioEngine {
     const scrub = scrubLevel(state, peakSlip, absActive, options.drifting);
     this._bed(g.scrubGain.gain, (asphalt > 0 ? .16 : .09) * scrub, .016, now);
     g.scrubFilter.frequency.setTargetAtTime((asphalt > 0 ? 1400 : 650) + 650 * scrub, now, .02);
-    let skid = saturate(screech / 2);
-    if (options.drifting && asphalt > 0 && skid < 0.25) skid = 0.25;
-    const speedGate = saturate((speed - 1.5) / 6);
-    skid *= speedGate;
-    this._skidAmt += (skid - this._skidAmt) * (1 - Math.exp(-dt / 0.04));
+    const skid = saturate(screech / 3);
+    const response = 1 - Math.exp(-dt / .04);
+    this._skidAmt += (skid - this._skidAmt) * response;
+    this._lockAmt += (lock - this._lockAmt) * response;
     const sk = this._skidAmt;
-    const heavy = saturate((sk - 0.35) / 0.5);
+    // Even a single locked tyre brings in the harsher recording. Rolling slides
+    // keep more of the softer loop so a lock is audible during a drift.
+    const heavy = Math.max(this._lockAmt, .65 * saturate((sk - .35) / .5));
     this._bed(g.skidGain.gain, 0.55 * Math.pow(sk, 0.7) * (1 - 0.6 * heavy), 0.04, now);
     this._bed(g.skidHeavyGain.gain, 0.6 * Math.pow(sk, 0.7) * heavy, 0.04, now);
     if (g.skidSrc) g.skidSrc.playbackRate.setTargetAtTime(0.88 + 0.22 * sk + Math.min(0.12, speed * 0.003), now, 0.05);
-    if (g.skidHeavySrc) g.skidHeavySrc.playbackRate.setTargetAtTime(0.9 + 0.15 * sk, now, 0.05);
-    g.skidFilter.frequency.setTargetAtTime(2500 + 9000 * sk, now, 0.05);
+    if (g.skidHeavySrc) g.skidHeavySrc.playbackRate.setTargetAtTime(.9 + .15 * sk + .16 * this._lockAmt, now, .05);
+    g.skidFilter.frequency.setTargetAtTime(2500 + 9000 * Math.max(sk, this._lockAmt), now, .05);
     // Drift chirp on a fresh break of traction.
     if (sk < 0.12) this._skidLow = 0;
     else this._skidLow += dt;
