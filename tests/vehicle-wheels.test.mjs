@@ -111,3 +111,49 @@ for (const w of hatch.wheels) {
   assert.equal(w.spinAngle === angle, !w.front);
 }
 console.log('Lock timing, ABS, 240 Hz and independent handbrake checks passed.');
+
+// Feed the same steer-source flag used by the keyboard and touch arrows.
+// Inspect the fixed-step rack input so render interpolation cannot mask a delay.
+function key(v, steer, ticks) {
+  for (let i = 0; i < ticks; i++) v.step(DT, { steer, analogSteer: false });
+  return v.steerInput;
+}
+
+for (const car of CARS) {
+  const v = new Vehicle({ tuning: car.tuning });
+  const tap = key(v, -1, 6);
+  assert.ok(tap < 0 && tap > -.1, car.id + ' 50 ms correction');
+  assert.ok(key(v, -1, 6) < 2 * tap, car.id + ' builds lock progressively');
+  assert.ok(key(v, -1, 60) < -.99, car.id + ' reaches lock');
+  let previous = v.steerInput;
+  for (let i = 0; i < 24; i++) {
+    const next = key(v, 1, 1);
+    assert.ok(next - previous > .015 && next - previous < .09, car.id + ' seamless reversal');
+    previous = next;
+  }
+  assert.ok(previous > 0, car.id + ' crosses centre within 200 ms');
+  const releasing = key(v, 0, 1);
+  assert.ok(releasing > 0 && releasing < previous);
+  assert.ok(key(v, 0, 36) < .002);
+  v.teleport();
+  v.velocity.z = -30;
+  assert.ok(key(v, -1, 6) > tap, car.id + ' smaller correction at speed');
+
+  for (const steer of [1, -.6, 0]) {
+    v.step(DT, { steer, analogSteer: true });
+    const target = Math.sign(steer) * Math.abs(steer) ** v.tuning.steering.inputExponent;
+    assert.equal(v.steerInput, target, car.id + ' direct analogue rack input');
+  }
+}
+
+hatch.teleport();
+hatch.velocity.z = -100 / 3.6;
+let peakSlipDeg = 0;
+for (let i = 0; i < 600; i++) {
+  const state = hatch.step(DT, { brake: 1, steer: 1, analogSteer: false });
+  peakSlipDeg = Math.max(peakSlipDeg, Math.abs(state.slipAngle) * 180 / Math.PI);
+  if (state.speed < .05) break;
+}
+assert.ok(hatch.velocity.length() < .05 && hatch.position.x > 6 && hatch.position.x < 16);
+assert.ok(peakSlipDeg < 8, 'Full braking should leave steering authority without a spin');
+console.log('Seven-car keyboard response, analogue input and emergency steering passed.');

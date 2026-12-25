@@ -66,6 +66,7 @@
  * @property {number} throttle   0..1
  * @property {number} brake      0..1 (also reverse when stopped)
  * @property {number} steer      -1..1, positive steers right
+ * @property {boolean} [analogSteer] True for the steering slider or stick, including return to centre.
  * @property {boolean} handbrake
  * @property {boolean} boost     Nitro requested.
  * @property {number} shift      -1 downshift, +1 upshift, 0 none (manual transmission only).

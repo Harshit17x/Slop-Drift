@@ -160,6 +160,7 @@ export class Vehicle {
   setTuning(overrides = null) {
     const t = resolveTuning(overrides);
     this.tuning = t;
+    this.keyTime = this.brakeSteering = 0;
     this.slideIntent = 0;
     this.handbrakeRelease = 0;
     this.driveSpin = 0; // driven-wheel spin over rolling speed, rad/s along the gear (burnouts, air)
@@ -462,6 +463,7 @@ export class Vehicle {
   }
 
   _resetMotion() {
+    this.keyTime = this.brakeSteering = 0;
     this.velocity.set(0, 0, 0);
     this.angularVelocity.set(0, 0, 0);
     this.prevVelocity.set(0, 0, 0);
@@ -569,12 +571,29 @@ export class Vehicle {
     // ---- steering
     const st = t.steering;
     const target = st.inputExponent === 1 ? steerIn : Math.sign(steerIn) * Math.abs(steerIn) ** st.inputExponent;
-    const growing = Math.abs(target) > Math.abs(this.steerInput) && Math.sign(target) === Math.sign(this.steerInput || target);
-    const rate = (growing ? st.rate : st.returnRate) * dt;
-    const error = target - this.steerInput;
-    // Keep fast countersteer, easing the final part of the rack's travel on analog and digital inputs.
-    this.steerInput += clamp(error * -Math.expm1(-24 * dt), -rate, rate);
     const absFwd = Math.abs(fwdSpeed);
+    if (controls.analogSteer === true) {
+      this.keyTime = 0;
+      this.steerInput = target;
+    } else {
+      const growing = Math.abs(target) > Math.abs(this.steerInput) && this.steerInput * target >= 0;
+      let rate = growing ? st.rate : st.returnRate;
+      const error = target - this.steerInput;
+      if (controls.analogSteer === false) {
+        // Start gently from centre. Reversing direction keeps the hands
+        // moving at speed through centre rather than starting another tap.
+        if (!target) this.keyTime = 0;
+        else if (this.steerInput * target < 0) this.keyTime = st.keyRamp;
+        else this.keyTime = Math.min(st.keyRamp, this.keyTime + dt);
+        if (growing) {
+          const ramp = smoothstep(0, st.keyRamp, this.keyTime);
+          const ease = smoothstep(st.keySpeedBand[0], st.keySpeedBand[1], absFwd);
+          rate *= lerp(st.keyInitial, 1, ramp) * (1 - st.highSpeedEase * ease);
+        }
+      }
+      // Keep the rack's existing response for autonomous and replay drivers.
+      this.steerInput += clamp(error * -Math.expm1(-st.response * dt), -rate * dt, rate * dt);
+    }
     const mech = st.mechanicalLockDeg * DEG2RAD;
     let lock = Math.max(st.minLockDeg, st.maxLockDeg / (1 + absFwd / st.lockSpeedRef)) * DEG2RAD;
     // Direction of travel of the front axle, relative to the chassis (+ = to the right).
@@ -587,8 +606,15 @@ export class Vehicle {
     // The speed-sensitive lock is measured from the direction of travel when steering into a slide,
     // so a full countersteer can always point the wheels past the travel direction (as a real rack can).
     if (this.steerInput * frontTravel > 0) lock = Math.min(mech, lock + Math.abs(frontTravel) * st.countersteerRange);
-    let steer = this.steerInput * lock;
     const handling = HANDLING_ASSISTS[this.assists.handling];
+    // Avoid winding the wheel all the way to parking lock as a hard stop
+    // runs out of road speed. Release progressively for countersteering.
+    const trail = handling && this.assists.abs && !handbrake && this.steerInput * frontTravel <= this.peakSlip
+      ? smoothstep(.5, 1, brakePedal) * smoothstep(0, b.reverseSpeed, absFwd) : 0;
+    this.brakeSteering += (trail - this.brakeSteering) * -Math.expm1(-st.brakeRate * dt);
+    const brakeLock = this.peakSlip * st.brakeLock;
+    lock = lerp(lock, Math.min(lock, brakeLock), this.brakeSteering);
+    let steer = this.steerInput * lock;
     const bodySlip = speed > 1.5 ? Math.atan2(latSpeed, Math.abs(fwdSpeed)) : 0;
     // A handbrake tap requests a slide. Keep that intent while the driver powers through it,
     // then progressively restore normal traction when they lift or straighten the car.
@@ -1023,7 +1049,10 @@ export class Vehicle {
       const pathYaw = -(this.force.dot(this.right) * Math.cos(bodySlip)
         - this.force.dot(this.forward) * Math.sin(bodySlip)) * this.invMass / Math.max(speed, 5);
       const targetYaw = pathYaw + lerp(2.6, 3.4, handling) * (targetSlip - bodySlip);
-      const driftCorrection = lerp(-as.yawDamping * yawRate, 5 * (targetYaw - yawRate), carry);
+      // Let a rally car pivot on its rear brake. Restore full damping
+      // when the driver lets go to catch the slide.
+      const yawDamping = handbrake ? as.handbrakeYawDamping ?? as.yawDamping : as.yawDamping;
+      const driftCorrection = lerp(-yawDamping * yawRate, 5 * (targetYaw - yawRate), carry);
       // In a normal bend, damp excess rotation around the path the tyres are actually
       // following. Small slip angles are useful for cornering and need no correction.
       const excessSlip = bodySlip - clamp(bodySlip, -2 * DEG2RAD, 2 * DEG2RAD);

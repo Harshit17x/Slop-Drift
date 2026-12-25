@@ -70,9 +70,9 @@ export const CARS = Object.freeze([
       tire: { relaxationLength: 0.25, peakSlipDeg: 9.5, slideRatio: 0.89, falloff: 0.95, gravelPeakDeg: 14, gravelSlideRatio: 0.94 },
       // A fast, high-angle rack for short hairpins. Gentle initial response keeps
       // small corrections useful on the straight; full input still reaches full lock.
-      steering: { maxLockDeg: 53, mechanicalLockDeg: 57, rate: 5.1, returnRate: 9.2,
+      steering: { keyRamp: .125, brakeLock: .48, maxLockDeg: 53, mechanicalLockDeg: 57, rate: 5.1, returnRate: 9.2,
         lockSpeedRef: 15, countersteerRange: 1.45, inputExponent: 1.22 },
-      assist: { carryAngleDeg: 27, holdThrottle: 0.17, releaseRate: 2.5,
+      assist: { carryAngleDeg: 27, holdThrottle: 0.17, releaseRate: 2.5, handbrakeYawDamping: .55,
         slipStartDeg: 4, slipFullDeg: 18, steerBlend: 0.92, yawDamping: 2.6 },
       brakes: { frontBias: 0.61 },
     },
@@ -145,7 +145,7 @@ export const CARS = Object.freeze([
         rollCentreFront: 0.03, rollCentreRear: 0.06, antiRollFront: 36100, antiRollRear: 14300,
         damperKnee: 0.08,
       },
-      steering: { maxLockDeg: 29, mechanicalLockDeg: 34, rate: 3.8, returnRate: 6.2 },
+      steering: { keyRamp: .09, brakeLock: .97, maxLockDeg: 29, mechanicalLockDeg: 34, rate: 3.8, returnRate: 6.2 },
       // Slick mu at the static corner load; load sensitivity takes ~6 % off it at the limit.
       tire: { slickThermal: { initial: 52, optimum: 78, heatCapacity: 14500 },
         relaxationLength: 0.42, combinedBraking: true, mu: 1.6, frontGrip: 1, rearGrip: 1.025, peakSlipDeg: 6.6, slideRatio: 0.83,
@@ -257,6 +257,7 @@ export const CARS = Object.freeze([
       },
       // Highway-terrain tyres: about 0.8 g on dry tarmac, forgiving past the limit.
       // Tall sidewalls: more load-sensitive than a sports tyre.
+      steering: { keyRamp: .15, brakeLock: .72 },
       tire: { mu: 0.98, peakSlipDeg: 10, slideRatio: 0.88, falloff: 1.0, loadSensitivity: 0.16 },
       drivetrain: {
         awd: true, peakTorque: 400, idleRpm: 800, launchRpm: 1300, redlineRpm: 4500, limiterRpm: 4800, upshiftRpm: 4100,
@@ -383,7 +384,7 @@ export const CARS = Object.freeze([
         antiRollRear: 2200,
         damperKnee: 0.14,
       },
-      steering: { maxLockDeg: 51, mechanicalLockDeg: 61, rate: 4.4, returnRate: 7.6,
+      steering: { keyRamp: .12, brakeLock: .48, maxLockDeg: 51, mechanicalLockDeg: 61, rate: 4.4, returnRate: 7.6,
         lockSpeedRef: 16, countersteerRange: 1.4, inputExponent: 1.15 },
       assist: { carryAngleDeg: 41, holdThrottle: 0.26, releaseRate: 1.5,
         slipStartDeg: 7, slipFullDeg: 27, steerBlend: 0.80, yawDamping: 1.7 },
@@ -523,7 +524,7 @@ export const CARS = Object.freeze([
         antiRollRear: 4200,
         damperKnee: 0.13,
       },
-      steering: { maxLockDeg: 37, mechanicalLockDeg: 43, rate: 4.0, returnRate: 6.6 },
+      steering: { keyRamp: .105, maxLockDeg: 37, mechanicalLockDeg: 43, rate: 4.0, returnRate: 6.6 },
       tire: {
         mu: 1.32,
         peakSlipDeg: 9.6,
@@ -676,7 +677,7 @@ export const CARS = Object.freeze([
         antiRollRear: 13000,
         damperKnee: 0.11,
       },
-      steering: { maxLockDeg: 34, mechanicalLockDeg: 41, rate: 4.1, returnRate: 6.8 },
+      steering: { keyRamp: .085, brakeLock: .92, maxLockDeg: 34, mechanicalLockDeg: 41, rate: 4.1, returnRate: 6.8 },
       tire: {
         mu: 1.54,
         frontGrip: 1.0,
@@ -804,7 +805,7 @@ export const CARS = Object.freeze([
       suspension: { staticLength: .236, travel: .103, springFront: 46100, springRear: 42500,
         bumpFront: 2880, reboundFront: 5060, bumpRear: 2650, reboundRear: 4680,
         rollCentreFront: .058, rollCentreRear: .103, antiRollFront: 15300, antiRollRear: 8300 },
-      steering: { maxLockDeg: 38, mechanicalLockDeg: 44, rate: 4.1, returnRate: 6.6 },
+      steering: { keyRamp: .115, maxLockDeg: 38, mechanicalLockDeg: 44, rate: 4.1, returnRate: 6.6 },
       tire: { mu: 1.11, rearGrip: 1.018, peakSlipDeg: 9.3, relaxationLength: .34, slideRatio: .873, falloff: 1.08 },
       brakes: { maxForce: 20500, frontBias: .627 },
       aero: { dragArea: .64, liftArea: .18, downforceFront: .32 },

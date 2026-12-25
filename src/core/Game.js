@@ -172,7 +172,7 @@ export class Game {
     this.fps = 60;
     this.pose = { position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 } };
     this.location = {};
-    this.controls = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false, shift: 0 };
+    this.controls = { throttle: 0, brake: 0, steer: 0, analogSteer: false, handbrake: false, boost: false, shift: 0 };
     this.audioFlags = { drifting: false, boosting: false, paused: false };
     this.hudFrame = {
       speedKmh: 0, gear: 'N', rpm: 0, rpmMax: 7200, throttle: 0, brake: 0, boost: 100, boosting: false,
@@ -2524,6 +2524,7 @@ export class Game {
     controls.throttle = input.throttle * this.damage.powerFactor;
     controls.brake = input.brake;
     controls.steer = clamp(input.steer + this.damage.steerPull, -1, 1);
+    controls.analogSteer = input.analogSteer;
     controls.handbrake = input.handbrake;
     this.boostHeld = Boolean(input.boost);
     controls.boost = boosting;

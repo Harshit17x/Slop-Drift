@@ -182,6 +182,15 @@ export const BASE_TUNING = Object.freeze({
     /** Normalised steering units per second toward a larger angle / back toward centre. */
     rate: 3.2,
     returnRate: 6.0,
+    /** Time for a held key to reach full rack speed, seconds. */
+    keyRamp: .12,
+    keyInitial: .19,
+    highSpeedEase: .23,
+    keySpeedBand: [5, 40],
+    /** Steering range under emergency ABS braking, in peak slip angles. */
+    brakeLock: .58,
+    brakeRate: 15,
+    response: 24,
   },
 
   assist: {
