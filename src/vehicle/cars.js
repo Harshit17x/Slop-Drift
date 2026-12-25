@@ -692,6 +692,8 @@ export const CARS = Object.freeze([
         awd: true,
         // SF90 Stradale press kit, pp. 4, 12–13. Motor split, force limits and ratios are game tuning.
         hybrid: {
+            // Unload the rear clutch before engaging the next gear. Front motors fill the torque cut.
+          unloadTime: .016,
           powerW: 162000, frontMotorW: 50000, frontMotorForce: 2600, rearMotorTorque: 200,
           frontCutoff: 210 / 3.6, reverseLimit: 25 / 3.6,
         },
@@ -790,6 +792,7 @@ export const CARS = Object.freeze([
         frontWheelRadius: .322, wheelRadius: .318, wheelCenterY: .318 },
       drivetrain: {
         awd: false, frontDriveShare: 0, axleTorqueBias: 2.65, peakTorque: 427,
+        efficiency: .985, coupledInertia: .14,
         idleRpm: 780, launchRpm: 3350, redlineRpm: 6800, limiterRpm: 6900, upshiftRpm: 6480,
         downshiftRpmCoast: 1520, downshiftRpmPower: 3300, engineBrakeBase: 14, engineInertia: .21,
         gearRatios: [3.827, 2.36, 1.685, 1.312, 1, .793], reverseRatio: 3.28, finalDrive: 3.133, shiftTime: .23,

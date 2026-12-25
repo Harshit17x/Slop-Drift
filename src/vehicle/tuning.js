@@ -72,6 +72,21 @@ export const BASE_TUNING = Object.freeze({
     falloff: 1.3,
     /** Locked (handbraked / unassisted lock-up) wheels slide at this fraction of mu. */
     lockedFriction: 0.72,
+    /** Peak longitudinal slip relative to the tangent of peak angle. */
+    longitudinalPeak: .7,
+    minSlipSpeed: 3,
+    /** Full sliding direction at this many times the peak slip. */
+    slideDirection: 3,
+    /** Compress only the post-peak signal sent to sound and effects. */
+    slipRange: 1.2,
+    slipScale: 3,
+    /** Combined slip targets for traction control. */
+    balancedSlip: 1,
+    fullSlip: .8,
+    /** Leave room for lateral load on lightly loaded open-differential wheels. */
+    openDiffScale: .8,
+    driftSlip: 4,
+    minStiffness: .05,
     /** Contact speed band (m/s) blending velocity-cancel friction (below) into the slip curve (above). */
     lowSpeedBlend: [2, 4],
     /** Lateral force from the curve never exceeds this fraction of the force that would cancel the slip in one step. */
@@ -100,7 +115,7 @@ export const BASE_TUNING = Object.freeze({
     gearRatios: [3.4, 2.25, 1.65, 1.3, 1.07, 0.9],
     reverseRatio: 3.3,
     finalDrive: 3.7,
-    efficiency: 0.88,
+    efficiency: .95,
     shiftTime: 0.14,
     upshiftRpm: 6900,
     /** Auto downshift threshold, from coasting (0 throttle) to full throttle. */
@@ -117,9 +132,11 @@ export const BASE_TUNING = Object.freeze({
     wheelInertia: 1.1,
     engineInertia: 0.16,
     /** Reflect part of the crank inertia through the compliant driveline. */
-    coupledInertia: 1,
+    coupledInertia: .3,
+    /** Conventional open rear axle reflects more of the crank when both tyres hook up. */
+    openAxleInertia: .4,
     /** Maximum wheel overspeed included in auto gear selection. */
-    shiftSlip: 0,
+    shiftSlip: .12,
     /** A discontinuous speed change resets the rolling reference (m/s). */
     resyncSpeed: 5,
     rpmSmoothing: 18,
@@ -145,7 +162,7 @@ export const BASE_TUNING = Object.freeze({
   aero: {
     airDensity: 1.225,
     /** Cd * frontal area, m^2. */
-    dragArea: 0.9,
+    dragArea: .96,
     /** Downforce coefficient * area, m^2. */
     liftArea: 0.55,
     /** Fraction of downforce on the front axle. */

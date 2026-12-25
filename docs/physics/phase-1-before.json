@@ -135,7 +135,23 @@
       "brakeCameraM": 0.1824,
       "launchCameraM": 0.0012,
       "deterministic": true,
-      "maxUse": 1.1608
+      "maxUse": 1.1608,
+      "flick": {
+        "angle": 19.5699,
+        "kmh": 93.3568,
+        "min": 7.0242,
+        "max": 23.6059,
+        "peak": 23.6059,
+        "held": 5.7083
+      },
+      "catch": {
+        "angle": 28.3482,
+        "kmh": 97.154,
+        "min": 19.4641,
+        "max": 31.6624,
+        "peak": 31.6624,
+        "held": 7.9417
+      }
     },
     "thar": {
       "zero100": 9.6667,
@@ -470,7 +486,23 @@
       "brakeCameraM": 0.1142,
       "launchCameraM": 0,
       "deterministic": true,
-      "maxUse": 1.2562
+      "maxUse": 1.2562,
+      "flick": {
+        "angle": 35.3414,
+        "kmh": 65.4446,
+        "min": 22.089,
+        "max": 43.8448,
+        "peak": 43.8832,
+        "held": 8.125
+      },
+      "catch": {
+        "angle": 31.5762,
+        "kmh": 84.2691,
+        "min": 26.5785,
+        "max": 34.7981,
+        "peak": 38.5829,
+        "held": 8.3
+      }
     }
   }
 }

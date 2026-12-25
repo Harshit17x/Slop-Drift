@@ -115,14 +115,25 @@ function corner(car) {
   return { g: round(g), roll: round(roll) };
 }
 
-function slide(car, manual) {
+// Additional rear-drive checks use the same entry, then compare a driver
+// reacting to angle alone with one who anticipates the car's rate of rotation.
+function slide(car, manual, probe = '') {
   const v = carOnPlane(car, 24, manual ? RAW : undefined);
   const input = { steer: manual ? 1 : .8, throttle: manual ? .85 : .8, handbrake: true };
+  const gt = car.id === 'gt';
+  const early = probe === 'early';
+  const lockTicks = probe && gt ? 27 : 18;
+  if (probe) input.throttle = gt ? .8 : early ? 1 : .65;
   let min = 180, max = -180, speed = 0, sum = 0, duration = 0, longest = 0, peak = 0;
+  let previous = 0;
   for (let i = 0; i < 9 * HZ; i++) {
-    input.handbrake = i < .15 * HZ;
+    input.handbrake = i < lockTicks;
     const slip = -Math.atan2(v.velocity.dot(v.right), Math.abs(v.velocity.dot(v.forward)));
-    if (manual && i >= .35 * HZ) input.steer = clamp((.4 - slip) * 2);
+    if (manual && i >= .35 * HZ) {
+      const rate = (slip - previous) / DT;
+      input.steer = early ? clamp((.3 - slip) * (gt ? 3 : 2) - rate * .18) : clamp((.4 - slip) * 2);
+    }
+    previous = slip;
     const ms = tick(v, input);
     const angle = slip * DEG;
     peak = Math.max(peak, Math.abs(angle));
@@ -191,9 +202,12 @@ for (const car of fleet) {
   const locked = stop(car, { abs: false });
   const fast = stop(car, {}, 0, 240);
   const a = trace(car), b = trace(car);
+  const rearDrive = car.id === 'gt' || car.id === 'supra';
   results[car.id] = {
     zero100: balanced.time, stopM: brake.metres, topKmh: balanced.top, ...corner(car), dive: brake.dive,
     drift: slide(car, false), manual: slide(car, true), shiftN: balanced.shiftN,
+    flick: rearDrive ? slide(car, true, 'angle') : undefined,
+    catch: rearDrive ? slide(car, true, 'early') : undefined,
     unaided100: raw.time, spinMps: balanced.spin, unaidedSpinMps: raw.spin,
     lockedM: locked.metres, lockS: locked.lock, stop240M: fast.metres,
     absTurn: stop(car, { ...RAW, abs: true }, .3), unassistedTurn: stop(car, RAW, .3), fullTurn: stop(car, {}, 1),

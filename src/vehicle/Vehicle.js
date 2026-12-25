@@ -15,7 +15,7 @@ import { CONFIG, DEFAULT_SETTINGS, HANDLING_ASSISTS, SURFACE, SURFACE_PROPS } fr
 import { clamp, saturate, smoothstep, lerp, DEG2RAD } from '../core/math.js';
 import { resolveTuning } from './tuning.js';
 import { Drivetrain } from './Drivetrain.js';
-import { lateralCurve } from './Tire.js';
+import { combinedGrip } from './Tire.js';
 import { frontWheelAngle } from './steering.js';
 
 const GRAVITY = 9.81;
@@ -511,6 +511,11 @@ export class Vehicle {
   _fixedStep(dt, controls) {
     const t = this.tuning;
     this.steps++;
+    if (!finiteVec(this.velocity) || !finiteVec(this.position) || !finiteVec(this.angularVelocity)
+      || !Number.isFinite(this.quaternion.lengthSq())) {
+      this._recoverMotion();
+      return;
+    }
     this._updateFrame();
 
     const throttleIn = saturate(num(controls.throttle));
@@ -751,18 +756,21 @@ export class Vehicle {
     // A tuned motor can spin the tyres straight into the rev cut between shifts.
     // With assists on, trim excess drive as slip grows. Leave intentional slides alone.
     const tuned = t.upgrades?.engine || (this.boosting && t.upgrades?.nitro);
-    const spinTrim = tuned && handling && !handbrake
-      ? smoothstep(1, 3, this.driveSpin * radius) * (1 - driftWindow) : 0;
-    const traction = (handling + (1 - handling) * spinTrim) * (1 - .75 * driftWindow);
+    const tire = t.tire;
+    const spinTrim = tuned && !handbrake ? smoothstep(1, 3, this.driveSpin * radius) * (1 - driftWindow) : 0;
+    const traction = Math.max(handling, spinTrim);
+    const openRear = !diff.awd && !diff.axleTorqueBias;
+    const targetSlip = lerp(tire.balancedSlip, tire.fullSlip, Math.max(0, traction * 2 - 1))
+      * (openRear ? tire.openDiffScale : 1);
     let drivenInContact = 0;
     // Only a mechanical AWD split can redirect rear drive under handbrake.
     for (const w of this.wheels) if (w.geared && w.contact && !(handbrake && !w.front)) drivenInContact += 1;
 
     // ---- tyres, force level
-    const tire = t.tire;
     const gearedCount = diff.awd && !diff.hybrid ? 4 : 2;
     const gearing = dtr.ratio(dtr.gear) * diff.finalDrive;
-    const reflected = dtr.shiftTimer > 0 ? 0 : diff.coupledInertia * diff.engineInertia * gearing * gearing / gearedCount;
+    const inertiaShare = openRear ? diff.openAxleInertia : diff.coupledInertia;
+    const reflected = dtr.shiftTimer > 0 ? 0 : inertiaShare * diff.engineInertia * gearing * gearing / gearedCount;
     const peakSlip = tire.peakSlipDeg * DEG2RAD;
     const abs = this.assists.abs;
     for (let wi = 0; wi < 4; wi++) {
@@ -773,6 +781,7 @@ export class Vehicle {
       const inertia = diff.wheelInertia + (w.geared ? reflected : 0);
       w.brakeTorque = brakePedal * b.maxForce * (w.front ? b.frontBias : 1 - b.frontBias) * .5 * w.radius;
       w.driveTorque = 0;
+      if (!Number.isFinite(w.omega)) w.omega = w.vLong / w.radius;
       if (!w.contact) {
         w.slipAngle = 0; w.accX = 0; w.accY = 0; w.slip = 0;
         w.vLong = fwdSpeed;
@@ -838,7 +847,7 @@ export class Vehicle {
       let fx = 0;
       const electric = w.driven && !w.geared;
       if (electric) {
-        fx = dtr.frontMotorForce(w.vLong);
+        fx = dtr.frontMotorForce(w.omega * w.radius);
       } else if (w.geared && drivenInContact > 0) {
         if (diff.axleTorqueBias) {
           // Fixed axle split; a limited-slip approximation biases torque toward the loaded wheel.
@@ -853,73 +862,71 @@ export class Vehicle {
           fx += driveForce / drivenInContact;
         }
       }
-      const wheelDrive = fx;
-      const rollingRes = w.sample.rolling * w.load;
-      fx -= rollingRes * clamp(w.vLong / 0.3, -1, 1);
-
-      // Lateral: peaked slip-angle curve above walking pace, capped by the slip-cancelling force.
-      let fy = 0;
-      if (w.blend === 0) w.slipAngle = 0;
-      if (w.blend > 0) {
-        const targetAngle = Math.atan2(w.vLat, Math.max(Math.abs(w.vLong), 0.5));
-        // A slick develops lateral force over a rolling distance after turn-in.
-        const response = tire.relaxationLength
-          ? -Math.expm1(-contactSpeed * dt / tire.relaxationLength) : 1;
+      const driven = fx;
+      const rolling = w.sample.rolling * w.load * clamp(w.vLong / .3, -1, 1);
+      const loose = tire.gravelPeakDeg && (w.sample.surface === SURFACE.GRAVEL ||
+        w.sample.surface === SURFACE.DIRT || w.sample.surface === SURFACE.MUD);
+      const peak = loose ? tire.gravelPeakDeg * DEG2RAD : peakSlip;
+      const kappaPeak = tire.longitudinalPeak * Math.tan(peak);
+      const vRef = Math.max(Math.abs(w.vLong), tire.minSlipSpeed);
+      if (!w.blend) w.slipAngle = 0;
+      else {
+        const targetAngle = Math.atan2(w.vLat, Math.max(Math.abs(w.vLong), .5));
+        const response = tire.relaxationLength ? -Math.expm1(-contactSpeed * dt / tire.relaxationLength) : 1;
         w.slipAngle += (targetAngle - w.slipAngle) * response;
-        const alpha = Math.abs(w.slipAngle);
-        const loose = tire.gravelPeakDeg && (w.sample.surface === SURFACE.GRAVEL ||
-          w.sample.surface === SURFACE.DIRT || w.sample.surface === SURFACE.MUD);
-        const peak = loose ? tire.gravelPeakDeg * DEG2RAD : peakSlip;
-        let mag = w.muN * lateralCurve(alpha / peak, loose ? tire.gravelSlideRatio : tire.slideRatio, tire.falloff);
-        const cap = (w.meffY * Math.abs(w.vLat) / dt) * tire.cancelCap;
-        if (mag > cap) mag = cap;
-        fy = -Math.sign(w.slipAngle) * mag * w.blend;
       }
-      // Traction control: let drive use only what lateral demand leaves (blended by the setting).
-      if (handling > 0 && w.driven && drive > 0 && fx * wheelDrive > 0) {
-        const room = Math.sqrt(Math.max(0, w.muN * w.muN - fy * fy));
-        if (Math.abs(fx) > room) {
+
+      const slip = combinedGrip(w, tire, loose, peak, kappaPeak, vRef, dt);
+      const rollingOmega = w.vLong / w.radius;
+      const direction = reverse ? -1 : 1;
+      const step = dt * w.radius / inertia;
+      const stiffness = 2 * w.muN / kappaPeak * clamp(1 / slip, tire.minStiffness, 1);
+      const coupling = 1 / (1 + step * stiffness * w.radius / vRef);
+      // Follow changes in road speed without the artificial inertia of an
+      // implicit tyre spring. The remaining torque changes tread slip.
+      const roadChange = rollingOmega - roadOmega;
+      let free = w.omega + roadChange * (1 - coupling);
+      if (traction && w.driven && drive > 0 && direction * driven > 0) {
+        const sy = w.slipAngle / peak;
+        const sxMax = Math.sqrt(Math.max(0, targetSlip * targetSlip - sy * sy));
+        const limit = lerp(sxMax, tire.driftSlip, driftWindow) * kappaPeak * vRef / w.radius;
+        const available = direction * (rollingOmega - free) + limit;
+        const allowed = Math.max(0, direction * (w.fx + rolling) + available / (step * coupling));
+        if (direction * fx > allowed) {
           w.tcActive = true;
-          fx = lerp(fx, Math.sign(fx) * room, traction);
+          fx = direction * allowed;
         }
       }
-      const fxAsked = fx;
-      // Under trail braking the requested longitudinal force also uses the contact patch.
-      // Reserve its share here. The impulse solver applies the actual braking below.
-      if ((tire.combinedBraking || handling > 0) && brakeForce > 0 && w.blend > 0) {
-        const brakingDemand = Math.min(brakeForce, w.muN);
-        const combined = Math.hypot(fx - Math.sign(w.vLong) * brakingDemand, fy);
+      w.driveTorque = fx * w.radius;
+      const applied = fx - rolling;
+      let force = w.fx;
+      // A fast wheel touching down can only deliver its stored momentum.
+      const reserve = (w.omega - rollingOmega) / step;
+      force = clamp(force, Math.min(0, applied + reserve), Math.max(0, applied + reserve));
+      // The hybrid can open its outgoing clutch before the gear changes.
+      // At the momentum bound the unloaded wheel has spent its remaining slip.
+      if (w.geared && dtr.pendingGear && force !== w.fx && force !== 0) free = rollingOmega;
+      else free += step * coupling * (applied - force);
+      if (brakeForce) free = rollingOmega;
+      w.omega = free;
+      // At walking pace cancel lateral velocity with the contact solver.
+      // Feed it the same friction circle as the rolling tyre, including drive.
+      fx = lerp(clamp(applied, -w.muN, w.muN), force, w.blend);
+      let fy = w.fy * w.blend;
+      if (brakeForce && w.blend) {
+        const braking = Math.min(brakeForce, w.muN);
+        const combined = Math.hypot(fx - Math.sign(w.vLong) * braking, fy);
         if (combined > w.muN) fy *= w.muN / combined;
-      }
-      // Friction ellipse.
-      const demand = Math.hypot(fx, fy);
-      w.slip = w.muN > 1 ? demand / w.muN : 0;
-      if (demand > w.muN && demand > 1e-6) {
-        const k = w.muN / demand;
-        fx *= k;
-        fy *= k;
       }
       w.fx = fx;
       w.fy = fy;
-      w.driveTorque = (fxAsked + rollingRes * clamp(w.vLong / .3, -1, 1)) * w.radius;
-      // The rolling constraint absorbs all torque up to the friction limit.
-      // Each wheel stores any excess as angular momentum until grip returns.
-      const along = reverse ? -1 : 1;
-      const excess = (fxAsked - fx) * w.radius * along;
-      const prior = Math.max(0, (w.omega - roadOmega) * along);
-      const spin = Math.max(0, prior + dt * excess / inertia);
-      w.omega = w.vLong / w.radius + along * (brakeForce ? 0 : excess > 0 ? spin : spin * Math.exp(-10 * dt));
       this._addForceAt(w.fwd.x * fx, w.fwd.y * fx, w.fwd.z * fx, w.r);
       this._addForceAt(w.axle.x * fy, w.axle.y * fy, w.axle.z * fy, w.rLat);
 
       // Constraint budgets (used by the velocity solver after integration).
-      let room = Math.sqrt(Math.max(0, w.muN * w.muN - fx * fx - fy * fy));
-      if ((tire.combinedBraking || handling > 0) && brakeForce > 0 && w.blend === 1) {
-        // Signed drive/overrun is already applied. Bound the FINAL longitudinal force.
-        room = Math.max(0, Math.sqrt(Math.max(0, w.muN ** 2 - fy ** 2)) + Math.sign(w.vLong) * fx);
-      }
-      w.bound = room;
-      w.boundY = (1 - w.blend) * room;
+      const room = Math.max(0, Math.sqrt(Math.max(0, w.muN ** 2 - fy ** 2)) + Math.sign(w.vLong) * fx);
+      w.bound = w.muN;
+      w.boundY = (1 - w.blend) * w.muN;
       w.absActive = abs && Math.abs(w.vLong) > 1.5 && brakeForce > room * b.absRatio;
       if (brakeForce > 0) w.boundX = abs ? Math.min(brakeForce, room * b.absRatio) : brakeForce;
       if (this.hillHold) w.boundX = Math.max(w.boundX, b.hillHoldForce);
@@ -1045,12 +1052,14 @@ export class Vehicle {
         if (by > 0) ny -= this._pointVelocity(w.rLat, _b).dot(w.axle) * w.meffY;
         if (nx > bx) nx = bx; else if (nx < -bx) nx = -bx;
         if (ny > by) ny = by; else if (ny < -by) ny = -by;
-        const total = Math.hypot(nx, ny);
+        const tx = nx + w.fx * dt;
+        const ty = ny + w.fy * dt;
         const bound = w.bound * dt;
-        if (total > bound) {
-          const k = total > 1e-12 ? bound / total : 0;
-          nx *= k;
-          ny *= k;
+        const totalSq = tx * tx + ty * ty;
+        if (totalSq > bound * bound) {
+          const k = bound / Math.sqrt(totalSq);
+          nx = tx * k - w.fx * dt;
+          ny = ty * k - w.fy * dt;
         }
         const jx = nx - w.accX;
         const jy = ny - w.accY;
@@ -1161,21 +1170,25 @@ export class Vehicle {
     // ---- robustness
     if (!finiteVec(this.position) || !finiteVec(vel) || !finiteVec(this.angularVelocity)
       || !Number.isFinite(this.quaternion.x + this.quaternion.y + this.quaternion.z + this.quaternion.w)) {
-      this.position.copy(this.goodPosition);
-      this.quaternion.copy(this.goodQuaternion);
-      vel.set(0, 0, 0);
-      this.angularVelocity.set(0, 0, 0);
-      this.prevVelocity.set(0, 0, 0);
-      this.gLong = 0;
-      this.gLat = 0;
-      for (let wi = 0; wi < 4; wi++) {
-        const w = this.wheels[wi]; w.accX = 0; w.accY = 0; }
-      this._updateFrame();
-      this.syncWheelSpeeds();
+      this._recoverMotion();
     } else {
       this.goodPosition.copy(this.position);
       this.goodQuaternion.copy(this.quaternion);
     }
+  }
+
+  _recoverMotion() {
+    this.position.copy(this.goodPosition);
+    this.quaternion.copy(this.goodQuaternion);
+    this.drivetrain.reset();
+    this.throttle = this.steerAngle = this.steerInput = 0;
+    for (const w of this.wheels) {
+      w.accX = w.accY = w.latForce = w.spinAngle = 0;
+      w.contact = false;
+      w.compression = 0;
+      w.temperature = this.tuning.tire.slickThermal?.initial ?? this.roadTemperature;
+    }
+    this._resetMotion();
   }
 
   _collide() {
