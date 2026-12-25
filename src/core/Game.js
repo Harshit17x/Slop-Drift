@@ -2862,7 +2862,8 @@ export class Game {
     this.car.setInteriorView(this.cameraRig.mode === 'cockpit' && !enteringCabin && (this.state === 'running' || this.state === 'countdown' || paused));
     state.displayUnits = this.settings.units;
     this.car.sync(state, paused ? 0 : dt, this.nitro / this.vehicle.tuning.nitro.capacity,
-      this.world.apex?.wetness ?? (this.map?.id === 'jungle' ? 1 : 0), this.apexMeeting?.service?.phase === 'service');
+      this.world.apex?.wetness ?? (this.map?.id === 'jungle' ? 1 : 0), this.apexMeeting?.service?.phase === 'service',
+      this.cameraRig.mode === 'hood');
     if (this.state !== 'menu' && this.hud.inspectEngine) this.hud.setEngineView(false);
     const garage = this.state === 'menu' && this.hud.isGarageShowcaseActive?.();
     const engineOpen = garage && this.hud.inspectEngine && Boolean(this.car.model.bonnet);

@@ -9,6 +9,8 @@ import { BASE_TUNING } from './tuning.js';
 const HAS_URL = typeof import.meta.url === 'string';
 const scalePoints = (points, sx, sy, sz) => points.map(([x, y, z, ...rest]) => [x * sx, y * sy, z * sz, ...rest]);
 
+// Body pose arch clearances are metres of visible upward travel at rest.
+// The GT rear already sits inside the lip. Keep that original fit.
 export const CARS = Object.freeze([
   Object.freeze({
     id: 'hatch',
@@ -52,6 +54,7 @@ export const CARS = Object.freeze([
     },
     // Fictional gravel stage setup, informed by Rally2 five-speed AWD cars.
     tuning: {
+      bodyPose: { rollGain: .95, pitchGain: .8, rollHz: 2.5, pitchHz: 2.8, archFront: .065, archRear: .065 },
       geometry: { halfTrack: 0.843, wheelCenterY: 0.366, wheelRadius: 0.366 },
       mass: 1280, com: { y: 0.48, z: -0.12 },
       drivetrain: {
@@ -131,6 +134,7 @@ export const CARS = Object.freeze([
     // Race weight depends on BoP. Torque map, axle loads, gearing, tyre curves,
     // dampers and aero coefficients below are simulation setup estimates.
     tuning: {
+      bodyPose: { rollGain: .58, pitchGain: .38, rollHz: 4.1, pitchHz: 4.4, archFront: .008, archRear: 0 },
       mass: 1250, com: { y: 0.40, z: 0.22 },
       inertiaBox: { width: 2.04, height: 1.24, length: 4.619 },
       geometry: { frontAxleZ: -1.2535, rearAxleZ: 1.2535, halfTrack: 0.87, frontHalfTrack: 0.86,
@@ -241,6 +245,7 @@ export const CARS = Object.freeze([
     // MTV-CL dampers). Estimates: 1,950 kg 4x4 AT, 54/46 split, ~1.4 Hz front / 1.6 Hz rear ride, damping
     // ~0.35 bump / 0.55 rebound, ~200 mm of wheel travel, soft anti-roll bars, gear ratios.
     tuning: {
+      bodyPose: { rollGain: .61, pitchGain: .28, rollHz: 1.8, pitchHz: 2.1, archFront: .066, archRear: .054 },
       mass: 1950,
       com: { y: 0.78, z: -0.12 }, // 54 % front
       inertiaBox: { width: 2.0, height: 1.9, length: 4.4 },
@@ -357,6 +362,7 @@ export const CARS = Object.freeze([
         level: 0.95, sample: 0.55, exhaust: [120, 0.9, 5], lowpass: [800, 9000], drive: 0.6, rough: 0.4, jitter: 9 },
     },
     tuning: {
+      bodyPose: { rollGain: .92, pitchGain: 1.05, rollHz: 2.8, pitchHz: 3.1, archFront: .022, archRear: .022 },
       mass: 1320,
       com: { y: 0.44, z: -0.08 },
       inertiaBox: { width: 1.98, height: 1.38, length: 4.52 },
@@ -497,6 +503,7 @@ export const CARS = Object.freeze([
         pulse: [0.022, 0.014], level: 1.05, sample: 0.5, exhaust: [260, 1.0, 5], lowpass: [900, 9500], drive: 0.45, rough: 0.22, jitter: 5 },
     },
     tuning: {
+      bodyPose: { rollGain: .53, pitchGain: .93, rollHz: 2.85, pitchHz: 3.1, archFront: .046, archRear: .046 },
       mass: 1740,
       // Engine up front, transaxle at the back: ~54 % front static weight.
       com: { y: 0.47, z: -0.11 },
@@ -650,6 +657,7 @@ export const CARS = Object.freeze([
       },
     },
     tuning: {
+      bodyPose: { rollGain: .25, pitchGain: .16, rollHz: 3.7, pitchHz: 4, archFront: .037, archRear: .037 },
       mass: 1570,
       com: { y: 0.42, z: 0.12931 }, // 45/55 split on the model's 2.5862 m wheelbase
       inertiaBox: { width: 2.21, height: 1.17, length: 4.50 },
@@ -789,6 +797,7 @@ export const CARS = Object.freeze([
         lowpass: [810,8450], drive: .55, rough: .27, jitter: 4 },
     },
     tuning: {
+      bodyPose: { rollGain: .61, pitchGain: .42, rollHz: 2.4, pitchHz: 2.7, archFront: .04, archRear: .048 },
       mass: 1563, com: { y: .465, z: -.076 }, inertiaBox: { width: 1.81, length: 4.52, height: 1.275 },
       geometry: { frontAxleZ: -1.265, rearAxleZ: 1.265, halfTrack: .767, frontHalfTrack: .76,
         frontWheelRadius: .322, wheelRadius: .318, wheelCenterY: .318 },
