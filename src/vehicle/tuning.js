@@ -185,6 +185,7 @@ export const BASE_TUNING = Object.freeze({
     /** Time for a held key to reach full rack speed, seconds. */
     keyRamp: .12,
     keyInitial: .19,
+    keyCentreTolerance: .001,
     highSpeedEase: .23,
     keySpeedBand: [5, 40],
     /** Steering range under emergency ABS braking, in peak slip angles. */

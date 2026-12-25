@@ -593,6 +593,11 @@ export class Vehicle {
       }
       // Keep the rack's existing response for autonomous and replay drivers.
       this.steerInput += clamp(error * -Math.expm1(-st.response * dt), -rate * dt, rate * dt);
+      // An exponential return never quite reaches zero. Clear its tail so
+      // the next isolated tap cannot be mistaken for a rapid reversal.
+      if (controls.analogSteer === false && !target && Math.abs(this.steerInput) < st.keyCentreTolerance) {
+        this.steerInput = 0;
+      }
     }
     const mech = st.mechanicalLockDeg * DEG2RAD;
     let lock = Math.max(st.minLockDeg, st.maxLockDeg / (1 + absFwd / st.lockSpeedRef)) * DEG2RAD;

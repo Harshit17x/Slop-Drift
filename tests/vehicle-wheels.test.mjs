@@ -139,6 +139,15 @@ for (const car of CARS) {
   v.velocity.z = -30;
   assert.ok(key(v, -1, 6) > tap, car.id + ' smaller correction at speed');
 
+  for (const direction of [-1, 1]) {
+    v.teleport();
+    v.velocity.z = -100 / 3.6;
+    const first = key(v, direction, 4);
+    assert.equal(key(v, 0, 120), 0, car.id + ' released keys settle at centre');
+    const opposite = key(v, -direction, 4);
+    assert.ok(Math.abs(first + opposite) < .05 * Math.abs(first), car.id + ' separated taps stay symmetric');
+  }
+
   for (const steer of [1, -.6, 0]) {
     v.step(DT, { steer, analogSteer: true });
     const target = Math.sign(steer) * Math.abs(steer) ** v.tuning.steering.inputExponent;
