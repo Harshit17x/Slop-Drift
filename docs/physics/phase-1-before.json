@@ -1,0 +1,476 @@
+{
+  "hz": 120,
+  "physicsUs": 26.9073,
+  "seconds": 12.3775,
+  "results": {
+    "hatch": {
+      "zero100": 4.4333,
+      "stopM": 39.8323,
+      "topKmh": 210.6291,
+      "g": 1.0237,
+      "roll": 1.8559,
+      "dive": 1.4243,
+      "drift": {
+        "angle": 19.0867,
+        "kmh": 85.4692,
+        "min": 19.0077,
+        "max": 19.4345,
+        "peak": 20.5603,
+        "held": 8.425
+      },
+      "manual": {
+        "angle": 11.4444,
+        "kmh": 93.3356,
+        "min": 2.5213,
+        "max": 24.031,
+        "peak": 24.031,
+        "held": 3.1083
+      },
+      "shiftN": [
+        -31,
+        -31,
+        -45,
+        -45
+      ],
+      "unaided100": 4.4333,
+      "spinMps": 0.0039,
+      "unaidedSpinMps": 0.0077,
+      "lockedM": 47.7297,
+      "lockS": 0.0083,
+      "stop240M": 39.89,
+      "absTurn": {
+        "metres": 44.45,
+        "lock": null,
+        "dive": 1.3438,
+        "sideways": 32.701,
+        "yaw": 110.0392,
+        "slip": 7.1955
+      },
+      "unassistedTurn": {
+        "metres": 47.7465,
+        "lock": 0.0083,
+        "dive": 1.1764,
+        "sideways": 0.0798,
+        "yaw": 19.3711,
+        "slip": 23.6476
+      },
+      "fullTurn": {
+        "metres": 40.4477,
+        "lock": null,
+        "dive": 1.2925,
+        "sideways": 8.7082,
+        "yaw": 30.9831,
+        "slip": 5.6734
+      },
+      "flatMm": 0,
+      "brakeMm": 0.0079,
+      "handbrakeMm": 0.0079,
+      "brakeCameraM": 0.1177,
+      "launchCameraM": 0,
+      "deterministic": true,
+      "maxUse": 1.1789
+    },
+    "gt": {
+      "zero100": 2.85,
+      "stopM": 25.3747,
+      "topKmh": 288.4767,
+      "g": 1.5318,
+      "roll": 0.7628,
+      "dive": 0.7544,
+      "drift": {
+        "angle": 3.2947,
+        "kmh": 139.4928,
+        "min": 2.9323,
+        "max": 3.5399,
+        "peak": 3.8239,
+        "held": 0
+      },
+      "manual": {
+        "angle": 3.3496,
+        "kmh": 92.6127,
+        "min": 3.0607,
+        "max": 3.7368,
+        "peak": 4.7794,
+        "held": 0
+      },
+      "shiftN": [
+        -20,
+        -20,
+        -60,
+        -60
+      ],
+      "unaided100": 2.85,
+      "spinMps": 1.035,
+      "unaidedSpinMps": 2.0869,
+      "lockedM": 32.8102,
+      "lockS": 0.0083,
+      "stop240M": 25.4343,
+      "absTurn": {
+        "metres": 27.1009,
+        "lock": null,
+        "dive": 0.6982,
+        "sideways": 7.0367,
+        "yaw": 43.7492,
+        "slip": 4.21
+      },
+      "unassistedTurn": {
+        "metres": 32.8171,
+        "lock": 0.0083,
+        "dive": 0.5751,
+        "sideways": 0.1497,
+        "yaw": 8.6286,
+        "slip": 8.9463
+      },
+      "fullTurn": {
+        "metres": 27.1134,
+        "lock": null,
+        "dive": 0.668,
+        "sideways": 6.8735,
+        "yaw": 43.5664,
+        "slip": 13.5998
+      },
+      "flatMm": 0,
+      "brakeMm": 0.004,
+      "handbrakeMm": 0.004,
+      "brakeCameraM": 0.1824,
+      "launchCameraM": 0.0012,
+      "deterministic": true,
+      "maxUse": 1.1608
+    },
+    "thar": {
+      "zero100": 9.6667,
+      "stopM": 47.3434,
+      "topKmh": 170.5317,
+      "g": 0.8,
+      "roll": 4.3539,
+      "dive": 2.2352,
+      "drift": {
+        "angle": 3.5607,
+        "kmh": 75.0631,
+        "min": 3.3232,
+        "max": 4.0188,
+        "peak": 5.8454,
+        "held": 0
+      },
+      "manual": {
+        "angle": 3.723,
+        "kmh": 71.634,
+        "min": 3.0711,
+        "max": 4.8256,
+        "peak": 7.9785,
+        "held": 0
+      },
+      "shiftN": [
+        -43,
+        -43,
+        -71,
+        -71
+      ],
+      "unaided100": 9.6667,
+      "spinMps": 0.8888,
+      "unaidedSpinMps": 1.4895,
+      "lockedM": 48.9826,
+      "lockS": 0.0083,
+      "stop240M": 47.3973,
+      "absTurn": {
+        "metres": 57.0421,
+        "lock": null,
+        "dive": 1.9541,
+        "sideways": 33.8832,
+        "yaw": 94.2481,
+        "slip": 7.6498
+      },
+      "unassistedTurn": {
+        "metres": 56.3435,
+        "lock": 0.0083,
+        "dive": 2.0504,
+        "sideways": 24.5006,
+        "yaw": 91.0463,
+        "slip": 20.3645
+      },
+      "fullTurn": {
+        "metres": 52.6525,
+        "lock": null,
+        "dive": 2.1113,
+        "sideways": 20.0728,
+        "yaw": 71.0753,
+        "slip": 19.1253
+      },
+      "flatMm": 0,
+      "brakeMm": 0.0138,
+      "handbrakeMm": 0.0487,
+      "brakeCameraM": 0.0971,
+      "launchCameraM": 0,
+      "deterministic": true,
+      "maxUse": 1.1959
+    },
+    "tokyo": {
+      "zero100": 3.1,
+      "stopM": 35.6282,
+      "topKmh": 256.5927,
+      "g": 1.1518,
+      "roll": 1.7364,
+      "dive": 1.0885,
+      "drift": {
+        "angle": 32.4916,
+        "kmh": 62.9441,
+        "min": 31.8808,
+        "max": 33.5759,
+        "peak": 36.2382,
+        "held": 8.525
+      },
+      "manual": {
+        "angle": 19.5259,
+        "kmh": 103.5631,
+        "min": -3.8437,
+        "max": 47.6779,
+        "peak": 47.8757,
+        "held": 1.5833
+      },
+      "shiftN": [
+        -29,
+        -29,
+        -51,
+        -51
+      ],
+      "unaided100": 3.1333,
+      "spinMps": 3.6576,
+      "unaidedSpinMps": 5.7423,
+      "lockedM": 42.7677,
+      "lockS": 0.0083,
+      "stop240M": 35.6891,
+      "absTurn": {
+        "metres": 37.2961,
+        "lock": null,
+        "dive": 1.0691,
+        "sideways": 18.1409,
+        "yaw": 82.5743,
+        "slip": 8.1746
+      },
+      "unassistedTurn": {
+        "metres": 42.7874,
+        "lock": 0.0083,
+        "dive": 0.8918,
+        "sideways": 0.1243,
+        "yaw": 17.7439,
+        "slip": 21.0518
+      },
+      "fullTurn": {
+        "metres": 35.9208,
+        "lock": null,
+        "dive": 1.0122,
+        "sideways": 7.2664,
+        "yaw": 30.2559,
+        "slip": 5.8855
+      },
+      "flatMm": 0,
+      "brakeMm": 0.0386,
+      "handbrakeMm": 0.0386,
+      "brakeCameraM": 0.1315,
+      "launchCameraM": 0.002,
+      "deterministic": true,
+      "maxUse": 1.1817
+    },
+    "raijin": {
+      "zero100": 3.025,
+      "stopM": 34.1327,
+      "topKmh": 325.3391,
+      "g": 1.2086,
+      "roll": 2.1738,
+      "dive": 1.1804,
+      "drift": {
+        "angle": 5.0054,
+        "kmh": 121.3023,
+        "min": 4.7587,
+        "max": 5.0988,
+        "peak": 6.5491,
+        "held": 0
+      },
+      "manual": {
+        "angle": 20.6588,
+        "kmh": 99.6056,
+        "min": 2.5156,
+        "max": 40.0352,
+        "peak": 40.0352,
+        "held": 3.6917
+      },
+      "shiftN": [
+        -35,
+        -35,
+        -68,
+        -68
+      ],
+      "unaided100": 3.0417,
+      "spinMps": 1.5893,
+      "unaidedSpinMps": 2.7949,
+      "lockedM": 40.7728,
+      "lockS": 0.0083,
+      "stop240M": 34.1916,
+      "absTurn": {
+        "metres": 37.0564,
+        "lock": null,
+        "dive": 1.1084,
+        "sideways": 17.7469,
+        "yaw": 76.2078,
+        "slip": 7.1373
+      },
+      "unassistedTurn": {
+        "metres": 39.4337,
+        "lock": 0.0083,
+        "dive": 0.9886,
+        "sideways": 8.6809,
+        "yaw": 83.1877,
+        "slip": 34.6832
+      },
+      "fullTurn": {
+        "metres": 35.6059,
+        "lock": null,
+        "dive": 1.0948,
+        "sideways": 10.2231,
+        "yaw": 49.2086,
+        "slip": 18.1644
+      },
+      "flatMm": 0,
+      "brakeMm": 0.0537,
+      "handbrakeMm": 0.0537,
+      "brakeCameraM": 0.1359,
+      "launchCameraM": 0.0103,
+      "deterministic": true,
+      "maxUse": 1.1944
+    },
+    "strada": {
+      "zero100": 2.5,
+      "stopM": 26.532,
+      "topKmh": 342.1297,
+      "g": 1.435,
+      "roll": 1.6422,
+      "dive": 1.293,
+      "drift": {
+        "angle": 3.7889,
+        "kmh": 147.2248,
+        "min": 3.4458,
+        "max": 3.9595,
+        "peak": 4.7945,
+        "held": 0
+      },
+      "manual": {
+        "angle": 3.8864,
+        "kmh": 146.6464,
+        "min": 2.7219,
+        "max": 4.7624,
+        "peak": 7.7543,
+        "held": 0
+      },
+      "shiftN": [
+        2182,
+        2182,
+        -68,
+        -68
+      ],
+      "unaided100": 2.5,
+      "spinMps": 0,
+      "unaidedSpinMps": 0,
+      "lockedM": 32.9707,
+      "lockS": 0.0083,
+      "stop240M": 26.5852,
+      "absTurn": {
+        "metres": 28.8633,
+        "lock": null,
+        "dive": 1.2144,
+        "sideways": 10.0049,
+        "yaw": 56.245,
+        "slip": 5.6881
+      },
+      "unassistedTurn": {
+        "metres": 30.9824,
+        "lock": 0.0083,
+        "dive": 1.0886,
+        "sideways": 6.0202,
+        "yaw": 39.7594,
+        "slip": 11.455
+      },
+      "fullTurn": {
+        "metres": 28.8146,
+        "lock": null,
+        "dive": 1.1062,
+        "sideways": 8.1288,
+        "yaw": 47.4087,
+        "slip": 14.3095
+      },
+      "flatMm": 0,
+      "brakeMm": 0.0064,
+      "handbrakeMm": 0.0064,
+      "brakeCameraM": 0.1713,
+      "launchCameraM": 0.0187,
+      "deterministic": true,
+      "maxUse": 1.255
+    },
+    "supra": {
+      "zero100": 5.3083,
+      "stopM": 40.6199,
+      "topKmh": 281.1605,
+      "g": 0.9987,
+      "roll": 2.2495,
+      "dive": 1.7463,
+      "drift": {
+        "angle": 4.4868,
+        "kmh": 101.3841,
+        "min": 4.2338,
+        "max": 4.9133,
+        "peak": 6.2921,
+        "held": 0
+      },
+      "manual": {
+        "angle": 30.9322,
+        "kmh": 71.5899,
+        "min": -0.062,
+        "max": 57.6725,
+        "peak": 57.7028,
+        "held": 3.8583
+      },
+      "shiftN": [
+        -38,
+        -38,
+        -55,
+        -55
+      ],
+      "unaided100": 5.3083,
+      "spinMps": 3.2633,
+      "unaidedSpinMps": 6.3831,
+      "lockedM": 47.2051,
+      "lockS": 0.0083,
+      "stop240M": 40.678,
+      "absTurn": {
+        "metres": 46.3277,
+        "lock": null,
+        "dive": 1.5405,
+        "sideways": 33.7759,
+        "yaw": 110.2199,
+        "slip": 7.2265
+      },
+      "unassistedTurn": {
+        "metres": 47.318,
+        "lock": 0.0083,
+        "dive": 1.4774,
+        "sideways": 11.3448,
+        "yaw": 73.6323,
+        "slip": 29.6618
+      },
+      "fullTurn": {
+        "metres": 42.1475,
+        "lock": null,
+        "dive": 1.5949,
+        "sideways": 11.7672,
+        "yaw": 50.0701,
+        "slip": 15.8799
+      },
+      "flatMm": 0,
+      "brakeMm": 0.0271,
+      "handbrakeMm": 0.0273,
+      "brakeCameraM": 0.1142,
+      "launchCameraM": 0,
+      "deterministic": true,
+      "maxUse": 1.2562
+    }
+  }
+}

@@ -1,0 +1,7 @@
+# The Drive
+
+## Baseline on Windows
+
+The clean checkout was at `97fed38`. Node 24.14.0 and npm 11.21.1 ran the locked install in Git Bash. The first ground lookup timing of 10.91 µs passed at 4.30 µs in isolation. Windows CRLF conversion then broke a literal newline check in UI tests. After verifying the tree was clean, we disabled automatic CRLF conversion locally and restored the index and checkout from HEAD. The unchanged suite passed all 41 scripts, including the 6 µs limit at 3.73 µs. The production build passed. No thresholds or tests changed for setup.
+
+Run `node tools/physics/bench.mjs` for the after file, or supply another output path and optional car IDs. The 70 s acceleration run uses full throttle. The straight stop starts at 100 km/h on settled suspension. Lateral g and chassis roll are peak values during two seconds of full steering at quarter throttle starting at 100 km/h. Dive is peak chassis pitch under braking. The drift starts at 24 m/s, with 0.15 s of handbrake and 80% steer and throttle. The reported angle and speed average seconds 2–7. The unassisted probe uses full steering on entry and proportional countersteer from 0.35 s at 85% throttle. It counts the longest continuous slide from 10° to 60° with forward speed above 5 m/s. Camera distances use horizontal separation in chase view, without the GO animation. Physics cost is the median of seven timed runs after two warmups.
