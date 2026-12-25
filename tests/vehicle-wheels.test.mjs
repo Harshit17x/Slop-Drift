@@ -166,3 +166,20 @@ for (let i = 0; i < 600; i++) {
 assert.ok(hatch.velocity.length() < .05 && hatch.position.x > 6 && hatch.position.x < 16);
 assert.ok(peakSlipDeg < 8, 'Full braking should leave steering authority without a spin');
 console.log('Seven-car keyboard response, analogue input and emergency steering passed.');
+
+// A full W+D hold spends more grip than a partial steering input. Measure
+// five seconds after turn-in to catch a slide that runs out of road speed.
+const tokyo = new Vehicle({ tuning: getCar('tokyo').tuning });
+tokyo.velocity.z = -24;
+let slideSpeed = 0;
+let slideAngleDeg = 0;
+for (let i = 0; i < 7 / DT; i++) {
+  const state = tokyo.step(DT, { throttle: 1, steer: 1, analogSteer: false, handbrake: i < .15 / DT });
+  if (i < 2 / DT) continue;
+  const angleDeg = -state.slipAngle * 180 / Math.PI;
+  assert.ok(angleDeg > 20 && angleDeg < 50 && state.forwardSpeed > 0, 'Tokyo must keep sliding forward');
+  slideSpeed += state.speedKmh * DT / 5;
+  slideAngleDeg += angleDeg * DT / 5;
+}
+assert.ok(Math.abs(slideSpeed - 39.67) <= 8, 'Tokyo W+D speed vs the original keyboard run');
+console.log(`Tokyo W+D held ${slideAngleDeg.toFixed(1)}° at ${slideSpeed.toFixed(1)} km/h over five seconds.`);

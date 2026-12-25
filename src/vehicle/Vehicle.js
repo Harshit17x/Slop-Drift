@@ -1048,6 +1048,12 @@ export class Vehicle {
       // the line before grip returns, while full power opens the drift angle.
       const angleScale = lerp(.60, 1.1, smoothstep(as.holdThrottle, 1, drive));
       let targetSlip = -this.steerInput * as.carryAngleDeg * DEG2RAD * angleScale;
+      // Limit the angle requested by the assist so held keys leave enough
+      // traction to sustain a slide. Tyres still determine the actual angle.
+      if (as.maxCarryAngleDeg) {
+        const limit = as.maxCarryAngleDeg * DEG2RAD;
+        targetSlip = clamp(targetSlip, -limit, limit);
+      }
       // Steering against the current slide means "straighten up": assist toward zero slip, never
       // swing the car through to an opposite-lock slide.
       if (targetSlip * bodySlip < 0) targetSlip = 0;

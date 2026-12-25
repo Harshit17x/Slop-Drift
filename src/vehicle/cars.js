@@ -392,7 +392,7 @@ export const CARS = Object.freeze([
       },
       steering: { keyRamp: .12, brakeLock: .48, maxLockDeg: 51, mechanicalLockDeg: 61, rate: 4.4, returnRate: 7.6,
         lockSpeedRef: 16, countersteerRange: 1.4, inputExponent: 1.15 },
-      assist: { carryAngleDeg: 41, holdThrottle: 0.26, releaseRate: 1.5,
+      assist: { carryAngleDeg: 41, maxCarryAngleDeg: 37, holdThrottle: 0.26, releaseRate: 1.5,
         slipStartDeg: 7, slipFullDeg: 27, steerBlend: 0.80, yawDamping: 1.7 },
       tire: {
         mu: 1.24,
