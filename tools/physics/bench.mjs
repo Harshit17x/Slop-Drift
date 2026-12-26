@@ -1,7 +1,7 @@
-// node tools/physics/bench.mjs [output.json] [car ...]
+// node tools/physics/bench.mjs [--check] [output.json] [car ...]
 // All test runs use stock tuning on the same plane. Leave the real 120 Hz
 // accumulator intact and call its integrator directly for the 240 Hz comparison.
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Vehicle } from '../../src/vehicle/Vehicle.js';
 import { CARS } from '../../src/vehicle/cars.js';
@@ -13,7 +13,8 @@ const DEG = 180 / Math.PI;
 const HUNDRED = 100 / 3.6;
 const GAS = { throttle: 1 };
 const RAW = { abs: false, handling: 'none', driftAssist: false };
-const [file = 'docs/physics/phase-1-after.json', ...ids] = process.argv.slice(2);
+const check = process.argv.includes('--check');
+const [file = 'docs/physics/phase-1-after.json', ...ids] = process.argv.slice(2).filter(arg => arg !== '--check');
 const start = performance.now();
 const round = n => Number(n.toFixed(4));
 const clamp = v => Math.max(-1, Math.min(1, v));
@@ -149,6 +150,34 @@ function slide(car, manual, probe = '') {
     max: round(max), peak: round(peak), held: round(longest / HZ) };
 }
 
+// A second catch test uses only the keys a player has. The driver checks the
+// car every four frames and chooses A, D or neither, with W down throughout.
+function keyboardCatch(car) {
+  const v = carOnPlane(car, 24, RAW);
+  const gt = car.id === 'gt';
+  const flickFrames = gt ? 13 : 9;
+  const reactFrame = gt ? 15 : 22;
+  const target = gt ? .48 : .54;
+  const deadZone = gt ? .06 : .12;
+  const input = { steer: 1, analogSteer: false, throttle: 1, handbrake: true };
+  let previous = 0, duration = 0, longest = 0;
+  for (let i = 0; i < 9 * 60; i++) {
+    const speed = v.velocity.dot(v.forward);
+    const slip = -Math.atan2(v.velocity.dot(v.right), Math.abs(speed));
+    if (i >= reactFrame && (i - reactFrame) % 4 === 0) {
+      const rate = (slip - previous) * 60;
+      const request = target - slip - .32 * rate;
+      input.steer = Math.abs(request) < deadZone ? 0 : Math.sign(request);
+    }
+    previous = slip;
+    input.handbrake = i < flickFrames;
+    duration = slip * DEG >= 10 && slip * DEG < 60 && speed > 5 ? duration + 1 : 0;
+    longest = Math.max(longest, duration);
+    v.step(1 / 60, input);
+  }
+  return round(longest / 60);
+}
+
 function camera(car, brake) {
   const v = carOnPlane(car, brake ? HUNDRED : 0);
   const rig = new CameraRig({ world: v.world });
@@ -193,6 +222,7 @@ function stepCost(cars) {
 }
 
 const fleet = CARS.filter(car => !ids.length || ids.includes(car.id));
+if (!fleet.length || ids.some(id => !fleet.some(car => car.id === id))) throw new Error('Unknown car ID');
 const results = {};
 for (const car of fleet) {
   maxUse = 0;
@@ -208,6 +238,7 @@ for (const car of fleet) {
     drift: slide(car, false), manual: slide(car, true), shiftN: balanced.shiftN,
     flick: rearDrive ? slide(car, true, 'angle') : undefined,
     catch: rearDrive ? slide(car, true, 'early') : undefined,
+    keyboardCatchS: rearDrive ? keyboardCatch(car) : undefined,
     unaided100: raw.time, spinMps: balanced.spin, unaidedSpinMps: raw.spin,
     lockedM: locked.metres, lockS: locked.lock, stop240M: fast.metres,
     absTurn: stop(car, { ...RAW, abs: true }, .3), unassistedTurn: stop(car, RAW, .3), fullTurn: stop(car, {}, 1),
@@ -226,3 +257,38 @@ const seconds = round((performance.now() - start) / 1000);
 mkdirSync(dirname(file), { recursive: true });
 writeFileSync(file, JSON.stringify({ hz: HZ, physicsUs, seconds, results }, null, 2) + '\n');
 console.log({ physicsUs, seconds, file });
+
+if (check) {
+  const before = JSON.parse(readFileSync(new URL('../../docs/physics/phase-1-before.json', import.meta.url)));
+  const failures = [];
+  for (const [id, r] of Object.entries(results)) {
+    const stock = before.results[id];
+    for (const key of ['zero100', 'stopM', 'topKmh', 'g']) {
+      const tolerance = key === 'g' ? .03 : .05;
+      if (!(Math.abs(r[key] / stock[key] - 1) <= tolerance)) failures.push(id + ' ' + key);
+    }
+    if (!(r.stopM < r.lockedM && r.lockS >= .1 && r.lockS <= .3)) failures.push(id + ' lock');
+    if (!(Math.abs(r.stop240M - r.stopM) <= .5)) failures.push(id + ' 240 Hz');
+    if (!r.deterministic || r.maxUse > 1.005) failures.push(id + ' repeatability or force');
+    if (Math.max(r.flatMm, r.brakeMm, r.handbrakeMm) >= 1) failures.push(id + ' creep');
+    if (r.brakeCameraM < .6 || r.launchCameraM < .3) failures.push(id + ' framing');
+    if (id === 'gt' || id === 'supra') {
+      const sustained = id === 'gt' ? 4 : 7.5;
+      if (!(r.keyboardCatchS >= sustained && r.catch.held >= sustained)) failures.push(id + ' recovery');
+    }
+    if (id === 'tokyo' && !(r.unaided100 - r.zero100 >= .4 && r.unaidedSpinMps > r.spinMps)) {
+      failures.push(id + ' wheelspin');
+    }
+    if (id === 'hatch' || id === 'tokyo') {
+      if (r.drift.held < 5 || r.drift.min < 10 || r.drift.max >= 60 || Math.abs(r.drift.kmh - stock.drift.kmh) > 8) {
+        failures.push(id + ' sustained slide');
+      }
+    }
+  }
+  if (seconds >= 60) failures.push('benchmark duration');
+  if (fleet.length === CARS.length && physicsUs > before.physicsUs * 1.25) failures.push('physics cost');
+  if (failures.length) {
+    console.error('Outside target', failures);
+    process.exitCode = 1;
+  } else console.log('Phase 1 numerical checks passed for', fleet.length, 'cars.');
+}
