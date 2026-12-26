@@ -1218,6 +1218,7 @@ export class Game {
     this.hud.showMenu();
     const route = this.world.routes.loop;
     this.vehicle.teleport(this.world.getSpawn('loop', route.startS - 8, this.pose));
+    this.car.resetBodyMotion();
     this.drift.reset();
     this.effects.clear();
     this.damage.reset();
@@ -1326,6 +1327,7 @@ export class Game {
       const angle=Math.atan2(p.rx,p.rz);Object.assign(spawn.quaternion,{x:0,y:Math.sin(angle/2),z:0,w:Math.cos(angle/2)});
     }
     this.vehicle.teleport(spawn);
+    this.car.resetBodyMotion();
     this.scenery?.runStart?.(route.roadId, mode.id === 'roam');
     this.adventure?.runStart(modeId);
     this.apexPractice?.reset();
@@ -2378,6 +2380,8 @@ export class Game {
     bridge?.reset();
     cut?.reset();
     this.vehicle.teleport(pose);
+    this.car.resetBodyMotion();
+    this.effects.resetTyres();
     this.session.addRespawn();
     this.lesson?.resetAttempt?.();
     if (this.lesson?.showing) this.hud.setCoachStep?.(this.lesson.step);

@@ -807,6 +807,11 @@ export class Effects {
     this.skidFull = true;
     this.skidDirty = true;
     this.sparkClock = 0;
+    this.resetTyres();
+  }
+
+  // Respawn breaks the trails without erasing the rubber already on the road.
+  resetTyres() {
     this.tyreHeat.fill(0);
     this.emitClock.fill(0);
     for (const trail of this.trails) trail.active = false;

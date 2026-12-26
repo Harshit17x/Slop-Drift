@@ -93,6 +93,11 @@ export class CarVisual {
     this.bodyTuning = { ...BODY_POSE, ...getCar(this.carId).tuning.bodyPose };
   }
 
+  resetBodyMotion() {
+    this.bodyPose.roll = this.bodyPose.pitch = this.bodyPose.squat = 0;
+    this.bodyVelocity.roll = this.bodyVelocity.pitch = 0;
+  }
+
   /** Garage previews only need the exterior. Build the selected interior before driving. */
   ensureCockpit() {
     if (this.cockpit) return this.cockpit;

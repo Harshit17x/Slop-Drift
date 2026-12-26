@@ -143,7 +143,12 @@ export class TokyoNight{
       this.dispatch=id;this.g.beginRun(id==='parkTandem'?'parkade':'sprint');
     }else{
       const target=id==='parkade'||id==='basement'?['parkade',22]:id==='gymkhana'?['bay',805]:id==='rooftop'?['parkade',2180]:null;
-      if(target)this.g.vehicle.teleport(this.g.world.getSpawn(...target,this.pose));
+      if (target) {
+        this.g.vehicle.teleport(this.g.world.getSpawn(...target, this.pose));
+        this.g.car.resetBodyMotion();
+        this.g.effects.resetTyres();
+        this.g.cameraRig.snap();
+      }
       this.g.hud.toast(jobs[id][1],'info');
     }
   }

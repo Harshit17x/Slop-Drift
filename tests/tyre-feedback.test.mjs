@@ -69,6 +69,10 @@ for (let frame = 1; frame <= 60; frame++) {
 assert.ok(firstMark > 0 && firstSmoke > firstMark && firstSmoke < 20);
 assert.deepEqual(fx.trails.map(t => t.active), [true, false, false, false]);
 for (let i = 0; i < fx.cursor; i++) assert.ok(Math.abs(fx.positions[3 * i]) < .5);
+const marksBeforeReset = fx.skidCursor;
+fx.resetTyres();
+assert.equal(fx.skidCursor, marksBeforeReset, 'respawning preserves existing marks');
+assert.ok(fx.trails.every(t => !t.active) && fx.tyreHeat.every(n => !n) && fx.emitClock.every(n => !n));
 fx.clear();
 assert.ok(fx.tyreHeat.every(n => !n) && fx.emitClock.every(n => !n));
 console.log('First mark and first smoke frames at 60 Hz', firstMark, firstSmoke);
