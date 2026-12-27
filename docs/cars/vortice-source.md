@@ -66,3 +66,28 @@ The first sheet keeps the supplied open doors and turned wheels. The inspection 
 The second sheet uses the closed rest pose with the door's local yaw corrected for the render. The stripes come from reflection directions on the body. The final two views include the dark roof and deck. The roof and broad panels have stable bands. The bonnet centreline splits a band, the door flattens before its trailing seam, and the stripes bunch up where the rear arch turns into the shoulder. Repair those transitions locally and check them again after the shape changes.
 
 ![Six diagnostic views of reflection flow across the original surface](vortice-source-stripes.png)
+
+## Editable geometry checkpoint
+
+The working file is `source-car/vortice_01_clean.blend`. The shell keeps its subdivision cages. The headlights, rear lights, roof, doors, fenders, liners, nose, engine deck and tail can be edited independently. The source rig, studio, image references, steering wheel, badges and lettering have been removed. All objects have unit scale and zero local rotation. The nose points along Blender +Y. The coordinate conversion to the game is (X, Z, −Y).
+
+The saved file contains 74 objects, 62 meshes, 22 neutral study materials and 52 subdivision modifiers. It has 631,519 base triangles after applying the mirrors and 1,372,404 triangles at viewport subdivision. The orientation check corrected 18 faces and found no remaining inconsistent windings across manifold edges. The original interior and calipers still have 52 non-manifold junctions. There are also 310 tiny support faces across the model. Recheck open boundaries, backfaces and supports when finishing the surfaces.
+
+The artist's symmetry plane was 3.33 mm away from the axle centreline at true scale. A lateral translation centres the body. Both axles now straddle X = 0. The tyre bottoms are at zero. The lid and its glazing turn about the forward hinge at (0, 1.10041, 0.56404) in game metres. The engine stays under the fixed body. The cabin is separate.
+
+| Measured before restyling | Front | Rear |
+|---|---:|---:|
+| Wheel pivot X, left / right (m) | −0.849697 / +0.849697 | −0.867704 / +0.867704 |
+| Wheel pivot Z in game (m) | −1.350000 | +1.350000 |
+| Track (m) | 1.699394 | 1.735408 |
+| Rolling radius and pivot height (m) | 0.332333 | 0.353253 |
+| Tyre section width (m) | 0.2821 | 0.2881 |
+| Vertical clearance above tyre centre (mm) | 37.1 | 32.8 |
+| Minimum sampled gap at rest, straight (mm) | 23.36 | 26.73 |
+| Minimum sampled gap at 14 mm jounce, straight (mm) | 18.48 | 16.84 |
+
+### Clearance before reshaping
+
+The offline check revolves the tyre profile around its axle, then compares the convex envelope to samples spaced at most 3 mm apart on the evaluated shell triangles around the arches. It covers both steering directions in 2° steps to a provisional 44° lock, at rest and with 14 mm visible upward travel. These settings are estimates for design review. Final suspension travel, roll and steering require a separate check in the game.
+
+The front tyres first intersect the vertical inner walls at 8°. The largest sampled intrusion at 44° is 109.26 mm near |X| = 0.672 m. The outboard front arch has about 6.6 mm to spare at the tightest sampled angle with the wheel raised. At the source track, each front tyre can reach inward to |X| = 0.533 m. Move the inner walls inward and keep the outer arch high enough for the tyre shoulders. Recheck both axles after modifying the stance.
