@@ -318,7 +318,7 @@ export class CarLights {
     for (const light of this.beams) light.intensity = on ? beam.intensity : 0;
     for (const m of this.lenses) m.emissiveIntensity = on ? beam.lens : (m.userData.idleEmissive ?? 0.15);
     // Tail lamps light with the headlights (or at night); the brake lamps add on top.
-    const tail = on || this.night ? TAIL_ON : TAIL_OFF;
+    const tail = on || this.night ? (this.tails[0]?.userData.paintDefaults?.runningIntensity ?? TAIL_ON) : TAIL_OFF;
     const level = tail + (BRAKE - tail) * this.braking;
     for (const m of this.tails) m.emissiveIntensity = level;
     this.highStop.emissiveIntensity = BRAKE * 1.1 * this.braking;

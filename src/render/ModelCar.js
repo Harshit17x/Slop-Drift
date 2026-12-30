@@ -167,6 +167,42 @@ function finishMode(spec) {
   return PAINT_MODES.TRIM_ONLY;
 }
 
+// The barrel sits in the shadow of the spokes. A single alloy primitive
+// keeps its inner surface and the spoke faces on the same draw call.
+const BARREL = /* glsl */ `
+  float barrel = smoothstep(0.205, 0.236, length(vCarLocalPos.yz));
+  float spoke = smoothstep(0.035, 0.123, abs(vCarLocalPos.x));
+  outgoingLight *= mix(1.0, 0.23, barrel * (1.0 - spoke));
+`;
+
+const SIDEWALL = /* glsl */ `
+  float shoulder = smoothstep(0.116, 0.14, abs(vCarLocalPos.x));
+  float radius = length(vCarLocalPos.yz);
+  float band = sin(radius * 1670.0) * (1.0 - smoothstep(.0007, .0024, fwidth(radius)));
+  outgoingLight *= mix(.74, 1.0 + .11 * band, shoulder);
+`;
+
+function detailFinish(material, finish) {
+  const prior = material.onBeforeCompile;
+  const key = material.customProgramCacheKey;
+  const shape = finish.barrel ? BARREL : finish.sidewall ? SIDEWALL : '';
+  const bounce = finish.skyBounce ? /* glsl */ `
+    // Grazing edges and upward-facing surfaces pick up more of the night sky.
+    float up = clamp(dot(normal, viewMatrix[1].xyz) * .5 + .5, 0.0, 1.0);
+    float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+    outgoingLight += uNightFill * ${finish.skyBounce.toFixed(4)} * vec3(.67,.79,1.0)
+      * (.10 + up * up + .45 * edge * edge);
+  ` : '';
+  material.onBeforeCompile = function onBeforeCompile(shader, renderer) {
+    prior.call(this, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+      shape + bounce + '\n#include <opaque_fragment>');
+  };
+  material.customProgramCacheKey = function customProgramCacheKey() {
+    return key.call(this) + '|detail-' + this.name + '-' + (finish.skyBounce || 0);
+  };
+}
+
 function makeFinish(material, car, hasVertexColors) {
   const name = material.name.replace(/\.\d+$/, '');
   const finish = car.bakedTexture ? car.finish?.scan : car.finish?.[name];
@@ -236,6 +272,9 @@ function makeFinish(material, car, hasVertexColors) {
       };
       copy.customProgramCacheKey = () => `scan-saturation-${amount}`;
     }
+    if (copy.userData.carPaintUniforms && (finish.barrel || finish.sidewall || finish.skyBounce)) {
+      detailFinish(copy, finish);
+    }
     return copy;
   }
   copy = material.clone();
@@ -251,6 +290,11 @@ function makeFinish(material, car, hasVertexColors) {
 }
 
 export class ModelCar extends ProceduralCar {
+  setNightFinish(night) {
+    super.setNightFinish(night);
+    for (const material of this.skyLitTrim || []) material.userData.carPaintUniforms.uNightFill.value = night ? 1 : 0;
+  }
+
   // RemotePlayers uses the compact lamp API without a CarLights rig.
   setBraking(on) {
     if (!this.gtLamps) return super.setBraking(on);
@@ -289,6 +333,9 @@ export class ModelCar extends ProceduralCar {
       const key = `${material.uuid}:${hasVertexColors ? 1 : 0}:${bonnet}`;
       if (!copies.has(key)) {
         const copy = makeFinish(material, car, hasVertexColors);
+        if (copy.userData.paintDefaults?.skyBounce && copy.userData.carPaintUniforms) {
+          (this.skyLitTrim ??= []).push(copy);
+        }
         if (copy.userData.gtLamp) (this.gtLamps ??= {})[copy.userData.gtLamp] = copy;
         if (copy.name === 'Tokyo_Carbon') this.carbonMaterial = copy;
         if (copy.name === 'GT3R_Number') copy.visible = false; // superseded by the fitted door artwork
@@ -549,7 +596,11 @@ export class ModelCar extends ProceduralCar {
     }
     for (const mat of this.rimMaterials) {
       const defs = mat.userData.paintDefaults || {};
-      if (mat.userData.paintMode === PAINT_MODES.MASKED_RIM) {
+      if (defs.factorySilver && colorOrRim?.id === 'silver') {
+        mat.color.set(defs.factorySilver);
+        mat.roughness = defs.roughness;
+        mat.metalness = defs.metalness;
+      } else if (mat.userData.paintMode === PAINT_MODES.MASKED_RIM) {
         setCarPaintUniforms(mat, {
           rimColor: color,
           rimMetalness: metalness ?? defs.rimMetalness ?? 0.88,

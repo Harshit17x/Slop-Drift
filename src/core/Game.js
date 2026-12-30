@@ -666,7 +666,7 @@ export class Game {
     this.applyActiveVehicleTuning();
     this.syncEngineProfile();
     const wheelLayout = this.vehicle.wheelLayout.map((w) => ({ ...w }));
-    this.car = new CarVisual({ wheelLayout, carId: this.carId });
+    this.car = new CarVisual({ wheelLayout, carId: this.carId, world: this.world });
     setCarPaintQuality(this.car.model, getQualityPreset(this.settings.quality, this.autoQuality), this.map?.id);
     this.garageShot = null;
     this.bonnetAngle = 0;
@@ -1553,7 +1553,7 @@ export class Game {
     let next = this.carVisuals.get(key);
     const fresh = !next;
     if (fresh) {
-      next = new CarVisual({ wheelLayout: layout, carId: this.carId, deferCockpit: this.state === 'menu' && !this.startingRun });
+      next = new CarVisual({ wheelLayout: layout, carId: this.carId, world: this.world, deferCockpit: this.state === 'menu' && !this.startingRun });
       if (next.model.userData.visualReady) this.carVisuals.set(key, next);
     }
     const quality = getQualityPreset(this.settings.quality, this.autoQuality);
@@ -1712,7 +1712,7 @@ export class Game {
         const { wheelLayout } = new Vehicle({ world, tuning });
         const key = carVisualKey(id, wheelLayout);
         if (!this.carVisuals.has(key)) {
-          const visual = new CarVisual({ wheelLayout, carId: id, deferCockpit: true });
+          const visual = new CarVisual({ wheelLayout, carId: id, world, deferCockpit: true });
           const quality = getQualityPreset(this.settings.quality, this.autoQuality);
           visual.setQuality(quality);
           setCarPaintQuality(visual.model, quality, this.map?.id);
