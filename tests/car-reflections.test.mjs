@@ -96,11 +96,11 @@ const game = {
   terrain: { update(view) { this.last = view; } },
 };
 
-function check(count, garage = false) {
+function check(count, garage = false, dt = 1 / 60) {
   faces.length = 0;
   setCarPaintQuality(game.car.model, QUALITY_PRESETS[game.settings.quality], game.map.id);
   try {
-    probe.update(game, state, camera, garage, 1 / 60);
+    probe.update(game, state, camera, garage, dt);
     if (faces.length) game.terrain.update(camera);
   } finally {
     assert.deepEqual(scene.children, original);
@@ -121,6 +121,7 @@ check(6);
 assert.equal(probe.target.width, 128);
 assert.equal(probe.target.texture.type, THREE.HalfFloatType);
 for (const material of model.paintMaterials) assert.equal(material.userData.carPaintUniforms.uLive.value, probe.target.texture);
+check(0);
 const visits = new Array(6).fill(0);
 const stationary = paint.uLiveMix.value;
 state.speed = 50;
@@ -130,8 +131,34 @@ for (let i = 0; i < 120; i++) {
 }
 assert.ok(visits.every(Boolean) && visits[5] > visits[4]);
 assert.ok(paint.uLiveMix.value > 0 && paint.uLiveMix.value < stationary);
+probe.invalidate();
+check(6);
+// At 32 fps the probe first halves its cadence, then quarters it.
+for (let i = 0; i < 15; i++) check(1, false, 1 / 32);
+for (let i = 0; i < 16; i++) check(i % 2 === 0 ? 1 : 0, false, 1 / 32);
+for (let i = 0; i < 8; i++) check(i % 4 === 0 ? 1 : 0, false, 1 / 32);
+assert.equal(probe.stride, 4);
+check(1, false, 1 / 32);
+// A teleport must refresh all faces even if the next one was deferred.
 state.position.x = 15;
 check(6);
+assert.equal(probe.stride, 1);
+check(1);
+state.speed = 0;
+for (let face = 0; face < 6; face++) {
+  check(1);
+  assert.equal(faces[0], face);
+}
+check(0);
+state.speed = 50;
+// A short burst of fast frames must not immediately undo the reduction.
+probe.invalidate();
+check(6);
+for (let i = 0; i < 16; i++) check(1, false, 1 / 32);
+assert.equal(probe.stride, 2);
+for (let i = 1; i <= 128; i++) check(i % 2 === 0 ? 1 : 0, false, 1 / 64);
+assert.equal(probe.stride, 1);
+check(1);
 game.state = 'paused';
 check(0);
 game.state = 'menu';

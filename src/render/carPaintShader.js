@@ -576,7 +576,7 @@ if ( uNightFill > 0.0 && uPaintMode < 1.5 ) {
   float panel = uPaintMode < 0.5 ? 1.0 : carZoneMask;
   vec3 bounce = diffuseColor.rgb * mix( 0.15, 0.53, sky );
   vec3 sheen = vec3( 0.62, 0.78, 1.0 ) * ( 0.012 + 0.05 * sky + 0.17 * edge );
-${live ? NIGHT_GLOSS : ''}  reflectedLight.indirectSpecular += ( bounce + sheen ) * panel * uNightFill${live ? ' * (1.0 - carLiveCoverage) * 0.72' : ''};
+${live ? NIGHT_GLOSS : ''}  reflectedLight.indirectSpecular += ( bounce + sheen ) * panel * uNightFill${live ? ' * (1.0 - carLiveCoverage) * mix(1.0, 0.72, carGloss)' : ''};
 }
 `;
 }
