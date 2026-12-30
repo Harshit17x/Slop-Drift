@@ -45,6 +45,7 @@ import { SpeedTraps } from '../render/SpeedTraps.js';
 import { Atmosphere, paperSunDirection } from '../render/Atmosphere.js';
 import { warmCockpit } from '../render/cockpitPass.js';
 import { CarVisual } from '../render/CarVisual.js';
+import { CarReflections } from '../render/CarReflections.js';
 import { CameraRig, cameraModesFor } from '../render/CameraRig.js';
 import { Effects } from '../render/Effects.js';
 import { SpeedBlur } from '../render/SpeedBlur.js';
@@ -126,6 +127,7 @@ export class Game {
    *   CrazyGames save is attached before anything is read from it.
    */
   constructor(root, { platform = null } = {}) {
+    this.carReflections = new CarReflections();
     this.root = root;
     const hadSavedSettings = hasSavedSettings();
     this.settings = loadSettings();
@@ -503,6 +505,7 @@ export class Game {
    * are simply uploaded again by three.js when next drawn.
    */
   teardownMap() {
+    this.carReflections?.dispose();
     const safely = (fn) => { try { fn(); } catch (error) { console.warn('[map switch] teardown step failed', error); } };
     // Snapshot the roots first: some dispose() calls detach their group, which would hide it from the sweep.
     const keep = new Set([this.remotePlayers?.group, this.meta?.ghostCar?.group].filter(Boolean));
@@ -640,6 +643,7 @@ export class Game {
       this.hud?.toast('Graphics context paused — restoring…', 'info');
     };
     this.onContextRestored = () => {
+      this.carReflections?.invalidate();
       this.contextLost = false;
       if (this.switching) return; // switchMap restarts the loop once the new map is built
       this.applyQuality();
@@ -855,6 +859,7 @@ export class Game {
     hud.onGaragePreviewLights = () => {
       this.headlightsWanted = this.car.headlightsOn ? 0 : 1;
       this.car.setHeadlights(this.headlightsWanted);
+      this.carReflections?.invalidate();
       this.audio.ui();
       return this.car.headlightsOn;
     };
@@ -960,6 +965,7 @@ export class Game {
         if (!save) this.meta?.applyLook(this.car);
         // At night the low beams come on by themselves; the driver can still pick high beam (H).
         this.car.setHeadlights(this.headlightsWanted || (isNight ? 1 : 0));
+        this.carReflections?.invalidate();
         this.car.setNight(isNight);
         this.car.setNeon({ level: neonLevel(timeOfDay) });
         this.applyCarReflections(this.car);
@@ -1220,6 +1226,7 @@ export class Game {
     const route = this.world.routes.loop;
     this.vehicle.teleport(this.world.getSpawn('loop', route.startS - 8, this.pose));
     this.car.resetBodyMotion();
+    this.carReflections?.invalidate();
     this.drift.reset();
     this.effects.clear();
     this.damage.reset();
@@ -1329,6 +1336,7 @@ export class Game {
     }
     this.vehicle.teleport(spawn);
     this.car.resetBodyMotion();
+    this.carReflections?.invalidate();
     this.scenery?.runStart?.(route.roadId, mode.id === 'roam');
     this.adventure?.runStart(modeId);
     this.apexPractice?.reset();
@@ -2386,6 +2394,7 @@ export class Game {
     cut?.reset();
     this.vehicle.teleport(pose);
     this.car.resetBodyMotion();
+    this.carReflections?.invalidate();
     this.effects.resetTyres();
     this.session.addRespawn();
     this.lesson?.resetAttempt?.();
@@ -2969,6 +2978,7 @@ export class Game {
     this.effects.setLight(this.atmosphere.ambientColor);
     this.effects.setViewport(this.renderer.domElement.height, camera.fov);
     this.atmosphere.update(paused ? 0 : dt, camera, state.position, dt); // the paper sky fades and twinkles while paused too
+    this.carReflections?.update(this, state, camera, garage, dt);
     this.terrain?.update(camera);
     this.scenery.update(camera.position, paused ? 0 : dt, this.atmosphere.isNight, state.position, camera);
     const propDt = paused ? 0 : dt;
@@ -3264,6 +3274,7 @@ export class Game {
   }
 
   dispose() {
+    this.carReflections?.dispose();
     this.paperPractice?.visual?.dispose();
     this.paperPractice = null;
     this.disposed = true;

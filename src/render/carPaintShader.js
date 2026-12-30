@@ -92,14 +92,48 @@ export const SKIN_FINISHES = Object.freeze({
 
 // These worlds have their own palette and surface treatment.
 const STYLISED_MAPS = new Set(['paper', 'clay', 'pixel']);
+let _emptyCube;
+
+function emptyCube() {
+  if (!_emptyCube) {
+    const black = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    _emptyCube = new THREE.CubeTexture(Array(6).fill(black));
+    _emptyCube.generateMipmaps = false;
+    _emptyCube.minFilter = THREE.LinearFilter;
+    _emptyCube.needsUpdate = true;
+  }
+  return _emptyCube;
+}
+
+export function supportsPaintDetails(mapId) {
+  return !STYLISED_MAPS.has(mapId);
+}
 
 export function setCarPaintQuality(model, quality, mapId) {
-  const layers = STYLISED_MAPS.has(mapId) ? 0 : quality?.flakeLayers ?? 0;
+  const layers = supportsPaintDetails(mapId) ? quality?.flakeLayers ?? 0 : 0;
   for (const material of model.paintMaterials || [model.bodyMaterial]) {
     const data = material?.userData;
     if (!data?.carPaintUniforms || (data.flakeLayers ?? 0) === layers) continue;
+    const uniforms = data.carPaintUniforms;
+    uniforms.uLive ??= { value: emptyCube() };
+    uniforms.uLiveMix ??= { value: 0 };
+    uniforms.uLive.value = emptyCube();
+    uniforms.uLiveMix.value = 0;
     data.flakeLayers = layers;
     material.needsUpdate = true;
+  }
+}
+
+// Only the active car receives a live target. Cached cars must not retain it.
+export function setCarReflection(model, texture, weight) {
+  const panels = model.paintMaterials;
+  const count = panels ? panels.length : 1;
+  for (let i = 0; i < count; i++) {
+    const panel = panels ? panels[i] : model.bodyMaterial;
+    const u = panel?.userData?.carPaintUniforms;
+    if (!u?.uLive) continue;
+    u.uLive.value = texture || emptyCube();
+    u.uLiveMix.value = texture ? weight : 0;
   }
 }
 
@@ -353,6 +387,8 @@ if ( uPaintMode > 0.5 && uPaintMode < 1.5 ) {
 // the roof and doors cannot all fall between rows of flakes.
 const FLAKE_PARS = /* glsl */ `
 uniform mat3 normalMatrix;
+uniform samplerCube uLive;
+uniform float uLiveMix;
 vec3 flakeHash(vec3 p) {
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
@@ -514,10 +550,25 @@ if (uSkinFinish > 0.5 || uPaintRoughness >= 0.30 || uPaintMode > 1.5) carGloss =
 const LEGACY_PAINT = baseCoat(false) + '\n' + fittedPanels(false);
 const FLAKE_PAINT = GLOSS_MASK + baseCoat(true) + fittedPanels(true) + FLAKE_NORMALS;
 
+// Keep the night sky fill visible behind dark trees. Compress the combined
+// moon glint on metal and lacquer so a bright spot keeps its paint colour.
+const NIGHT_GLOSS = /* glsl */ `
+#ifdef USE_CLEARCOAT
+  vec3 directGlint = reflectedLight.directSpecular + clearcoatSpecularDirect * material.clearcoat;
+  float peak = max(directGlint.r, max(directGlint.g, directGlint.b));
+  float shoulder = 1.0 / (1.0 + 0.48 * max(0.0, peak - 0.36));
+  float gain = mix(1.0, shoulder, carGloss * uNightFill);
+  reflectedLight.directSpecular *= gain;
+  clearcoatSpecularDirect *= gain;
+#endif
+  carLiveCoverage *= 0.55;
+`;
+
 // A broad, cool sky reflection on the painted shell. Keep its hue from the
 // actual wrap, including on metallic panels with very little diffuse light.
 // This doesn't add scene lights or raise the exposure of the road and sky.
-const NIGHT_REFLECTION = /* glsl */ `
+function nightReflection(live) {
+  return /* glsl */ `
 if ( uNightFill > 0.0 && uPaintMode < 1.5 ) {
   vec3 N = inverseTransformDirection( normal, viewMatrix );
   float sky = smoothstep( -0.45, 0.85, N.y );
@@ -525,8 +576,32 @@ if ( uNightFill > 0.0 && uPaintMode < 1.5 ) {
   float panel = uPaintMode < 0.5 ? 1.0 : carZoneMask;
   vec3 bounce = diffuseColor.rgb * mix( 0.15, 0.53, sky );
   vec3 sheen = vec3( 0.62, 0.78, 1.0 ) * ( 0.012 + 0.05 * sky + 0.17 * edge );
-  reflectedLight.indirectSpecular += ( bounce + sheen ) * panel * uNightFill;
+${live ? NIGHT_GLOSS : ''}  reflectedLight.indirectSpecular += ( bounce + sheen ) * panel * uNightFill${live ? ' * (1.0 - carLiveCoverage) * 0.72' : ''};
 }
+`;
+}
+
+// Capture over transparent black. Where no nearby object is present the
+// existing prefiltered sky fills in, including on partially covered texels.
+const LOCAL_REFLECTION = /* glsl */ `
+float carLiveCoverage = 0.0;
+#if defined(USE_CLEARCOAT) && defined(RE_IndirectSpecular)
+{
+  float amount = uLiveMix * carGloss * (1.0 - smoothstep(0.08, 0.30, material.clearcoatRoughness));
+  if (uLiveMix > 0.0) {
+    vec3 R = reflect(-geometryViewDir, geometryClearcoatNormal);
+    R = normalize((vec4(R, 0.0) * viewMatrix).xyz);
+    // Filter by the wider of the lacquer lobe and a screen pixel. Sampling
+    // only the base level aliases trees on wheel arches and sharp creases.
+    float footprint = max(length(dFdx(R)), length(dFdy(R)));
+    float lobe = 2.0 * pow2(material.clearcoatRoughness);
+    float texels = float(textureSize(uLive, 0).x) * max(footprint, lobe);
+    vec4 localLight = textureLod(uLive, R, log2(max(1.0, texels)));
+    carLiveCoverage = amount * localLight.a;
+    clearcoatRadiance = clearcoatRadiance * (1.0 - carLiveCoverage) + amount * localLight.rgb;
+  }
+}
+#endif
 `;
 
 const FRAGMENT_CLEARCOAT_AFTER = /* glsl */ `
@@ -541,6 +616,15 @@ if ( uPaintMode < 0.5 ) {
 } else if ( uPaintMode > 1.5 && uPaintMode < 2.5 ) {
   material.clearcoat = saturate( mix( 0.0, 0.42, carZoneMask ) );
 }
+#endif
+`;
+
+// Preserve the normal-derivative roughness that Three calculates for
+// curved panels. Restoring just the paint uniform discarded this term.
+const FILTERED_CLEARCOAT = FRAGMENT_CLEARCOAT_AFTER + /* glsl */ `
+#ifdef USE_CLEARCOAT
+  float coatBlur = max(material.clearcoatRoughness, 0.0525) + geometryRoughness;
+  material.clearcoatRoughness = mix(material.clearcoatRoughness, min(1.0, coatBlur), carGloss);
 #endif
 `;
 
@@ -609,8 +693,12 @@ export function patchCarPaint(material, options = {}) {
       .replace('#include <color_fragment>', FRAGMENT_COLOR_REPLACE)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAGMENT_ROUGH_AFTER}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${FRAGMENT_METAL_AFTER}`)
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${NIGHT_REFLECTION}`)
-      .replace('#include <lights_physical_fragment>', `${paint}\n#include <lights_physical_fragment>\n${FRAGMENT_CLEARCOAT_AFTER}`);
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${nightReflection(layers)}`)
+      .replace('#include <lights_physical_fragment>', `${paint}\n#include <lights_physical_fragment>\n${layers ? FILTERED_CLEARCOAT : FRAGMENT_CLEARCOAT_AFTER}`);
+    if (layers) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${LOCAL_REFLECTION}`);
+    }
   };
   material.customProgramCacheKey = function customProgramCacheKey() {
     const prev = previousKey ? previousKey.call(this) : '';
