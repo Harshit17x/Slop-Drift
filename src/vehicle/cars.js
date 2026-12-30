@@ -881,6 +881,18 @@ export const CARS = Object.freeze([
       VRT_Tail: { role: 'tail', roughness: .16, clearcoat: .74, emissive: 0xff0704, emissiveIntensity: .08 },
       VRT_Reverse: { role: 'reverse', roughness: .14, clearcoat: .7, emissive: 0xe8f2ff, emissiveIntensity: 0 },
     },
+    sound: {
+      fires: 5, idleRpm: 970, tone: 1.24, intake: 1.96, intakeOrder: 3, drive: .79, body: 1.12,
+      shiftCut: .055, cutGain: .16, clunk: .32, crackle: 1.17, cracklePitch: 1.24, overrunBurst: true,
+      n2o: { hiss: .92, roar: 1.32, wet: false },
+      // Equal 72° firing intervals. Unequal header paths roughen the idle and blend into a clean fifth order at speed.
+      synth: {
+        firing: [0, 72, 144, 216, 288, 360, 432, 504, 576, 648],
+        stagger: [0, 6, -3, 4, -5, 7, -1, 3, -4, 5], amps: [1, .83, .95, .89, 1, .86, .99, .82, .96, .91],
+        highStagger: .14, pulse: [.028, .009], level: 1.09, sample: .29, exhaust: [185, 1.15, 5],
+        lowpass: [850, 12400], drive: .34, rough: .43, jitter: 5,
+      },
+    },
     // Geometry comes from the approved body. Running mass, rev limit, inertia, gearing,
     // tyre and suspension behaviour, aero and the curve between rated points are estimates.
     tuning: {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Euler, Vector3 } from 'three';
 import { CONFIG, SURFACE, SURFACE_PROPS } from '../src/config.js';
+import { synthWaves, unevenness } from '../src/audio/engineSynth.js';
 import { BODY_POSE, bodyPoseTarget, springBodyPose } from '../src/render/bodyPose.js';
 import { getCar } from '../src/vehicle/cars.js';
 import { frontWheelAngle } from '../src/vehicle/steering.js';
@@ -60,6 +61,28 @@ test('Vortice matches the measured wheel centres and stays inside the steering s
     assert.ok(outside < rack && rack < inside);
     assert.ok(inside / DEG <= (tires ? 52.32 : 44), `inside lock ${inside / DEG}°`);
   }
+});
+
+test('Vortice V10 power, shift cut and firing order agree with the sound profile', () => {
+  const { sound, specs } = CAR;
+  const d = onRoad().drivetrain;
+  assert.equal(d.gearCount, 7);
+  assert.equal(d.torqueAt(6500), 540);
+  assert.equal(Math.round(d.torqueAt(8000) * 8000 * Math.PI / 30000), 426);
+  assert.equal(d.t.limiterRpm, specs.redlineRpm);
+  assert.ok(!d.t.hybrid && !d.t.sequentialTurbos);
+  assert.equal(d.update(DT, 8000 / d.wheelRpm(1, 1), 1, false, 1, 1), 0);
+  assert.ok(d.shifted && d.gear === 2 && d.t.shiftTime < .08);
+  assert.equal(sound.idleRpm, d.t.idleRpm);
+  assert.equal(sound.shiftCut, d.t.shiftTime);
+  assert.ok(sound.cutGain < .25 && sound.crackle > 0 && sound.overrunBurst);
+  assert.ok(!sound.turbo && !sound.bov && !sound.whine && !sound.whoosh);
+  assert.equal(sound.fires, 5);
+  assert.deepEqual(sound.synth.firing, Array.from({ length: 10 }, (_, i) => i * 72));
+  const { low, high } = synthWaves(sound.synth);
+  const spectrum = high.real.map((real, i) => Math.hypot(real, high.imag[i]));
+  assert.equal(spectrum.indexOf(Math.max(...spectrum)), 10, 'five pulses per revolution');
+  assert.ok(unevenness(low, 10) > .1 && unevenness(high, 10) < .05, 'rough idle, clean top end');
 });
 
 test('Vortice reaches top speed in sixth and can shift into seventh for cruising', () => {
