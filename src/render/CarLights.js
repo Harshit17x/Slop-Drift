@@ -14,7 +14,7 @@ const HEAD = Object.freeze({
   led: 0xf1f5ff,
 });
 // Per car: the lamp technology its era and class would carry.
-const LAMP_TECH = Object.freeze({ supra: 'halogen', hatch: 'halogen', tokyo: 'halogen', gt: 'led', thar: 'led', raijin: 'led', strada: 'led' });
+const LAMP_TECH = Object.freeze({ supra: 'halogen', hatch: 'halogen', tokyo: 'halogen', gt: 'led', thar: 'led', raijin: 'led', strada: 'led', vortice: 'led' });
 
 // Lens emissive levels (relative brightness under bloom). Brake ~5x tail, as on the road.
 const TAIL_OFF = 0.18;

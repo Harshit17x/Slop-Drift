@@ -62,12 +62,19 @@ export function compoundMaterial(stage) {
 
 // Revolve an actual tyre cross-section. Width changes inboard as well as outboard,
 // keeping the rim bead, rolling radius and suspension centre fixed at every stage.
-export function compoundGeometry(stage, rim, radius, face) {
+export function compoundGeometry(stage, rim, radius, face, fit) {
   const wide = stage >= 2;
-  const half = face + (wide ? .037 : .014);
-  const tread = half - .023;
+  const half = fit ? (wide ? fit.wideHalfWidth : fit.halfWidth) : face + (wide ? .037 : .014);
+  const tread = half - (fit?.shoulder ?? .023);
+  // Narrow shoulders still need an uninterrupted curve from sidewall to tread.
+  const shoulderStep = fit && Math.min(.029, fit.shoulder * .52);
   const wall = radius-rim;
-  const profile = [
+  const profile = fit ? [
+    [face-.015,rim*.97,90],[face,rim+.008,84],[half,radius-.047,48],
+    [half-.004,radius-.029,14],[half-.014,radius-.016,1],
+    [half-.014,radius-.016,94],[half-shoulderStep,radius-.008,94],
+    [half-fit.shoulder*.65,radius-.003,94],[tread,radius,94],
+  ] : [
     [face-.015,rim*.97,90],[face,rim+.008,84],[half,rim+.42*wall,53],
     [half,radius-.033,14],[half-.009,radius-.012,1],
     [half-.009,radius-.012,94],[tread,radius,94],
@@ -80,8 +87,14 @@ export function compoundGeometry(stage, rim, radius, face) {
     profile.push([x+w,radius,v-3],[x+w*.6,radius-.008,v-1],
       [x-w*.6,radius-.008,v+1],[x-w,radius,v+3]);
   }
-  profile.push([-tread,radius,255],[-half+.009,radius-.012,255],[-half,radius-.032,255],
-    [-half,rim+.04,255],[-face+.02,rim*.97,255],[face-.015,rim*.97,255]);
+  profile.push([-tread,radius,255]);
+  if (fit) {
+    profile.push([-half+fit.shoulder*.65,radius-.003,255],[-half+shoulderStep,radius-.008,255],
+      [-half+.014,radius-.016,255],[-half+.004,radius-.029,255],[-half,radius-.047,255]);
+  } else {
+    profile.push([-half+.009,radius-.012,255],[-half,radius-.032,255],[-half,rim+.04,255]);
+  }
+  profile.push([-face+.02,rim*.97,255],[face-.015,rim*.97,255]);
 
   const vertices=[], uv=[], indices=[];
   const segments=64, stride=profile.length;

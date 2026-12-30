@@ -13,6 +13,7 @@ const FIT = {
   tokyo:  { rim: .234, face: [.117,.117], hood: [-2.06,-.87,.54,.69], cage: [.543,1.257,.56,-.160,-.77,.82] },
   raijin: { rim: .274, face: [.114,.114], hood: [-2.18,-.84,.53,.68], cage: [.541,1.234,.54,-.180,-.79,.80] },
   strada: { rim: .258, face: [.110,.128], hood: [-2.10,-.97,.42,.58], cage: [.502,1.087,.51,-.165,-.85,.68] },
+  vortice: { rim: .258, rearRim: .274, nativeRim: 'silver', face: [.141,.144], hood: [-2.08,-1.12,.41,.63], cage: [.52,1.038,.42,-.27,-1.0,.65] },
   supra:  { rim: .224, face: [.125,.135], hood: null, cage: [.535,1.191,.55,-.160,-.70,.75] },
 };
 
@@ -178,7 +179,7 @@ function safetyCell([w, roof, rear, header, front, belt, crossbar = header]) {
   return finish();
 }
 
-const STOCK_DISCS = /Disc|GT3R_(?:Rotor|Satin|Machined)|A80_Steel/;
+const STOCK_DISCS = /Disc|GT3R_(?:Rotor|Satin|Machined)|A80_Steel|VRT_Backing/;
 const STOCK_TYRES = /Tire|Tyre|Slick|A80_Trim/;
 
 /** Per-visual inventory. No shared GLB material, geometry, vehicle or collision data is modified. */
@@ -198,6 +199,7 @@ export class FittedParts {
     for (const [key,wheel] of model.wheels) {
       const pivot = model.wheelPivots.get(key);
       const rubber = [];
+      const original = [];
       const brakeStart = this.stockBrakes.length;
       // Each imported face can be several independent primitives (hub, ring, bolts).
       wheel.traverse(node => {
@@ -212,23 +214,27 @@ export class FittedParts {
           this.fixedCalipers ??= [];
           this.fixedCalipers.push({ node,pivot });
           this.stockBrakes.push(node);
-        } else node.visible = false;
+        } else {
+          if (this.fit.nativeRim) original.push(node);
+          node.visible = false;
+        }
       });
       for (const child of pivot.children) if (child !== wheel) this.stockBrakes.push(child);
       if (key === 'frontRight') this.frontBrakes = this.stockBrakes.slice(brakeStart);
       const side = pivot.position.x < 0 ? -1 : 1;
-      const offset = side * this.fit.face[key.startsWith('front') ? 0 : 1];
+      const rear = key.startsWith('rear');
+      const offset = side * this.fit.face[rear ? 1 : 0];
       const mount = (parent,name) => {
         const root = new T.Group();
         root.name = name;
         root.position.set(offset,0,0);
         if (parent === pivot) root.position.add(wheel.position);
-        root.scale.setScalar(this.fit.rim);
+        root.scale.setScalar(rear ? this.fit.rearRim ?? this.fit.rim : this.fit.rim);
         if (side < 0) root.rotation.y = Math.PI;
         parent.add(root);
         return root;
       };
-      this.faces.push({key, rubber, hub: mount(wheel,'FittedHub'), upright: mount(pivot,'BrakeUpright')});
+      this.faces.push({key, rubber, original, hub: mount(wheel,'FittedHub'), upright: mount(pivot,'BrakeUpright')});
     }
     for (const { node,pivot } of this.fixedCalipers || []) pivot.attach(node);
   }
@@ -251,6 +257,13 @@ export class FittedParts {
     }
     if (this.currentRim === rim) return;
     this.currentRim = rim;
+    // Keep the forged centre locks for the factory option, including locked previews.
+    if (this.fit.nativeRim) {
+      this.rimMaterial.visible = Boolean(rim.id && rim.id !== this.fit.nativeRim);
+      for (const f of this.faces) {
+        for (const node of f.original) node.visible = !this.rimMaterial.visible && f.face.visible;
+      }
+    }
     const color = new T.Color(rim.color);
     const colors = this.shape.attributes.color;
     for (const [start,end] of this.shape.userData.alloy) {
@@ -273,7 +286,8 @@ export class FittedParts {
       const material = compoundMaterial(stage);
       const geometries = this.fit.face.map((width, axle) => {
         const pivot = this.model.wheelPivots.get(axle ? 'rearRight' : 'frontRight');
-        return compoundGeometry(stage,this.fit.rim,pivot.userData.restY,width);
+        const radius = axle ? this.fit.rearRim ?? this.fit.rim : this.fit.rim;
+        return compoundGeometry(stage, radius, pivot.userData.restY, width, this.model.carDef?.tyreFit?.[axle]);
       });
       // Reuse the rally car's per-wheel mud values, including when returning from a preview.
       const materials = new Map();
@@ -343,6 +357,7 @@ export class FittedParts {
       this.model.chassis.add(this.cage);
     }
     if (this.cage) this.cage.visible = stage===3;
+    if (this.model.wing) this.model.wing.visible = stage === 3;
     if (this.inspecting) this.inspectBrakes(true);
   }
 
@@ -361,6 +376,7 @@ export class FittedParts {
       this.brakePreview = group;
     }
     front.face.visible = !show;
+    for (const node of front.original) node.visible = !show && !this.rimMaterial.visible;
     if (front.disc) front.disc.position.x = front.caliper.position.x = show ? .26 : 0;
     if (this.brakePreview) this.brakePreview.visible = show && stock;
   }

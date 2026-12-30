@@ -327,10 +327,16 @@ test('Mussoorie Landmarks surface classifier and Atmosphere Himalayan lighting p
 test('Custom car wrap skins catalog and conformal PPF shader uniforms', () => {
   const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   assert.equal(SKIN_OPTIONS, PAINT_OPTIONS);
-  assert.equal(SKIN_OPTIONS.length, 28);
+  assert.equal(SKIN_OPTIONS.length, 29);
+  assert.deepEqual(SKIN_OPTIONS.filter(skin => !skin.skinUrl).map(skin => skin.id).sort(),
+    ['legend-7', 'minato-gold', 'saltline', 'vortice-ember']);
+  const ember = getSkin('vortice-ember');
+  assert.equal(ember, CARS.find(car => car.id === 'vortice').factoryPaint);
+  assert.equal(ember.finishTag, 'METALLIC');
+  assert.ok(ember.flake > 0 && ember.clearcoat > 0 && ember.metalness > 0);
   for (const skin of SKIN_OPTIONS) {
     assert.ok(skin.label && Number.isFinite(skin.color) && skin.finishTag);
-    if (skin.id === 'saltline' || skin.id === 'minato-gold' || skin.id === 'legend-7') continue; // Earned/milestone finishes are procedural.
+    if (!skin.skinUrl) continue;
     assert.ok(skin.skinUrl && skin.skinUrl.endsWith('.webp'), `missing webp skinUrl for ${skin.id}`);
     const relSkin = skin.skinUrl.slice(skin.skinUrl.indexOf('/src/assets/skins/') + 1);
     assert.ok(fs.existsSync(path.join(rootDir, relSkin)), `missing asset on disk for ${skin.id}: ${relSkin}`);

@@ -19,6 +19,9 @@ export const COCKPIT_REAR_LAYER = 5;
 export const COCKPIT_EYE = Object.freeze({ x: DRIVER_X, y: 1.03, z: 0.31 });
 
 const WHEEL_RADIUS = 0.172;
+const V10_SHIFT_START = .68;
+const V10_SHIFT_WARNING = .94;
+const V10_DISPLAY_SEGMENTS = 22;
 const GT_RIM = [[-.165,.067],[-.106,.103],[.106,.103],[.165,.067],[.171,0],[.145,-.078],
   [.098,-.099],[-.098,-.099],[-.145,-.078],[-.171,0]];
 const _v1 = new THREE.Vector3();
@@ -111,6 +114,12 @@ export const STYLES = Object.freeze({
     shifter: 'auto', handbrake: 'button', cluster: 'twin', aux: null, screen: 'suv',
     sleeve: 0x607796, gloveAccent: 0xe0b066,
   },
+  vortice: {
+    scale: .84, x: -.128, y: .059, z: -.227, eye: { x: DRIVER_X, y: 1.056, z: .35 }, headPitch: -.16,
+    dash: 0x151519, trim: 0x252327, headliner: 0x16171a, carpet: 0x101013, seat: 0x1c1a1a, seatAccent: 0xd44718,
+    cage: null, strip: false, seatType: 'sport', wheelType: 'sport', rim: 0x18181a, spoke: 0x434448,
+    shifter: 'paddles', handbrake: 'button', cluster: 'vortice', sleeve: 0x383c43, gloveAccent: 0xff5c26,
+  },
   // Mid-engine supercar (Strada V8): low-roof dark Alcantara cabin, Rosso accents, GT wheel and paddle shift.
   supercar: {
     scale: 0.84, y: 0.055, z: 0.04, eye: { x: DRIVER_X, y: 1.075, z: 0.35 }, headPitch: -0.17,
@@ -126,7 +135,7 @@ export const STYLES = Object.freeze({
 export function cockpitEye(styleName) {
   const st = STYLES[styleName] || STYLES.drift;
   const eye = st.eye ?? COCKPIT_EYE;
-  return { x: eye.x * st.scale, y: eye.y * st.scale + st.y, z: eye.z * st.scale + st.z, pitch: st.headPitch ?? -0.1 };
+  return { x: eye.x * st.scale + (st.x ?? 0), y: eye.y * st.scale + st.y, z: eye.z * st.scale + st.z, pitch: st.headPitch ?? -0.1 };
 }
 
 export class Cockpit extends THREE.Group {
@@ -143,7 +152,7 @@ export class Cockpit extends THREE.Group {
     this.styleName = STYLES[style] ? style : 'drift';
     this.style = STYLES[this.styleName];
     this.scale.setScalar(this.style.scale);
-    this.position.set(0, this.style.y, this.style.z);
+    this.position.set(this.style.x ?? 0, this.style.y, this.style.z);
     this.motion = motion ?? new DriverMotion(this.style.wheelType === 'gt' || this.style.wheelType === 'sport');
     this.visible = false;
     this.materials = [];
@@ -218,7 +227,7 @@ export class Cockpit extends THREE.Group {
       textureRallySurface(red, 'Webbing');
     }
     const supra = st.cluster === 'supra';
-    const strada = st.cluster === 'strada';
+    const strada = st.cluster === 'strada' || st.cluster === 'vortice';
     if (strada) stradaSurfaces(this, { dash, trim, seat, suede, red, spokeMetal });
     this.cageMaterial = cage;
     this.rearHidden = new Set([seat, seatShell, cage]);
@@ -312,12 +321,12 @@ export class Cockpit extends THREE.Group {
 
     // ---- pillars, header, roof lining, doors
     for (const side of [-1, 1]) {
-      // The ROXX shell already carries both windscreen pillars at their true rake.
-      if (strada) {
+      // The Vortice shell already carries both windscreen pillars at their true rake.
+      if (st.cluster === 'strada') {
         this.add_(tube(V(side * .89,.81,-1.00), V(side * .69,1.247,-.038), .035, 12), dash);
       } else if (supra) {
         this.add_(tube(V(side * .77,.82,-.61), V(side * .635,1.229,.038), .035, 14), trim);
-      } else if (!st.uprightDash || this.paint) {
+      } else if (st.cluster !== 'vortice' && (!st.uprightDash || this.paint)) {
         this.add_(tube(V(side * 0.75, 0.83, -0.79), V(side * 0.635, 1.245, -0.15), 0.038, 8), trim);
       }
       this.add_(this.boxGeo(0.06, 0.45, 0.07, side * 0.7, 1.05, 0.34), trim); // B-pillar
@@ -782,7 +791,57 @@ export class Cockpit extends THREE.Group {
     }
   }
 
+  _drawVorticeDisplay(state) {
+    const { context: c, texture } = this.cluster;
+    const rpm = Math.max(0, Math.round(state.rpm || 0));
+    const limit = state.rpmMax || 8500;
+    const speed = speedValue(Math.abs(state.speedKmh ?? (state.speed || 0) * 3.6), state.displayUnits);
+    const fraction = rpm / limit;
+    const hot = fraction >= V10_SHIFT_WARNING;
+    const ice = '#f5fafc', amber = '#ff7841', dim = '#a3b1bc';
+    const label = (value, x, y, size, color) => {
+      c.font = 'bold ' + size + 'px Arial';
+      c.fillStyle = color;
+      c.fillText(value, x, y);
+    };
+    c.fillStyle = '#090b0e';
+    c.fillRect(0, 0, 768, 288);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    // The two banks climb toward the gear indicator and meet at the shift point.
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = 0; i < V10_DISPLAY_SEGMENTS; i++) {
+        const t = i / (V10_DISPLAY_SEGMENTS - 1);
+        const x = 384 + side * (338 - 294 * t);
+        const y = 83 - 45 * Math.sin(t * Math.PI / 2);
+        c.fillStyle = fraction < (i + 1) / V10_DISPLAY_SEGMENTS ? '#303539'
+          : t < V10_SHIFT_START ? ice : t < V10_SHIFT_WARNING ? amber : '#ff3421';
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(x + side * 10, y);
+        c.lineTo(x + side * 4, y - 21);
+        c.lineTo(x - side * 6, y - 21);
+        c.fill();
+      }
+    }
+    label(state.gear ?? 'N', 384, 142, 144, hot ? '#ff412b' : amber);
+    label('V10', 384, 240, 24, amber);
+    label(speed, 161, 161, 85, ice);
+    label(state.displayUnits === 'mph' ? 'MPH' : 'KM/H', 161, 230, 24, dim);
+    label(rpm, 610, 161, 68, hot ? amber : ice);
+    label('RPM', 610, 230, 24, dim);
+    // The wheel repeats the shift cue when the driver is looking down the road.
+    const centre = (this.shiftLeds.length - 1) / 2;
+    for (let i = 0; i < this.shiftLeds.length; i++) {
+      const t = 1 - Math.abs(i - centre) / centre;
+      const threshold = THREE.MathUtils.lerp(V10_SHIFT_START, V10_SHIFT_WARNING, t);
+      this.shiftLeds[i].color.setHex(fraction < threshold ? 0x311714 : hot ? 0xff3421 : 0xff7841);
+    }
+    texture.needsUpdate = true;
+  }
+
   drawCluster(state) {
+    if (this.style.cluster === 'vortice') return this._drawVorticeDisplay(state);
     if (this.style.cluster === 'strada') return drawStradaDisplay(this, state);
     if (this.style.cluster === 'race') return this.drawRaceDisplay(state);
     if (this.style.cluster === 'twin') return this.drawTwinDisplay(state);

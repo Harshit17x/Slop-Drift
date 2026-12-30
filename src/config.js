@@ -189,6 +189,7 @@ export const PAINT_OPTIONS = Object.freeze([
   Object.freeze({ id: 'prism-holo', label: 'Prismatic Holo Flip', finishTag: 'FLIP', finishMode: 0, iridescence: 1.0, skinUrl: skinUrl('prism-holo.webp'), color: 0x2ce8f5, creviceColor: 0x240b4c, flopColor: 0xff5fd8, metalness: 0.62, roughness: 0.10, clearcoat: 1.0, clearcoatRoughness: 0.02, flake: 0.30, blend: 0.74 }),
   Object.freeze({ id: 'papaya-gp', label: 'Papaya Motorsport GP', finishTag: 'GLOSS', finishMode: 0, iridescence: 0.22, skinUrl: skinUrl('papaya-gp.webp'), color: 0xf76b15, creviceColor: 0x3b1702, flopColor: 0xffb347, metalness: 0.32, roughness: 0.13, clearcoat: 0.98, clearcoatRoughness: 0.03, flake: 0.22, blend: 0.56 }),
   Object.freeze({ id: 'legend-7', label: '7-Day Legend', finishTag: 'LEGEND', finishMode: 3, iridescence: 0.92, color: 0xf7b32b, creviceColor: 0x3b1206, flopColor: 0xff2f92, metalness: 0.88, roughness: 0.11, clearcoat: 1.0, clearcoatRoughness: 0.03, flake: 0.34, blend: 0.72 }),
+  Object.freeze({ id: 'vortice-ember', label: 'Vortice Ember', finishTag: 'METALLIC', finishMode: 0, iridescence: .24, color: 0xa1160c, creviceColor: 0x280407, flopColor: 0xff721a, metalness: .55, roughness: .165, clearcoat: 1, clearcoatRoughness: .045, flake: .32, blend: .67 }),
 ]);
 
 export const SKIN_OPTIONS = PAINT_OPTIONS;

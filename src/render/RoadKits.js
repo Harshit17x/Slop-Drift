@@ -2,7 +2,7 @@ import * as T from 'three';
 import { assembly, bottleColours } from './GarageParts.js';
 
 // [shelf height, rear bottle centre Z, bottle radius, stock tailpipe radius].
-// Body coordinates at rest. On the two rear-engine cars the bottles sit ahead of the deck.
+// Body coordinates at rest. On rear-engine cars the bottles sit ahead of the deck.
 const fit = {
   hatch:  [1.005, 1.63, .104, .059],
   gt:     [ .877,  .76, .076, .068],
@@ -10,6 +10,7 @@ const fit = {
   tokyo:  [ .946, 1.17, .091, .079],
   raijin: [ .951, 1.04, .083, .058],
   strada: [ .811,  .68, .068, .079],
+  vortice:[ .770,  .60, .064, .087],
   supra:  [ .893, 1.17, .085, .077],
 };
 const steel = 0xd7e6f3, black = 0x11151c, gold = 0xffb22b;
@@ -43,7 +44,9 @@ function bottles({add, cylinder, box}, id, stage) {
 // Low-detail versions of the intake, turbine housings and cam covers under the rear glass.
 // The high-detail assemblies and moving struts are only needed with the lid up.
 function rearDeck({box, cylinder, add}, id, stage) {
-  const gt = id === 'gt', z = gt ? 1.28 : 1.21, y = gt ? .90 : .824;
+  const gt = id === 'gt', v10 = id === 'vortice';
+  const z = v10 ? 1.29 : gt ? 1.28 : 1.21;
+  const y = v10 ? .843 : gt ? .90 : .824;
   for (const side of [-1,1]) {
     const x = side*.22;
     if (gt) {
@@ -62,7 +65,7 @@ function rearDeck({box, cylinder, add}, id, stage) {
     if (stage === 3) {
       box(gold,.128,.055,.37,x,y+.015,z-.05);
       box(black,.047,.012,.33,x,y+.045,z-.05);
-      for (let i=0; i<(gt ? 3 : 4); i++) cylinder(steel,.018,.013,x,y+.055,z-.17+i*.085);
+      for (let i=0; i<(v10 ? 5 : gt ? 3 : 4); i++) cylinder(steel,.018,.013,x,y+.055,z-.17+i*.085);
     }
   }
 }
@@ -71,7 +74,7 @@ export function roadKit(car, engine, nitro) {
   const parts = assembly();
   if (nitro) bottles(parts,car.id,nitro);
   if (engine) {
-    if (car.id === 'gt' || car.id === 'strada') rearDeck(parts,car.id,engine);
+    if (car.modelNodes?.lid === 'rear') rearDeck(parts,car.id,engine);
     // A polished sleeve, blued titanium, then a carbon jacket with a gold rim.
     const radius = fit[car.id][3] + engine*.003;
     const finish = [null,steel,0x298bff,gold][engine];

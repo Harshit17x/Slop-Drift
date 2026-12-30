@@ -2895,9 +2895,10 @@ export class Game {
         this.cameraRig.home(dt, state);
       } else if (engineOpen) {
         const aspect = this.cameraRig.camera.aspect;
-        this.engineFocus.copy(state.position).addScaledVector(state.forward, 1.39);
+        const rearLid = getCar(this.car.carId).modelNodes?.lid === 'rear';
+        this.engineFocus.copy(state.position).addScaledVector(state.forward, rearLid ? -1.29 : 1.39);
         this.cameraRig.showcase(dt, this.engineFocus, {
-          baseYaw: Math.atan2(state.forward.x, -state.forward.z),
+          baseYaw: Math.atan2(state.forward.x, -state.forward.z) + (rearLid ? Math.PI : 0),
           yawOffset: this.engineOrbit.yaw, pitchOffset: this.engineOrbit.pitch,
           radius: aspect <= 1 ? Math.max(3.2, 2.53 / aspect) : 3.1,
           fov: 40, shiftRight: 0, shiftUp: aspect <= 1 ? .12 : .09,

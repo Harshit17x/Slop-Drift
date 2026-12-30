@@ -823,7 +823,7 @@ for (const car of CARS) {
       }
       return { handbrake: t < 0.15, steer: t < 2.25 ? direction : 0, throttle: t < 2.25 ? 0.85 : 0 };
     });
-    const band = { hatch: [20, 34], tokyo: [35, 50] }[car.id] || [-6, 8];
+    const band = { hatch: [20, 34], tokyo: [35, 50], vortice: [25, 35] }[car.id] || [-6, 8];
     check(car.id + ' ' + (car.tuning.assist?.carryAngleDeg ? 'carries a drift' : 'returns to grip') + (direction > 0 ? ' right' : ' left'),
       minAngle > band[0] && maxAngle < band[1] && Math.abs(final.slipAngle) < 4 * DEG && final.speed > 5,
       minAngle.toFixed(1) + '–' + maxAngle.toFixed(1) + ' deg, exit ' + (final.slipAngle / DEG).toFixed(1) + ' deg');
@@ -843,7 +843,7 @@ function testCars() {
     const contacts = s.wheels.filter((w) => w.contact).length;
     check(`${car.id} settles on four wheels`, contacts === 4 && Math.abs(s.position.y) < 0.05 && s.speed < 0.2, `y ${s.position.y.toFixed(3)}`);
     // Standing starts on flat dry asphalt, with the same assists for all selectable cars.
-    const target = { supra: [100, 4.4, 6.4], hatch: [100, 4, 9], gt: [100, 2.6, 4.2], thar: [60, 3.8, 6.5], tokyo: [100, 2.8, 5.4], raijin: [100, 2.6, 3.6], strada: [100, 2.4, 2.6] }[car.id];
+    const target = { supra: [100, 4.4, 6.4], hatch: [100, 4, 9], gt: [100, 2.6, 4.2], thar: [60, 3.8, 6.5], tokyo: [100, 2.8, 5.4], raijin: [100, 2.6, 3.6], strada: [100, 2.4, 2.6], vortice: [100, 3.1, 3.9] }[car.id];
     let reached = null;
     s = run(v, 12, (time, st) => {
       if (reached === null && st.speed * 3.6 >= target[0]) reached = time;

@@ -18,6 +18,7 @@ import { CARS, getCar } from '../vehicle/cars.js';
 const DOOR_FIT = {
   gt: [-0.03, 0.555, 0.56], thar: [-0.19, 0.83, 0.60], tokyo: [-0.30, 0.59, 0.56],
   raijin: [-0.04, 0.58, 0.57], strada: [-0.17, 0.485, 0.45], supra: [-0.07, 0.55, 0.56],
+  vortice: [-.398, .495, .41],
 };
 
 const WHEEL_NODES = { frontLeft: 'wheel_FL', frontRight: 'wheel_FR', rearLeft: 'wheel_RL', rearRight: 'wheel_RR' };
@@ -29,10 +30,9 @@ const RIG_WHEEL_NODES = {
 };
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const templates = new Map();
-function cabinMesh(template) {
-  return template.getObjectByName('A80_ExteriorCabin') || template.getObjectByName('ROXX_cabin') || template.getObjectByName('GT3R_ExteriorCabin')
-    || template.getObjectByName('Tokyo_ExteriorCabin') || template.getObjectByName('RJ_ExteriorCabin')
-    || template.getObjectByName('Strada_ExteriorCabin');
+function cabinMesh(template, car) {
+  const name = car.modelNodes?.cabin ?? getCar(car.id).modelNodes?.cabin;
+  return name && template.getObjectByName(name);
 }
 
 const loading = new Map();
@@ -68,8 +68,8 @@ export function loadCarModels(ids) {
     if (!loading.has(car.id)) {
       loading.set(car.id, loadTimedModel(loader => loader.loadAsync(car.model))
         .then(({ scene }) => {
-          const cabin = cabinMesh(scene);
-          if (cabin && car.id !== 'supra') removeStaticWheel(cabin, car.id);
+          const cabin = cabinMesh(scene, car);
+          if (cabin && car.modelNodes?.staticWheel) removeStaticWheel(cabin, car.id);
           templates.set(car.id, scene);
         })
         .catch((error) => {
@@ -319,12 +319,15 @@ export class ModelCar extends ProceduralCar {
     };
     const instance = (node) => {
       const object = node.clone(true);
+      // A multi-material panel can have unnamed primitives below its hinge.
+      const lid = car.bonnet && object.getObjectByName(car.bonnet);
       object.traverse((child) => {
         if (!child.isMesh) return;
         const hasColors = Boolean(child.geometry?.attributes?.color);
+        const onLid = Boolean(lid?.getObjectById(child.id));
         child.material = Array.isArray(child.material)
-          ? child.material.map((m) => own(m, hasColors))
-          : own(child.material, hasColors, Boolean(car.bonnet && child.name.startsWith(car.bonnet)));
+          ? child.material.map((m) => own(m, hasColors, onLid))
+          : own(child.material, hasColors, onLid);
         child.castShadow = true;
         child.receiveShadow = true;
       });
@@ -342,12 +345,19 @@ export class ModelCar extends ProceduralCar {
       this.bodyMesh = body;
       if (car.bonnet) {
         this.bonnet = body.getObjectByName(car.bonnet);
-        this.engineBay = body.getObjectByName('A80_Engine');
-        this.coolingFan = this.engineBay?.getObjectByName('A80_Fan');
+        const nodes = car.modelNodes;
+        this.engineBay = body.getObjectByName(nodes.engine);
+        if (nodes.fan) this.coolingFan = this.engineBay?.getObjectByName(nodes.fan);
+        if (nodes.wing) {
+          this.wing = body.getObjectByName(nodes.wing);
+          if (this.wing) this.wing.visible = false;
+        }
+        const angle = nodes.lidAngleDeg ? THREE.MathUtils.degToRad(nodes.lidAngleDeg) : 1.14;
+        this.lidAngle = nodes.lid === 'rear' ? -angle : angle;
         this.setBonnet(0);
       }
       // Exterior cabin sits behind the glass. CarVisual swaps it for the animated driver layout.
-      const exteriorCabin = cabinMesh(template);
+      const exteriorCabin = cabinMesh(template, car);
       if (exteriorCabin) this.chassis.add(instance(exteriorCabin));
     } else {
       body = new THREE.Group();
@@ -454,6 +464,7 @@ export class ModelCar extends ProceduralCar {
     }
     if (!car.bonnet) this.moveCover = attachEngineCover(this, car);
     this.wheelCentreY = this.wheelPivots.get('frontLeft').position.y;
+    if (car.factoryPaint) this.setPaint(car.factoryPaint);
     return this;
   }
 
@@ -469,7 +480,7 @@ export class ModelCar extends ProceduralCar {
     fraction = THREE.MathUtils.clamp(fraction, 0, 1);
     if (this.moveCover) this.moveCover(fraction);
     else {
-      this.bonnet.rotation.x = 1.14 * fraction;
+      this.bonnet.rotation.x = this.lidAngle * fraction;
       this.engineBay.visible = fraction > 0;
     }
     this.syncEngineKits();

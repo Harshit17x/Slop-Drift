@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import * as T from 'three';
 import { Career } from '../src/meta/Career.js';
 import { MetaLayer } from '../src/game/MetaLayer.js';
-import { xpForLevel } from '../src/meta/catalog.js';
+import { RIM_OPTIONS, xpForLevel } from '../src/meta/catalog.js';
 import { getPaint } from '../src/config.js';
 import { CARS } from '../src/vehicle/cars.js';
 import { Vehicle } from '../src/vehicle/Vehicle.js';
@@ -30,6 +30,68 @@ const ctx = new Proxy({}, { get: () => () => ctx });
 globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
 
 const dt = 1/60;
+
+// Exercise the actual hierarchy after compression. The body, lid and optional
+// wing share a coordinate frame but have different visibility and paint rules.
+async function verifyVortice(visual, car, damage) {
+  const { model, lights } = visual;
+  const bytes = await readFile(new URL(car.model));
+  const asset = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+  assert.ok(asset.extensionsUsed.includes('EXT_meshopt_compression'));
+  assert.deepEqual(asset.materials.map(m => m.name).sort(), Object.keys(car.finish).sort());
+  assert.match(model.bodyMesh.userData.attribution, /SDC PERFORMANCE.*CC BY 4\.0/);
+  assert.ok(model.chassis.getObjectByName(car.modelNodes.cabin));
+  assert.equal((await readFile(new URL(car.thumbnail))).toString('ascii', 8, 12), 'WEBP');
+  assert.equal(model.bodyMaterial.color.getHex(), car.factoryPaint.color);
+  assert.equal(model.paintMaterials.length, 2);
+  assert.ok(model.paintMaterials.every(m => m.vertexColors));
+  assert.ok(model.paintMaterials.some(m => m.userData.bonnet));
+  const factory = RIM_OPTIONS.find(r => r.id === 'silver');
+  visual.setLook({ rim: factory, chassisStage: 0, number: '42' });
+  assert.equal(model.wing.visible, false);
+  assert.equal(model.bodyMaterial.userData.carPaintUniforms.uDoorBoard.value, model.doorBoard);
+  const { parts } = visual;
+  for (const f of parts.faces) {
+    const pivot = model.wheelPivots.get(f.key);
+    const wheel = model.wheels.get(f.key);
+    const front = f.key.startsWith('front');
+    const g = car.tuning.geometry;
+    const side = f.key.endsWith('Left') ? -1 : 1;
+    const centre = new T.Vector3(side * (front ? g.frontHalfTrack : g.halfTrack),
+      front ? g.frontWheelRadius : g.wheelRadius, front ? g.frontAxleZ : g.rearAxleZ);
+    assert.ok(centre.distanceTo(pivot.position) < .0001, f.key);
+    assert.ok(f.original.length && f.original.every(n => n.visible));
+    assert.ok(!f.face.material.visible);
+    const caliper = pivot.children.find(n => n.name.startsWith('caliper_'));
+    assert.ok(caliper);
+    const before = caliper.getWorldQuaternion(new T.Quaternion());
+    model.setWheelSpin(f.key, Math.PI / 2);
+    assert.ok(Math.abs(wheel.rotation.x + Math.PI / 2) < 1e-6);
+    assert.ok(before.angleTo(caliper.getWorldQuaternion(new T.Quaternion())) < 1e-6);
+    model.setWheelSpin(f.key, 0);
+  }
+  visual.setLook({ rim: RIM_OPTIONS.find(r => r.id !== 'silver'), chassisStage: 3 });
+  assert.ok(parts.faces.every(f => f.face.material.visible && f.original.every(n => !n.visible)));
+  assert.ok(parts.stockBrakes.every(n => !n.visible));
+  assert.equal(model.wing.visible, true);
+  visual.setLook({ rim: factory, chassisStage: 0 });
+  assert.equal(parts.stockBrakes.filter(n => n.material?.name === 'VRT_Backing' && n.visible).length, 4);
+  assert.ok(parts.faces.every(f => f.original.every(n => n.visible)));
+  assert.equal(model.wing.visible, false);
+  const { main, left, right } = model.auxLamps;
+  for (const lamp of [main, left, right, model.tailMaterial, model.reverseLampMaterial]) {
+    assert.ok(!damage.meshes.some(({ mesh }) => mesh.material === lamp));
+  }
+  lights.setHeadlights(1);
+  assert.equal(main.emissiveIntensity, 0);
+  lights.setHeadlights(2);
+  assert.ok(main.emissiveIntensity > 0);
+  lights.toggleSignal(-1);
+  assert.ok(left.emissiveIntensity > 0 && right.emissiveIntensity === 0);
+  lights.toggleSignal(-1);
+  lights.setHeadlights(0);
+}
+
 for (const car of CARS) {
   const vehicle = new Vehicle({ tuning: car.tuning });
   const visual = new CarVisual({ carId: car.id, deferCockpit: true, wheelLayout: vehicle.wheelLayout });
@@ -41,6 +103,7 @@ for (const car of CARS) {
   const damage = new CarDamage({ scene: new T.Scene() });
   damage.attach(visual);
   assert.ok(!damage.meshes.some(({mesh}) => driver.getObjectById(mesh.id)));
+  if (car.id === 'vortice') await verifyVortice(visual, car, damage);
 
   // Use the actual compressed shell. Small triangles used to quantize
   // accumulated normals to zero all over the car on the first hit.
@@ -89,6 +152,25 @@ for (const car of CARS) {
   const cockpit = visual.cockpit;
   assert.ok(cockpit.visible && !driver.visible);
   assert.equal(cockpit.motion,motion);
+  if (car.id === 'vortice') {
+    const cabin = visual.model.chassis.getObjectByName(car.modelNodes.cabin);
+    assert.ok(!cabin.visible);
+    assert.ok(cabin.getObjectByProperty('isMesh', true));
+    const visible = [];
+    visual.model.chassis.updateWorldMatrix(true, true);
+    visual.model.chassis.traverseVisible(n => { if (n.isMesh && n.material.visible) visible.push(n); });
+    const { x, y, z } = visual.cockpitEye;
+    const eye = new T.Vector3(x, y - visual.model.chassisOffsetY, z);
+    const origin = visual.model.chassis.localToWorld(eye);
+    // The exterior glass and seal previously cut across the driver's view of the road.
+    for (const yaw of [-.18, 0, .18]) {
+      for (const rise of [0, .1, .17]) {
+        const forward = new T.Vector3(yaw, rise, -1).transformDirection(visual.model.chassis.matrixWorld);
+        const ray = new T.Raycaster(origin, forward, .04, 2.5);
+        assert.equal(ray.intersectObjects(visible, false).length, 0, 'clear Vortice windscreen');
+      }
+    }
+  }
   step(1);
   assert.ok(Math.abs(-cockpit.wheel.rotation.z-initialTurn)<.001);
   assert.equal(motion.timer,0,'camera change does not trigger a shift');
@@ -198,7 +280,7 @@ for (const car of CARS) {
   visual.setLook({rimColor:0xcccccc, chassisStage:0});
   const {model} = visual;
   assert.ok(model.bonnet, car.id + ' needs an opening engine cover');
-  const rear = car.id === 'gt' || car.id === 'strada';
+  const rear = car.id === 'gt' || car.id === 'strada' || car.id === 'vortice';
   const front = visual.parts.faces.find(f => f.key === 'frontRight');
   const rig = new CameraRig({world:{heightAt:()=>0}});
   const frame = {x:.28,y:-.05,width:.9,height:.35};

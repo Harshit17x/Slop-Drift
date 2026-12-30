@@ -16,6 +16,7 @@ export function cameraModesFor(world) {
 const ENGINE_VIEWS = {
   gt:     { y: .92, z:  1.25, yaw: 2.77, elevation: 1.13, width: 1.85, height: 1.32 },
   strada: { y: .82, z:  1.23, yaw: 2.78, elevation: .88, width: 1.84, height: 1.34 },
+  vortice: { y: .76, z: 1.29, yaw: 2.92, elevation: .98, width: 1.72, height: 1.25 },
   thar:   { y: 1.16,z: -1.37, yaw: .32, elevation: .86, width: 2.1, height: 1.48 },
   tokyo:  { y: .8,  z: -1.4,  yaw: .32, elevation: .8, width: 2.08, height: 1.5 },
   raijin: { y: .84, z: -1.51, yaw: .32, elevation: .81, width: 2.08, height: 1.5 },

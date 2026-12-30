@@ -184,6 +184,7 @@ export const CAR_UNLOCKS = Object.freeze({
   tokyo: Object.freeze({ level: 7, earlyCost: 4500 }),
   raijin: Object.freeze({ level: 11, earlyCost: 9500 }),
   strada: Object.freeze({ level: 13, earlyCost: 12500 }),
+  vortice: Object.freeze({ level: 14, earlyCost: 14000 }),
   gt: Object.freeze({ level: 15, earlyCost: 16000 }),
 });
 
@@ -300,6 +301,7 @@ export const UNLOCKS = Object.freeze([
   { id: 'neon:pursuit', slot: 'neon', value: 'pursuit', label: 'Interceptor neon', requires: { achievement: 'speed-traps-5' } },
   { id: 'neon:rainbow', slot: 'neon', value: 'rainbow', label: 'Rainbow neon', requires: { achievement: 'night-run' } },
   { id: 'paint:minato-gold', slot: 'paint', value: 'minato-gold', label: 'Minato Gold', requires: { achievement: 'tokyo-tower' } },
+  { id: 'paint:vortice-ember', slot: 'paint', value: 'vortice-ember', label: 'Vortice Ember', requires: { level: 14 } },
   { id: 'paint:saltline', slot: 'paint', value: 'saltline', label: 'Saltline Service', requires: { achievement: 'hollow-pumps' } },
   { id: 'paint:obsidian', slot: 'paint', value: 'obsidian', label: 'Obsidian Oni', requires: { achievement: 'all-gold' } },
   { id: 'paint:legend-7', slot: 'paint', value: 'legend-7', label: '7-Day Legend', requires: { checkIn: 7 } },
