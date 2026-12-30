@@ -9,7 +9,7 @@ import { bendAhead, drivingCue } from '../game/roadCoach.js';
 import { RoadPasses } from '../audio/driveCues.js';
 import { MillExit, millKey } from '../game/MillExit.js';
 import { formatSpeed, localizeUnits } from '../ui/units.js';
-import { loadSkinTexture } from '../render/carPaintShader.js';
+import { loadSkinTexture, setCarPaintQuality } from '../render/carPaintShader.js';
 import { nextFrame } from './yield.js';
 import { prefetchMap } from './prefetch.js';
 import { World } from '../world/World.js';
@@ -663,6 +663,7 @@ export class Game {
     this.syncEngineProfile();
     const wheelLayout = this.vehicle.wheelLayout.map((w) => ({ ...w }));
     this.car = new CarVisual({ wheelLayout, carId: this.carId });
+    setCarPaintQuality(this.car.model, getQualityPreset(this.settings.quality, this.autoQuality), this.map?.id);
     this.garageShot = null;
     this.bonnetAngle = 0;
     this.carVisuals = new Map();
@@ -1547,7 +1548,9 @@ export class Game {
       next = new CarVisual({ wheelLayout: layout, carId: this.carId, deferCockpit: this.state === 'menu' && !this.startingRun });
       if (next.model.userData.visualReady) this.carVisuals.set(key, next);
     }
-    next.setQuality(getQualityPreset(this.settings.quality, this.autoQuality));
+    const quality = getQualityPreset(this.settings.quality, this.autoQuality);
+    next.setQuality(quality);
+    setCarPaintQuality(next.model, quality, this.map?.id);
     if (fresh) this.prewarmShaders(next.group);
     old.inspectPart?.(null);
     old.model?.setBonnet?.(0);
@@ -1702,7 +1705,9 @@ export class Game {
         const key = carVisualKey(id, wheelLayout);
         if (!this.carVisuals.has(key)) {
           const visual = new CarVisual({ wheelLayout, carId: id, deferCockpit: true });
-          visual.setQuality(getQualityPreset(this.settings.quality, this.autoQuality));
+          const quality = getQualityPreset(this.settings.quality, this.autoQuality);
+          visual.setQuality(quality);
+          setCarPaintQuality(visual.model, quality, this.map?.id);
           this.meta?.applyLook(visual, id);
           this.carVisuals.set(key, visual);
           await this.prewarmShaders(visual.group);
@@ -3133,7 +3138,8 @@ export class Game {
     this.atmosphere?.setQuality?.(this.map?.id === 'pixel' && quality.shadowMapSize > 2048 ? { ...quality, shadowMapSize: 2048 } : quality);
     this.effects?.setQuality?.(quality);
     this.car?.setQuality?.(quality);
-    this.remotePlayers?.setQuality?.(quality);
+    if (this.car?.model) setCarPaintQuality(this.car.model, quality, this.map?.id);
+    this.remotePlayers?.setQuality?.(quality, this.map?.id);
     // Fujimi's Mount Fuji stands 3.4 km out: keep it inside the far plane on Low too.
     this.cameraRig?.setQuality?.(this.map?.id === 'fujimi' ? { ...quality, farClip: Math.max(quality?.farClip ?? 0, 5200) } : quality);
     this.trimGarageCars?.();

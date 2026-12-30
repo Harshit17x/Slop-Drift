@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createCarModel, hasCarModel, loadCarModels } from './ModelCar.js';
+import { setCarPaintQuality } from './carPaintShader.js';
 import { NameTag } from './NameTag.js';
 import { NitroJets } from './NitroJets.js';
 import { getNeon, getPaint } from '../config.js';
@@ -54,9 +55,14 @@ export class RemotePlayers {
     this.modelRetryAt = new Map();
   }
 
-  setQuality(quality) {
+  setQuality(quality, mapId) {
+    this.quality = quality;
+    this.mapId = mapId;
     this.shadowsEnabled = !quality || quality.shadowMapSize > 0;
-    for (const entry of this.cars.values()) entry.car.setQuality?.(quality);
+    for (const entry of this.cars.values()) {
+      entry.car.setQuality?.(quality);
+      setCarPaintQuality(entry.car, quality, mapId);
+    }
   }
 
   /** Hand the nearest glowing remote cars to the underglow light, until its slots run out. */
@@ -154,6 +160,7 @@ export class RemotePlayers {
 
   add(id, peer, wantedCarId = getCar(peer.car).id) {
     const car = createCarModel(wantedCarId, { color: getPaint(peer.paint).color, name: `Remote_${peer.name}`, wheelLayout: this.wheelLayout });
+    setCarPaintQuality(car, this.quality, this.mapId);
     car.visible = false;
     car.traverse((node) => {
       if (node.isMesh) {
