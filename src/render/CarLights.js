@@ -316,7 +316,9 @@ export class CarLights {
     // Keep the spot count stable. Changing visibility recompiles the world's lit materials.
     // The lighting shader skips black lights before evaluating their cones and BRDF.
     for (const light of this.beams) light.intensity = on ? beam.intensity : 0;
-    for (const m of this.lenses) m.emissiveIntensity = on ? beam.lens : (m.userData.idleEmissive ?? 0.15);
+    for (const m of this.lenses) {
+      m.emissiveIntensity = on ? beam.lens * (m.userData.paintDefaults?.beamGain ?? 1) : (m.userData.idleEmissive ?? 0.15);
+    }
     // Tail lamps light with the headlights (or at night); the brake lamps add on top.
     const tail = on || this.night ? (this.tails[0]?.userData.paintDefaults?.runningIntensity ?? TAIL_ON) : TAIL_OFF;
     const level = tail + (BRAKE - tail) * this.braking;
@@ -345,7 +347,7 @@ export class CarLights {
     this.tailGlow.intensity = this.braking < 1e-5 ? 0 : 100 * this.braking;
     this.reverseLight.intensity = this.reversing < 1e-5 ? 0 : 150 * this.reversing;
     // Halos: faint around running tails, bright on the brake (about 5x), white on reverse and headlamps.
-    const taillit = on || this.night ? 0.18 : 0;
+    const taillit = on || this.night ? (this.tails[0]?.userData.paintDefaults?.halo ?? 0.18) : 0;
     for (const s of this.halos.tail) s.material.opacity = taillit + ((this.gt ? 0.5 : 0.95) - taillit) * this.braking;
     for (const s of this.halos.high || []) s.material.opacity = 0.9 * this.braking;
     for (const s of this.halos.reverse) s.material.opacity = (this.gt ? 0.36 : 0.85) * this.reversing;
