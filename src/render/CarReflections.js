@@ -12,8 +12,12 @@ const GARAGE_SCALE = 2;
 const TELEPORT_DISTANCE = 12;
 const MAX_MIX = 0.84;
 const MIN_MIX = 0.09;
-const FADE_START = 5;
-const FADE_END = 48;
+// At 60 km/h and 60 Hz the probe moves 28 cm between face updates.
+// Halve the local contribution there, before a tree jumps on a tight fold.
+const HALF_MIX_DISTANCE = 0.28;
+const MIX_RESPONSE = 8;
+const MIX_EPSILON = 0.001;
+const REFERENCE_INTERVAL = 1 / 60;
 const FACE_COUNT = 6;
 const INITIAL_BATCH_SIZE = 64;
 const STILL_SPEED = 0.1;
@@ -117,6 +121,8 @@ export class CarReflections {
   _resetCadence() {
     this.stride = 1;
     this.stillFace = FACE_COUNT;
+    this.mix = MAX_MIX;
+    this.interval = REFERENCE_INTERVAL;
     this.waitFrames = this.frames = this.elapsed = this.recovery = 0;
   }
 
@@ -200,25 +206,30 @@ export class CarReflections {
 
     // The probe only sees static geometry. Turning the camera at a standstill
     // changes the sampling direction, not the contents of the cube.
-    const speed = Math.abs(state.speed);
+    const speed = garage ? 0 : Math.abs(state.speed);
     const stopped = speed < STILL_SPEED &&
       this.lastPosition.distanceToSquared(state.position) < STILL_DISTANCE ** 2;
-    if (this.ready && stopped && this.stillFace === FACE_COUNT) return;
-    if (this.ready && speed >= STILL_SPEED && speed < CRAWL_SPEED &&
-        this.lastPosition.distanceToSquared(state.position) < CRAWL_DISTANCE ** 2) return;
-    if (!stopped || !this.ready) this.lastPosition.copy(state.position);
-    if (this.ready) {
+    const parked = this.ready && stopped && this.stillFace === FACE_COUNT;
+    if (parked && this.mix === MAX_MIX) return;
+    const crawling = this.ready && speed >= STILL_SPEED && speed < CRAWL_SPEED &&
+      this.lastPosition.distanceToSquared(state.position) < CRAWL_DISTANCE ** 2;
+    if (!parked && !crawling) {
+      if (!stopped || !this.ready) this.lastPosition.copy(state.position);
       // Finish every face at the stopping point before parking the probe.
-      this.stillFace = stopped ? Math.max(0, this.stillFace) : -1;
-      if (!this._captureDue(dt)) return;
+      if (this.ready) this.stillFace = stopped ? Math.max(0, this.stillFace) : -1;
+      if (!this.ready || this._captureDue(dt)) this._capture(game, state.forward, camera);
     }
-    this._capture(game, state.forward, camera);
-    this.ready = true;
 
-    // At speed, the oldest face has moved several metres from the newest.
-    // Ease back to the continuous sky before that difference becomes conspicuous.
-    const fade = THREE.MathUtils.smoothstep(speed * this.stride, FADE_START, FADE_END);
-    setCarReflection(this.model, this.target.texture, THREE.MathUtils.lerp(MAX_MIX, MIN_MIX / this.stride, fade));
+    // The oldest face moves farther out of date as the refresh rate falls.
+    // Smooth even the deferred frames so a stride change never flashes the paint.
+    const interval = Math.max(REFERENCE_INTERVAL, dt || REFERENCE_INTERVAL);
+    this.interval = this.ready ? THREE.MathUtils.damp(this.interval, interval, MIX_RESPONSE, dt) : interval;
+    const shift = stopped ? 0 : speed * this.interval * this.stride / HALF_MIX_DISTANCE;
+    const target = Math.max(MIN_MIX / this.stride, MAX_MIX / (1 + shift * shift));
+    this.mix = this.ready ? THREE.MathUtils.damp(this.mix, target, MIX_RESPONSE, dt) : target;
+    if (stopped && MAX_MIX - this.mix < MIX_EPSILON) this.mix = MAX_MIX;
+    setCarReflection(this.model, this.target.texture, this.mix);
+    this.ready = true;
   }
 
   _nextFace(forward) {

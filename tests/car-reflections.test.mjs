@@ -131,11 +131,28 @@ for (let i = 0; i < 120; i++) {
 }
 assert.ok(visits.every(Boolean) && visits[5] > visits[4]);
 assert.ok(paint.uLiveMix.value > 0 && paint.uLiveMix.value < stationary);
+const fastMix = paint.uLiveMix.value;
+state.speed = 1;
+check(0);
+assert.ok(paint.uLiveMix.value > fastMix, 'braking to a crawl restores reflections between captures');
+state.speed = 16.8;
+probe.invalidate();
+check(6);
+assert.ok(Math.abs(paint.uLiveMix.value - stationary / 2) < 1e-6);
+probe.invalidate();
+check(6, false, 1 / 30);
+assert.ok(Math.abs(paint.uLiveMix.value - stationary / 5) < 1e-6,
+  'the same speed at half the frame rate doubles the distance between updates');
+state.speed = 50;
 probe.invalidate();
 check(6);
 // At 32 fps the probe first halves its cadence, then quarters it.
 for (let i = 0; i < 15; i++) check(1, false, 1 / 32);
-for (let i = 0; i < 16; i++) check(i % 2 === 0 ? 1 : 0, false, 1 / 32);
+check(1, false, 1 / 32);
+const reduced = paint.uLiveMix.value;
+check(0, false, 1 / 32);
+assert.ok(paint.uLiveMix.value < reduced && paint.uLiveMix.value > fastMix / 2);
+for (let i = 2; i < 16; i++) check(i % 2 === 0 ? 1 : 0, false, 1 / 32);
 for (let i = 0; i < 8; i++) check(i % 4 === 0 ? 1 : 0, false, 1 / 32);
 assert.equal(probe.stride, 4);
 check(1, false, 1 / 32);
@@ -150,6 +167,8 @@ for (let face = 0; face < 6; face++) {
   assert.equal(faces[0], face);
 }
 check(0);
+for (let i = 0; i < 60; i++) check(0);
+assert.equal(paint.uLiveMix.value, stationary);
 state.speed = 50;
 // A short burst of fast frames must not immediately undo the reduction.
 probe.invalidate();
@@ -163,6 +182,7 @@ game.state = 'paused';
 check(0);
 game.state = 'menu';
 check(6, true);
+assert.equal(paint.uLiveMix.value, stationary, 'garage ignores the previous driving speed');
 assert.equal(probe.target.width, 256);
 check(0, true);
 game.atmosphere.timeOfDay = 'night';
