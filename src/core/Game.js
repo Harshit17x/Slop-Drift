@@ -571,6 +571,10 @@ export class Game {
       this.hud.showLoading(0, `Driving to ${map.label}`);
       await nextFrame();
       try {
+        // A preview can still be linking in the GPU process when the player
+        // leaves the garage. Let it finish before freeing the map's materials.
+        await this._waitForCompiles();
+        if (this.disposed) return false;
         this.teardownMap();
         this.records = loadRecords(map.id);
         this.hud.setRecords(this.records);
@@ -1774,12 +1778,20 @@ export class Game {
     const start = programs?.length || 0;
     const ready = renderer.compileAsync(root, this.cameraRig.camera, this.scene);
     const added = programs?.slice(start) || [];
-    return ready.then(() => {
+    const warmup = ready.then(() => {
       if (this.contextLost || this.disposed || renderer.info?.programs !== programs) return;
       for (const program of added) {
         if (programs.includes(program) && program.isReady?.()) program.getUniforms?.();
       }
     });
+    const pending = this.compiling ??= new Set();
+    pending.add(warmup);
+    return warmup.finally(() => pending.delete(warmup));
+  }
+
+  async _waitForCompiles() {
+    // A second preview can start while the first batch is linking.
+    while (this.compiling?.size) await Promise.allSettled(this.compiling);
   }
 
   /**

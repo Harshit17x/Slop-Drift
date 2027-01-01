@@ -118,6 +118,34 @@ check('a drop right after a step up doubles the wait', s.calmNeeded === RENDER_S
   check('preview compiles for one active pair of beams and restores visibility', count === 2 && preview.visible);
 }
 
+// Switching maps must keep preview materials alive through the last uniform lookup.
+{
+  const first = Promise.withResolvers();
+  const last = Promise.withResolvers();
+  const programs = [];
+  const events = [];
+  const game = Object.assign(Object.create(Game.prototype), {
+    cameraRig: {},
+    renderer: {
+      info: { programs },
+      compileAsync(job) {
+        programs.push({ isReady: () => true, getUniforms: () => events.push('uniforms') });
+        return job.promise;
+      },
+    },
+  });
+  const failed = game.compilePrograms(first).catch(() => events.push('failed'));
+  const drained = game._waitForCompiles().then(() => events.push('teardown'));
+  const preview = game.compilePrograms(last);
+  first.reject(new Error('cancelled preview'));
+  await failed;
+  check('a failed preview leaves the next compile protected', events.join() === 'failed');
+  last.resolve();
+  await Promise.all([preview, drained]);
+  check('map teardown follows uniform lookup and releases completed work',
+    events.join() === 'failed,uniforms,teardown' && !game.compiling.size);
+}
+
 // Audio and input preferences shouldn't reallocate the WebGL canvas, reset lamps or change the preview.
 {
   let work = 0;
