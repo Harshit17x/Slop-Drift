@@ -143,6 +143,7 @@ export class Input {
     this.padActive = false;
     this.activePad = null;
     this.activePadIndex = -1;
+    this.analogSteer = false;
     this.onGamepadDisconnect = null;
     this.onInputDeviceChange = null;
 
@@ -634,6 +635,9 @@ export class Input {
     let steer = (this.key('steerRight') ? 1 : 0) - (this.key('steerLeft') ? 1 : 0);
     const touchSteer = (this.touchHeld('steerRight') ? 1 : 0) - (this.touchHeld('steerLeft') ? 1 : 0);
     if (touchSteer !== 0) steer = touchSteer;
+    // Remember which device owns the return to centre. A connected idle
+    // stick must not bypass the keyboard's release curve.
+    if (steer !== 0 || this.steerPointer !== null) this.analogSteer = this.steerPointer !== null;
     if (this.steerPointer !== null) steer = this.steerValue;
     let handbrake = this.key('handbrake') || this.touchHeld('handbrake');
     let boost = this.key('boost') || this.touchHeld('boost');
@@ -652,7 +656,10 @@ export class Input {
     if (pad) {
       throttle = Math.max(throttle, pad.throttle);
       brake = Math.max(brake, pad.brake);
-      if (pad.steer !== 0 && Math.abs(pad.steer) >= Math.abs(steer)) steer = pad.steer;
+      if (pad.steer !== 0 && Math.abs(pad.steer) >= Math.abs(steer)) {
+        steer = pad.steer;
+        this.analogSteer = true;
+      }
       handbrake = handbrake || pad.handbrake;
       boost = boost || pad.boost;
       lookBack = lookBack || pad.lookBack;
@@ -669,6 +676,7 @@ export class Input {
       throttle: driving ? clamp(throttle, 0, 1) : 0,
       brake: driving ? clamp(brake, 0, 1) : 0,
       steer: driving ? clamp(steer, -1, 1) : 0,
+      analogSteer: this.analogSteer,
       handbrake: driving && Boolean(handbrake),
       boost: driving && this.nitroAvailable && Boolean(boost),
       shift: driving ? (up ? 1 : 0) - (downShift ? 1 : 0) : 0,

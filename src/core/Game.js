@@ -172,7 +172,7 @@ export class Game {
     this.fps = 60;
     this.pose = { position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 } };
     this.location = {};
-    this.controls = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false, shift: 0 };
+    this.controls = { throttle: 0, brake: 0, steer: 0, steerPull: 0, analogSteer: false, handbrake: false, boost: false, shift: 0 };
     this.audioFlags = { drifting: false, boosting: false, paused: false };
     this.hudFrame = {
       speedKmh: 0, gear: 'N', rpm: 0, rpmMax: 7200, throttle: 0, brake: 0, boost: 100, boosting: false,
@@ -1218,6 +1218,7 @@ export class Game {
     this.hud.showMenu();
     const route = this.world.routes.loop;
     this.vehicle.teleport(this.world.getSpawn('loop', route.startS - 8, this.pose));
+    this.car.resetBodyMotion();
     this.drift.reset();
     this.effects.clear();
     this.damage.reset();
@@ -1326,6 +1327,7 @@ export class Game {
       const angle=Math.atan2(p.rx,p.rz);Object.assign(spawn.quaternion,{x:0,y:Math.sin(angle/2),z:0,w:Math.cos(angle/2)});
     }
     this.vehicle.teleport(spawn);
+    this.car.resetBodyMotion();
     this.scenery?.runStart?.(route.roadId, mode.id === 'roam');
     this.adventure?.runStart(modeId);
     this.apexPractice?.reset();
@@ -2378,6 +2380,8 @@ export class Game {
     bridge?.reset();
     cut?.reset();
     this.vehicle.teleport(pose);
+    this.car.resetBodyMotion();
+    this.effects.resetTyres();
     this.session.addRespawn();
     this.lesson?.resetAttempt?.();
     if (this.lesson?.showing) this.hud.setCoachStep?.(this.lesson.step);
@@ -2490,7 +2494,10 @@ export class Game {
       this.input.setDrivingEnabled(true);
     }
     const state = this.vehicle.step(dt, HOLD);
-    if (this.paperPractice?.sector && this.state === 'running') this.vehicle.velocity.copy(state.forward).multiplyScalar(22);
+    if (this.paperPractice?.sector && this.state === 'running') {
+      this.vehicle.velocity.copy(state.forward).multiplyScalar(22);
+      this.vehicle.syncWheelSpeeds();
+    }
     if (!this.paperPractice) this.sendNetState(state, false, false);
     return state;
   }
@@ -2520,7 +2527,9 @@ export class Game {
     // Crash damage: a crushed nose loses power, bent front suspension pulls to one side.
     controls.throttle = input.throttle * this.damage.powerFactor;
     controls.brake = input.brake;
-    controls.steer = clamp(input.steer + this.damage.steerPull, -1, 1);
+    controls.steer = input.steer;
+    controls.steerPull = this.damage.steerPull;
+    controls.analogSteer = input.analogSteer;
     controls.handbrake = input.handbrake;
     this.boostHeld = Boolean(input.boost);
     controls.boost = boosting;
@@ -2603,6 +2612,7 @@ export class Game {
         this.damage.hit(contact);
         this.effects.emitImpact(contact);
       }
+      this.vehicle.syncWheelSpeeds();
       if (drift.active) this.drift.endDrift('wipeout');
       this.haptics?.impact?.(Math.max(8, speed * 0.6));
       this.hud.toast('Crashed into traffic · combo lost', 'warn');
@@ -2857,7 +2867,8 @@ export class Game {
     this.car.setInteriorView(this.cameraRig.mode === 'cockpit' && !enteringCabin && (this.state === 'running' || this.state === 'countdown' || paused));
     state.displayUnits = this.settings.units;
     this.car.sync(state, paused ? 0 : dt, this.nitro / this.vehicle.tuning.nitro.capacity,
-      this.world.apex?.wetness ?? (this.map?.id === 'jungle' ? 1 : 0), this.apexMeeting?.service?.phase === 'service');
+      this.world.apex?.wetness ?? (this.map?.id === 'jungle' ? 1 : 0), this.apexMeeting?.service?.phase === 'service',
+      this.cameraRig.mode === 'hood');
     if (this.state !== 'menu' && this.hud.inspectEngine) this.hud.setEngineView(false);
     const garage = this.state === 'menu' && this.hud.isGarageShowcaseActive?.();
     const engineOpen = garage && this.hud.inspectEngine && Boolean(this.car.model.bonnet);

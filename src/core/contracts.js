@@ -66,6 +66,8 @@
  * @property {number} throttle   0..1
  * @property {number} brake      0..1 (also reverse when stopped)
  * @property {number} steer      -1..1, positive steers right
+ * @property {number} [steerPull] Damage bias in fractions of available steering lock.
+ * @property {boolean} [analogSteer] True for the steering slider or stick, including return to centre.
  * @property {boolean} handbrake
  * @property {boolean} boost     Nitro requested.
  * @property {number} shift      -1 downshift, +1 upshift, 0 none (manual transmission only).
@@ -79,7 +81,7 @@
  * @property {number} compression   Suspension compression in metres relative to rest (+ compressed).
  * @property {number} steerAngle    Radians, positive steers right.
  * @property {number} spinAngle     Accumulated rolling angle in radians.
- * @property {number} spinSpeed     Rolling speed in rad/s.
+ * @property {number} spinSpeed     Wheel angular velocity in rad/s, positive forward, zero at lock.
  * @property {number} slip          0 = full grip, 1 = at the friction limit, >1 = sliding.
  * @property {number} load          Normal force in newtons.
  * @property {number} [temperature]  Simulated tread temperature in Celsius.

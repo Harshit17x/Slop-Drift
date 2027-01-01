@@ -6,7 +6,7 @@ import { NitroJets } from './NitroJets.js';
 import { Cockpit, cockpitEye } from './Cockpit.js';
 import { createCarModel } from './ModelCar.js';
 import { getCar } from '../vehicle/cars.js';
-import { bodyPoseTarget, smoothBodyPose } from './bodyPose.js';
+import { BODY_POSE, bodyPoseTarget, smoothBodyPose, springBodyPose, visibleCompression } from './bodyPose.js';
 import { CarLights } from './CarLights.js';
 
 const SPIN_AXIS = new THREE.Vector3(0, 1, 0);
@@ -85,9 +85,17 @@ export class CarVisual {
       trackFront: layout ? Math.abs(layout[1].x - layout[0].x) : 1.6,
       trackRear: layout ? Math.abs(layout[3].x - layout[2].x) : 1.6,
       wheelbase: layout ? Math.abs(layout[2].z - layout[0].z) : 2.6,
+      pivots: WHEEL_KEYS.map((key) => this.model.wheelPivots.get(key).position),
     };
     this.bodyPose = { roll: 0, pitch: 0, squat: 0 };
     this.bodyPoseTarget = { roll: 0, pitch: 0, squat: 0 };
+    this.bodyVelocity = { roll: 0, pitch: 0 };
+    this.bodyTuning = { ...BODY_POSE, ...getCar(this.carId).tuning.bodyPose };
+  }
+
+  resetBodyMotion() {
+    this.bodyPose.roll = this.bodyPose.pitch = this.bodyPose.squat = 0;
+    this.bodyVelocity.roll = this.bodyVelocity.pitch = 0;
   }
 
   /** Garage previews only need the exterior. Build the selected interior before driving. */
@@ -195,7 +203,7 @@ export class CarVisual {
    * @param {import('../core/contracts.js').VehicleState} state
    * @param {number} [dt]  Frame time, for the interior animation.
    */
-  sync(state, dt = 1 / 60, chargeFraction = 1, wetness = 0, pitService = false) {
+  sync(state, dt = 1 / 60, chargeFraction = 1, wetness = 0, pitService = false, hood = false) {
     if (this.upgradeGlow) {
       const glow = this.upgradeGlow;
       glow.remaining = Math.max(0, glow.remaining - dt);
@@ -210,17 +218,27 @@ export class CarVisual {
     // VehicleState.brake already follows the remapped pedal in reverse.
     const braking = state.brake > 0.05 && (!reversing || this.carId === 'gt');
     this.lights.update({ braking, reversing, night: this.night, wetness }, dt);
+    const tuning = this.bodyTuning;
+    const pose = this.bodyPose;
+    const target = this.bodyPoseTarget;
+    // The eye is attached to the chassis. Fade out extra motion without a rebound in the cabin.
+    if (this.interior || hood) {
+      target.roll = target.pitch = target.squat = 0;
+      this.bodyVelocity.roll = this.bodyVelocity.pitch = 0;
+      smoothBodyPose(pose, target, dt, tuning);
+    } else {
+      bodyPoseTarget(state.wheels, this.poseGeometry, target, tuning);
+      springBodyPose(pose, target, this.bodyVelocity, dt, tuning);
+    }
+    this.model.setBodyDynamics?.(pose);
     for (let i = 0; i < 4; i += 1) {
       const wheel = state.wheels[i];
-      this.model.setSuspension(WHEEL_KEYS[i], wheel.compression);
+      const pivot = this.poseGeometry.pivots[i];
+      const clearance = i < 2 ? tuning.archFront : tuning.archRear;
+      this.model.setSuspension(WHEEL_KEYS[i], visibleCompression(wheel.compression, pivot, pose, clearance));
       this.model.setWheelSpin(WHEEL_KEYS[i], wheel.spinAngle);
       if (this.carId === 'hatch') this.model.setTyreSurface(WHEEL_KEYS[i], wheel, state.speed, dt);
     }
-    // Extra body lean from the suspension; none from the driver's seat (the eye is fixed to the car).
-    if (this.interior) this.bodyPoseTarget.roll = this.bodyPoseTarget.pitch = this.bodyPoseTarget.squat = 0;
-    else bodyPoseTarget(state.wheels, this.poseGeometry, this.bodyPoseTarget);
-    smoothBodyPose(this.bodyPose, this.bodyPoseTarget, dt);
-    this.model.setBodyDynamics?.(this.bodyPose);
     if (this.roadKit) this.roadKit.visible = !this.interior && !this.model.engineBay?.visible;
     this.nitroJets.update(dt, state.boosting, chargeFraction);
     if (this.interior) this.cockpit.update(state, dt, this.lights, pitService);

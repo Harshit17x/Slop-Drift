@@ -9,6 +9,8 @@ import { BASE_TUNING } from './tuning.js';
 const HAS_URL = typeof import.meta.url === 'string';
 const scalePoints = (points, sx, sy, sz) => points.map(([x, y, z, ...rest]) => [x * sx, y * sy, z * sz, ...rest]);
 
+// Body pose arch clearances are metres of visible upward travel at rest.
+// The GT rear already sits inside the lip. Keep that original fit.
 export const CARS = Object.freeze([
   Object.freeze({
     id: 'hatch',
@@ -52,6 +54,7 @@ export const CARS = Object.freeze([
     },
     // Fictional gravel stage setup, informed by Rally2 five-speed AWD cars.
     tuning: {
+      bodyPose: { rollGain: .95, pitchGain: .8, rollHz: 2.5, pitchHz: 2.8, archFront: .065, archRear: .065 },
       geometry: { halfTrack: 0.843, wheelCenterY: 0.366, wheelRadius: 0.366 },
       mass: 1280, com: { y: 0.48, z: -0.12 },
       drivetrain: {
@@ -70,9 +73,9 @@ export const CARS = Object.freeze([
       tire: { relaxationLength: 0.25, peakSlipDeg: 9.5, slideRatio: 0.89, falloff: 0.95, gravelPeakDeg: 14, gravelSlideRatio: 0.94 },
       // A fast, high-angle rack for short hairpins. Gentle initial response keeps
       // small corrections useful on the straight; full input still reaches full lock.
-      steering: { maxLockDeg: 53, mechanicalLockDeg: 57, rate: 5.1, returnRate: 9.2,
+      steering: { keyRamp: .125, brakeLock: .48, maxLockDeg: 53, mechanicalLockDeg: 57, rate: 5.1, returnRate: 9.2,
         lockSpeedRef: 15, countersteerRange: 1.45, inputExponent: 1.22 },
-      assist: { carryAngleDeg: 27, holdThrottle: 0.17, releaseRate: 2.5,
+      assist: { carryAngleDeg: 27, holdThrottle: 0.17, releaseRate: 2.5, handbrakeYawDamping: .55,
         slipStartDeg: 4, slipFullDeg: 18, steerBlend: 0.92, yawDamping: 2.6 },
       brakes: { frontBias: 0.61 },
     },
@@ -131,6 +134,7 @@ export const CARS = Object.freeze([
     // Race weight depends on BoP. Torque map, axle loads, gearing, tyre curves,
     // dampers and aero coefficients below are simulation setup estimates.
     tuning: {
+      bodyPose: { rollGain: .58, pitchGain: .38, rollHz: 4.1, pitchHz: 4.4, archFront: .008, archRear: 0 },
       mass: 1250, com: { y: 0.40, z: 0.22 },
       inertiaBox: { width: 2.04, height: 1.24, length: 4.619 },
       geometry: { frontAxleZ: -1.2535, rearAxleZ: 1.2535, halfTrack: 0.87, frontHalfTrack: 0.86,
@@ -145,7 +149,7 @@ export const CARS = Object.freeze([
         rollCentreFront: 0.03, rollCentreRear: 0.06, antiRollFront: 36100, antiRollRear: 14300,
         damperKnee: 0.08,
       },
-      steering: { maxLockDeg: 29, mechanicalLockDeg: 34, rate: 3.8, returnRate: 6.2 },
+      steering: { keyRamp: .09, brakeLock: .97, maxLockDeg: 29, mechanicalLockDeg: 34, rate: 3.8, returnRate: 6.2 },
       // Slick mu at the static corner load; load sensitivity takes ~6 % off it at the limit.
       tire: { slickThermal: { initial: 52, optimum: 78, heatCapacity: 14500 },
         relaxationLength: 0.42, combinedBraking: true, mu: 1.6, frontGrip: 1, rearGrip: 1.025, peakSlipDeg: 6.6, slideRatio: 0.83,
@@ -161,7 +165,7 @@ export const CARS = Object.freeze([
           [7500,0.97],[8000,0.935],[8600,0.879],[9000,0.83],[9250,0.785]],
         gearRatios: [3.15, 2.22, 1.72, 1.40, 1.19, 1.02], finalDrive: 4.10, shiftTime: 0.065,
       },
-      brakes: { maxForce: 24800, frontBias: 0.584, absRatio: 0.95 },
+      brakes: { maxForce: 24800, frontBias: 0.584, absSlip: .9 },
       aero: { airborneWingShare: 0.4, dragArea: 1.08, liftArea: 2.7, downforceFront: 0.42 },
       body: {
         contactPoints: scalePoints(BASE_TUNING.body.contactPoints, 1.10, 0.92, 1.05),
@@ -241,6 +245,7 @@ export const CARS = Object.freeze([
     // MTV-CL dampers). Estimates: 1,950 kg 4x4 AT, 54/46 split, ~1.4 Hz front / 1.6 Hz rear ride, damping
     // ~0.35 bump / 0.55 rebound, ~200 mm of wheel travel, soft anti-roll bars, gear ratios.
     tuning: {
+      bodyPose: { rollGain: .61, pitchGain: .28, rollHz: 1.8, pitchHz: 2.1, archFront: .066, archRear: .054 },
       mass: 1950,
       com: { y: 0.78, z: -0.12 }, // 54 % front
       inertiaBox: { width: 2.0, height: 1.9, length: 4.4 },
@@ -257,6 +262,7 @@ export const CARS = Object.freeze([
       },
       // Highway-terrain tyres: about 0.8 g on dry tarmac, forgiving past the limit.
       // Tall sidewalls: more load-sensitive than a sports tyre.
+      steering: { keyRamp: .15, brakeLock: .72 },
       tire: { mu: 0.98, peakSlipDeg: 10, slideRatio: 0.88, falloff: 1.0, loadSensitivity: 0.16 },
       drivetrain: {
         awd: true, peakTorque: 400, idleRpm: 800, launchRpm: 1300, redlineRpm: 4500, limiterRpm: 4800, upshiftRpm: 4100,
@@ -266,7 +272,8 @@ export const CARS = Object.freeze([
         gearRatios: [4.7, 2.9, 1.8, 1.2, 0.85, 0.65], finalDrive: 4.1, shiftTime: 0.22,
         engineBrakeBase: 14,
       },
-      brakes: { maxForce: 17000 },
+      // The tall body unloads the rear tyres quickly under braking.
+      brakes: { maxForce: 20000, frontBias: .68, absSlip: .61 },
       aero: { dragArea: 1.5, liftArea: 0 },
       body: {
         // Underbody, rocker panels and roof corners in the exported model's metre frame.
@@ -355,6 +362,7 @@ export const CARS = Object.freeze([
         level: 0.95, sample: 0.55, exhaust: [120, 0.9, 5], lowpass: [800, 9000], drive: 0.6, rough: 0.4, jitter: 9 },
     },
     tuning: {
+      bodyPose: { rollGain: .92, pitchGain: 1.05, rollHz: 2.8, pitchHz: 3.1, archFront: .022, archRear: .022 },
       mass: 1320,
       com: { y: 0.44, z: -0.08 },
       inertiaBox: { width: 1.98, height: 1.38, length: 4.52 },
@@ -382,9 +390,9 @@ export const CARS = Object.freeze([
         antiRollRear: 2200,
         damperKnee: 0.14,
       },
-      steering: { maxLockDeg: 51, mechanicalLockDeg: 61, rate: 4.4, returnRate: 7.6,
+      steering: { keyRamp: .12, brakeLock: .48, maxLockDeg: 51, mechanicalLockDeg: 61, rate: 4.4, returnRate: 7.6,
         lockSpeedRef: 16, countersteerRange: 1.4, inputExponent: 1.15 },
-      assist: { carryAngleDeg: 41, holdThrottle: 0.26, releaseRate: 1.5,
+      assist: { carryAngleDeg: 41, maxCarryAngleDeg: 37, holdThrottle: 0.26, releaseRate: 1.5,
         slipStartDeg: 7, slipFullDeg: 27, steerBlend: 0.80, yawDamping: 1.7 },
       tire: {
         mu: 1.24,
@@ -495,6 +503,7 @@ export const CARS = Object.freeze([
         pulse: [0.022, 0.014], level: 1.05, sample: 0.5, exhaust: [260, 1.0, 5], lowpass: [900, 9500], drive: 0.45, rough: 0.22, jitter: 5 },
     },
     tuning: {
+      bodyPose: { rollGain: .53, pitchGain: .93, rollHz: 2.85, pitchHz: 3.1, archFront: .046, archRear: .046 },
       mass: 1740,
       // Engine up front, transaxle at the back: ~54 % front static weight.
       com: { y: 0.47, z: -0.11 },
@@ -522,7 +531,7 @@ export const CARS = Object.freeze([
         antiRollRear: 4200,
         damperKnee: 0.13,
       },
-      steering: { maxLockDeg: 37, mechanicalLockDeg: 43, rate: 4.0, returnRate: 6.6 },
+      steering: { keyRamp: .105, maxLockDeg: 37, mechanicalLockDeg: 43, rate: 4.0, returnRate: 6.6 },
       tire: {
         mu: 1.32,
         peakSlipDeg: 9.6,
@@ -648,6 +657,7 @@ export const CARS = Object.freeze([
       },
     },
     tuning: {
+      bodyPose: { rollGain: .25, pitchGain: .16, rollHz: 3.7, pitchHz: 4, archFront: .037, archRear: .037 },
       mass: 1570,
       com: { y: 0.42, z: 0.12931 }, // 45/55 split on the model's 2.5862 m wheelbase
       inertiaBox: { width: 2.21, height: 1.17, length: 4.50 },
@@ -675,7 +685,7 @@ export const CARS = Object.freeze([
         antiRollRear: 13000,
         damperKnee: 0.11,
       },
-      steering: { maxLockDeg: 34, mechanicalLockDeg: 41, rate: 4.1, returnRate: 6.8 },
+      steering: { keyRamp: .085, brakeLock: .92, maxLockDeg: 34, mechanicalLockDeg: 41, rate: 4.1, returnRate: 6.8 },
       tire: {
         mu: 1.54,
         frontGrip: 1.0,
@@ -692,6 +702,8 @@ export const CARS = Object.freeze([
         awd: true,
         // SF90 Stradale press kit, pp. 4, 12–13. Motor split, force limits and ratios are game tuning.
         hybrid: {
+            // Unload the rear clutch before engaging the next gear. Front motors fill the torque cut.
+          unloadTime: .016,
           powerW: 162000, frontMotorW: 50000, frontMotorForce: 2600, rearMotorTorque: 200,
           frontCutoff: 210 / 3.6, reverseLimit: 25 / 3.6,
         },
@@ -716,7 +728,7 @@ export const CARS = Object.freeze([
         shiftTime: 0.04,
         engineBrakeBase: 14,
       },
-      brakes: { maxForce: 26500, frontBias: 0.60, absRatio: 0.94 },
+      brakes: { maxForce: 26500, frontBias: 0.60, absSlip: .9 },
       aero: { dragArea: 1.14, liftArea: 1.45, downforceFront: 0.41 },
       body: {
         contactPoints: [
@@ -785,11 +797,13 @@ export const CARS = Object.freeze([
         lowpass: [810,8450], drive: .55, rough: .27, jitter: 4 },
     },
     tuning: {
+      bodyPose: { rollGain: .61, pitchGain: .42, rollHz: 2.4, pitchHz: 2.7, archFront: .04, archRear: .048 },
       mass: 1563, com: { y: .465, z: -.076 }, inertiaBox: { width: 1.81, length: 4.52, height: 1.275 },
       geometry: { frontAxleZ: -1.265, rearAxleZ: 1.265, halfTrack: .767, frontHalfTrack: .76,
         frontWheelRadius: .322, wheelRadius: .318, wheelCenterY: .318 },
       drivetrain: {
         awd: false, frontDriveShare: 0, axleTorqueBias: 2.65, peakTorque: 427,
+        efficiency: .985, coupledInertia: .14,
         idleRpm: 780, launchRpm: 3350, redlineRpm: 6800, limiterRpm: 6900, upshiftRpm: 6480,
         downshiftRpmCoast: 1520, downshiftRpmPower: 3300, engineBrakeBase: 14, engineInertia: .21,
         gearRatios: [3.827, 2.36, 1.685, 1.312, 1, .793], reverseRatio: 3.28, finalDrive: 3.133, shiftTime: .23,
@@ -800,9 +814,9 @@ export const CARS = Object.freeze([
       suspension: { staticLength: .236, travel: .103, springFront: 46100, springRear: 42500,
         bumpFront: 2880, reboundFront: 5060, bumpRear: 2650, reboundRear: 4680,
         rollCentreFront: .058, rollCentreRear: .103, antiRollFront: 15300, antiRollRear: 8300 },
-      steering: { maxLockDeg: 38, mechanicalLockDeg: 44, rate: 4.1, returnRate: 6.6 },
+      steering: { keyRamp: .115, maxLockDeg: 38, mechanicalLockDeg: 44, rate: 4.1, returnRate: 6.6 },
       tire: { mu: 1.11, rearGrip: 1.018, peakSlipDeg: 9.3, relaxationLength: .34, slideRatio: .873, falloff: 1.08 },
-      brakes: { maxForce: 19300, frontBias: .627 },
+      brakes: { maxForce: 20500, frontBias: .627 },
       aero: { dragArea: .64, liftArea: .18, downforceFront: .32 },
       body: { contactPoints: scalePoints(BASE_TUNING.body.contactPoints, .99, .93, 1.05),
         collisionSpheres: scalePoints(BASE_TUNING.body.collisionSpheres, 1, .94, 1.06) },

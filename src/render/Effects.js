@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SURFACE } from '../config.js';
-import { clamp } from '../core/math.js';
+import { clamp, smoothstep } from '../core/math.js';
+import { tyreLoadScale } from '../audio/driveCues.js';
 
 const MAX_PARTICLES = 1800;
 const MAX_SPARKS = 480;
@@ -8,6 +9,9 @@ const MAX_SKID_QUADS = 2400;
 const SKID_LIFE = 14; // seconds a tyre mark stays visible
 const SKID_HALF_WIDTH = 0.12;
 const GRAVITY = 9.81;
+const MARK_SLIP = 1.12;
+const SMOKE_SLIP = 1.25;
+const SMOKE_HEAT = .12;
 
 // Choose at the contact patch so a tyre on the verge throws different material from one on the road.
 const TYRE_TRAIL = Object.freeze({
@@ -546,49 +550,43 @@ export class Effects {
     const speed = state.speed;
     const velocity = state.velocity;
     const right = state.right;
-    // How sideways the car is travelling. A drift keeps the tyres' grip demand only just past the limit,
-    // so slip alone under-reports it; the body slip angle says how hard the rubber is being dragged.
-    const slideDeg = Math.abs(state.slipAngle || 0) * 57.3;
-    const slide = clamp((slideDeg - 7) / 18, 0, 1.4) * clamp((speed - 4) / 6, 0, 1);
     for (let i = 0; i < 4; i += 1) {
       const wheel = state.wheels[i];
       const trail = this.trails[i];
       const rear = i >= 2;
       const material = TYRE_TRAIL[wheel.surface];
       const rubber = material === 'wisp';
-      if (wheel.contact && material && state.landing > 2.5) {
+      const load = tyreLoadScale(wheel);
+      if (load > 0 && material && state.landing > 2.5) {
         const p = wheel.contactPoint;
         this.burst(material, p.x, p.y + 0.15, p.z, Math.min(4, Math.round(state.landing * 0.5 * this.intensity)), 2.2);
       }
-      // Burnouts smoke at walking pace; marks and dust need the car to be moving.
-      const spinning = wheel.contact && wheel.slip > 1.25 && rubber;
-      const overRaw = wheel.contact ? Math.max(wheel.slip - 1, rubber ? slide * (rear ? 1 : 0.35) : 0) : 0;
-      // Sliding heats the tread fast; it cools over about a second.
-      const heat = this.tyreHeat[i] = clamp(this.tyreHeat[i] + (overRaw > 0.05 ? overRaw * 2.6 : -1.1) * dt, 0, 1);
-      if (!wheel.contact || (speed < 2.5 && !(spinning && speed > 0.3))) {
+      // A spinning wheel can heat its tread at rest. A locked wheel stops heating
+      // as the car stops. An unloaded tyre cannot borrow heat from the other axle.
+      const spinning = rubber && wheel.slip > SMOKE_SLIP && Math.abs(wheel.spinSpeed) > 16;
+      const moving = load > 0 && (speed > 2.5 || spinning);
+      const over = Math.max(0, wheel.slip - 1);
+      const warming = moving && rubber && wheel.slip > SMOKE_SLIP;
+      const heat = this.tyreHeat[i] = clamp(this.tyreHeat[i] + (warming ? over * load * 2.6 : -1.1) * dt, 0, 1);
+      if (!moving) {
         trail.active = false;
         continue;
       }
       const point = wheel.contactPoint;
-      const over = overRaw;
       let kind = material;
       let rate = 0; // particles per second
       let mark = 0;
       let scale = 1;
       if (rubber) {
         kind = null;
-        if (over > 0.02) {
-          // A proper slide (drift, burnout, handbrake) pours out thick smoke from the rear tyres;
-          // a light scrub or a locked front wheel only wisps.
-          const heavy = over > 0.25 && (rear || over > 0.6);
+        // Faint marks precede smoke. A cold tyre can break traction briefly without a cloud.
+        if (speed > 2.5) mark = Math.min(.75, load * .68 * smoothstep(MARK_SLIP, 1.9, wheel.slip));
+        if (warming && heat >= SMOKE_HEAT) {
+          const heavy = heat > .35 && (wheel.locked || over > (rear ? .45 : .8));
           kind = heavy ? 'smoke' : 'wisp';
-          const strength = clamp(over * 1.4, 0.15, 1.4);
-          // Smoke is vaporised rubber: it scales with how hard the tyre is pressed down (load) and
-          // only pours once the tread is hot.
-          const loadK = clamp((wheel.load || 3200) / 3200, 0.45, 1.6);
-          rate = (heavy ? 44 : 14) * strength * (rear ? 1 : 0.55) * loadK * (0.25 + 0.75 * heat);
-          scale = 0.85 + clamp(speed / 30, 0, 0.7) + (heavy ? clamp(over - 0.5, 0, 0.6) : 0);
-          mark = speed > 2.5 ? clamp(0.25 + over * 0.7, 0, 0.75) : 0;
+          const strength = clamp(over, 0, 1) * (rear || wheel.locked ? 1 : .5);
+          rate = (heavy ? 32 : 12) * strength * load * (.35 + .65 * heat);
+          scale = .8 + clamp(speed / 30, 0, .6) + (heavy ? clamp(over - .5, 0, .4) : 0);
         }
       } else if (kind === 'mud') {
         rate = clamp(speed + over * 14, 4, 38);
@@ -607,6 +605,10 @@ export class Effects {
         rate = Math.min(12, speed * 0.32);
         scale = 0.7;
       }
+      if (!rubber) {
+        rate *= load;
+        mark *= load;
+      }
       if (mark > 0) this.addSkid(i, wheel, state.forward, mark);
       else trail.active = false;
       if (!kind) continue;
@@ -622,7 +624,7 @@ export class Effects {
         this.emitClock[i] -= 1;
         const smoky = kind === 'smoke' || kind === 'wisp';
         if (smoky) {
-          const wrap = Math.random() < 0.4; // round the back of the tyre rather than straight off the road
+          const wrap = !wheel.locked && Math.random() < 0.4;
           const back = (wrap ? 0.32 : 0.18) * roll;
           const fling = tread * (wrap ? 0.05 : 0.1);
           this.spawn(kind,
@@ -805,6 +807,13 @@ export class Effects {
     this.skidFull = true;
     this.skidDirty = true;
     this.sparkClock = 0;
+    this.resetTyres();
+  }
+
+  // Respawn breaks the trails without erasing the rubber already on the road.
+  resetTyres() {
+    this.tyreHeat.fill(0);
+    this.emitClock.fill(0);
     for (const trail of this.trails) trail.active = false;
   }
 

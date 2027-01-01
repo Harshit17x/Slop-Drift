@@ -47,6 +47,13 @@ const TUNING = Object.freeze({
   boostAttack: 16,
   boostRelease: 3.4,
   gRate: 6.5,
+  longitudinalRate: 5.5,
+  // The short chase arm still needs room for the tail at the end of a slick-tyre stop.
+  brakingLimit: 1.2,
+  accelerationLimit: 1,
+  distancePerG: .8,
+  tiltPerG: .011,
+  headTravelPerG: .035,
   fovAttack: 6.2,
   fovRelease: 2.7,
   // How much of the slide the camera keeps in frame: 0 = pure travel direction,
@@ -119,6 +126,9 @@ export class CameraRig {
     this.drift = 0; // smoothed 0..1 slide strength
     this.boost = 0; // smoothed 0..1 nitro
     this.gLat = 0; // smoothed lateral acceleration (g)
+    this.gLong = 0;
+    this.lastG = 0;
+    this.previousG = 0;
     this.latSpeed = 0; // smoothed sideways velocity (m/s)
     this.yawRate = 0; // smoothed chassis yaw rate (rad/s)
     this.fov = CONFIG.camera.fovBase;
@@ -173,6 +183,7 @@ export class CameraRig {
   resetMotion() {
     this.kickVel = this.kick = this.shake = 0;
     this.launchTime = this.launchOffset = 0;
+    this.gLong = this.lastG = this.previousG = 0;
   }
 
   launch() {
@@ -260,6 +271,14 @@ export class CameraRig {
       ? boostTarget
       : damp(this.boost, boostTarget, boostTarget > this.boost ? TUNING.boostAttack : TUNING.boostRelease, dt);
     this.gLat = snap ? clamp(state.gLat, -2.2, 2.2) : damp(this.gLat, clamp(state.gLat, -2.2, 2.2), TUNING.gRate, dt);
+    if (dt > 0) {
+      // A median of three rejects a one-frame kerb strike before it can move the view.
+      const sample = state.airborne ? 0 : clamp(state.gLong || 0, -TUNING.brakingLimit, TUNING.accelerationLimit);
+      const median = clamp(this.lastG, Math.min(this.previousG, sample), Math.max(this.previousG, sample));
+      this.previousG = this.lastG;
+      this.lastG = sample;
+      this.gLong = damp(this.gLong, median, TUNING.longitudinalRate, dt);
+    }
     this.latSpeed = snap
       ? clamp(state.lateralSpeed, -18, 18)
       : damp(this.latSpeed, clamp(state.lateralSpeed, -18, 18), TUNING.gRate, dt);
@@ -295,6 +314,7 @@ export class CameraRig {
     // ---- framing
     const far = this.mode === 'far';
     const diorama = this.mode === 'diorama';
+    const surge = lookBack || diorama ? 0 : this.gLong;
     if (!this.shakeEnabled || this.shake >= 0.3) this.kick = this.kickVel = 0;
     // Only the first second after GO can excite this longitudinal damper.
     if (!this.launchInertia || state.brake || state.handbrake || (this.launchOffset > .01 && !state.throttle)) {
@@ -352,15 +372,18 @@ export class CameraRig {
       if (this.mode === 'hood') offset.set(0, this.cockpitEye.y + 0.09, this.cockpitEye.z - 0.84);
       // Driver's eye in the seat (chassis space plus the chassis' 0.13 m ride height).
       else offset.set(this.cockpitEye.x, this.cockpitEye.y, this.cockpitEye.z);
+      offset.z += surge * TUNING.headTravelPerG;
       position.copy(offset).applyQuaternion(state.quaternion).add(state.position);
       // In the seat the head tips a little down, so the dash, the wheel and the hands sit in view.
       const headTilt = cockpit && !lookBack ? (this.cockpitEye.pitch ?? -0.1) : 0;
-      euler.set(this.lookPitch + headTilt, this.lookYaw + (lookBack ? Math.PI : 0), 0, 'YXZ');
+      euler.set(this.lookPitch + headTilt + surge * TUNING.tiltPerG, this.lookYaw + (lookBack ? Math.PI : 0), 0, 'YXZ');
       desiredQuaternion.copy(this.interiorQuaternion).multiply(lookQuaternion.setFromEuler(euler));
       fovTarget = CONFIG.camera.fovBase + interiorSpeedFov + (cockpit ? 7 : 3) + 4.5 * this.boost;
     } else {
       const yaw = this.yaw + (lookBack ? Math.PI : 0) - this.lookYaw;
-      const distance = this.distance + (this.mode === 'chase' && !lookBack ? this.launchOffset : 0);
+      // At GO the optional launch pull fills only the part the tyres have yet to supply.
+      const launch = this.mode === 'chase' && !lookBack ? this.launchOffset * (1 - Math.max(0, surge)) : 0;
+      const distance = this.distance + surge * TUNING.distancePerG + launch;
       const pitchLift = -this.lookPitch * distance;
       const dirX = Math.sin(yaw);
       const dirZ = -Math.cos(yaw);
@@ -371,7 +394,7 @@ export class CameraRig {
       // horizon in view. Nitro and slides pull it back a touch for a wider, faster frame.
       position.set(
         state.position.x - dirX * distance + rightX * lateral,
-        this.anchorY + this.height - this.slope * this.distance * (lookBack ? -0.7 : 0.7) + pitchLift,
+        this.anchorY + this.height - this.slope * distance * (lookBack ? -0.7 : 0.7) + pitchLift,
         state.position.z - dirZ * distance + rightZ * lateral,
       );
       const floor = this.world.heightAt(position.x, position.z, state.position.y) + 0.85;
@@ -408,6 +431,9 @@ export class CameraRig {
       );
       lookMatrix.lookAt(position, target, UP);
       desiredQuaternion.setFromRotationMatrix(lookMatrix);
+      if (surge !== 0) {
+        desiredQuaternion.multiply(lookQuaternion.setFromAxisAngle(PITCH_AXIS, surge * TUNING.tiltPerG));
+      }
       if (this.roll !== 0) {
         desiredQuaternion.multiply(lookQuaternion.setFromAxisAngle(ROLL_AXIS, this.roll));
       }

@@ -18,12 +18,14 @@ export class Drivetrain {
   }
 
   configure(tuning) {
+    this.pendingGear = 0;
     this.t = tuning.drivetrain;
     this.wheelRadius = tuning.geometry.wheelRadius;
     this.gearCount = this.t.gearRatios.length;
   }
 
   reset() {
+    this.pendingGear = 0;
     this.gear = 1;
     this.rpm = this.t.idleRpm;
     this.engineRpm = this.t.idleRpm;
@@ -45,6 +47,7 @@ export class Drivetrain {
   setGear(gear) {
     const g = Math.max(-1, Math.min(this.gearCount, gear | 0));
     if (g === this.gear) return;
+    this.pendingGear = 0;
     this.gear = g;
     this.shiftTimer = this.t.shiftTime;
     this.shifted = true;
@@ -107,6 +110,12 @@ export class Drivetrain {
     this.shifted = false;
     if (this.shiftTimer > 0) this.shiftTimer = Math.max(0, this.shiftTimer - dt);
 
+    if (this.pendingGear && this.shiftTimer <= t.shiftTime - t.hybrid.unloadTime) {
+      this.gear = this.pendingGear;
+      this.pendingGear = 0;
+      this.shifted = true;
+    }
+
     const coupled = t.raceSequential || t.manualClutch;
     // Protect the gearbox against a downshift that would mechanically
     // over-rev the engine, including when the driven tyres are spinning.
@@ -114,10 +123,17 @@ export class Drivetrain {
       this.wheelRpm(wheelOmega + spinOmega, this.gear - 1) < t.limiterRpm;
     if (auto) {
       if (this.gear >= 1 && this.shiftTimer <= 0) {
-        const rpm = this.wheelRpm(wheelOmega, this.gear);
+        // The limiter can arrive before the shift point under traction.
+        // Count normal driven slip, but ignore the excess of a burnout.
+        const rpm = this.wheelRpm(wheelOmega + Math.min(spinOmega, wheelOmega * t.shiftSlip), this.gear);
         const movingForward = wheelOmega > 0;
         if (movingForward && rpm > t.upshiftRpm && this.gear < this.gearCount) {
-          this.setGear(this.gear + 1);
+          if (t.hybrid?.unloadTime) {
+            // Cut torque in the outgoing gear so the loaded tyres can unwind
+            // before the incoming clutch takes up the rest of the shift.
+            this.shiftTimer = t.shiftTime;
+            this.pendingGear = this.gear + 1;
+          } else this.setGear(this.gear + 1);
         } else if (this.gear > 1) {
           const down = t.downshiftRpmCoast + (t.downshiftRpmPower - t.downshiftRpmCoast) * throttle;
           const lower = this.wheelRpm(wheelOmega, this.gear - 1);

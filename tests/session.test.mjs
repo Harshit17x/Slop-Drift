@@ -436,6 +436,16 @@ function scoringGame() {
   return { game, session, drift, career, run, step };
 }
 
+test('side damage stays separate from released steering controls', () => {
+  const { game, step } = scoringGame();
+  game.damage.steerPull = .03;
+  step(0);
+  assert(game.controls.steer === 0 && game.controls.steerPull === .03, 'damage must not simulate a held key');
+  game.damage.steerPull = 0;
+  step(0);
+  assert(game.controls.steerPull === 0, 'repair clears the reused controls');
+});
+
 test('saved build drives input, HUD and boost, then restores after a fixed-spec event', () => {
   const { game, career } = scoringGame();
   const stages = { engine: 2, tires: 1, nitro: 3, chassis: 2 };

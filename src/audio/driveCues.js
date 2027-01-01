@@ -1,15 +1,32 @@
-import { smoothstep } from '../core/math.js';
+import { clamp, smoothstep } from '../core/math.js';
+
+// A typical loaded road tyre supports about a quarter of the base car. A tyre
+// that is just touching the ground should leave almost no trace or sound.
+const REFERENCE_LOAD = 3200;
+export function tyreLoadScale(wheel) {
+  return wheel.contact ? clamp((wheel.load ?? REFERENCE_LOAD) / REFERENCE_LOAD, 0, 1.4) : 0;
+}
 
 // Metres per second. Keep the upper rush independent of the middle register.
 export const middleWind = speed => smoothstep(110 / 3.6, 150 / 3.6, speed);
 
 // Shared, instantaneous stage of tyre demand ahead of the sustained skid.
-// Ignore longitudinal slip on a straight and leave ABS pulses to the brake cue.
+// Front scrub can start before the chassis turns. Straight launches get a quieter
+// scuff as the tread hooks up, without a constant hiss at cruising speed.
 export function scrubLevel(state, maxSlip, absActive, drifting) {
   if (absActive || drifting || state.airborne) return 0;
-  const lateral = Math.abs(state.slipAngle || 0);
-  return smoothstep(5, 14, state.speed || 0) * smoothstep(.02, .062, lateral)
-    * smoothstep(.52, .87, maxSlip) * (1 - smoothstep(.93, 1.42, maxSlip));
+  const speed = state.speed || 0;
+  const lateral = Math.max(Math.abs(state.slipAngle || 0), Math.abs(state.steerAngle || 0));
+  const turning = smoothstep(5, 14, speed) * smoothstep(.02, .062, lateral);
+  const launch = .32 * (state.throttle || 0) * smoothstep(.5, 3, speed) * (1 - smoothstep(6, 16, speed));
+  return Math.max(turning, launch) * smoothstep(.52, .87, maxSlip) * (1 - smoothstep(.93, 1.42, maxSlip));
+}
+
+// Wheelspin can be loud even when the car itself is barely moving.
+export function squealLevel(wheel, speed) {
+  const movement = Math.max(smoothstep(1.5, 7.5, speed), smoothstep(16, 45, Math.abs(wheel.spinSpeed || 0)));
+  const slide = smoothstep(1, 2.15, wheel.slip || 0);
+  return movement * Math.sqrt(tyreLoadScale(wheel)) * (wheel.locked ? 1 : slide);
 }
 
 // Reuse the race's road projection. No spatial search, loops or emitters to leave behind.
