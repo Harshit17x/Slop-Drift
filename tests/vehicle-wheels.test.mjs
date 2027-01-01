@@ -114,9 +114,23 @@ console.log('Lock timing, ABS, 240 Hz and independent handbrake checks passed.')
 
 // Feed the same steer-source flag used by the keyboard and touch arrows.
 // Inspect the fixed-step rack input so render interpolation cannot mask a delay.
-function key(v, steer, ticks) {
-  for (let i = 0; i < ticks; i++) v.step(DT, { steer, analogSteer: false });
+function key(v, steer, ticks, steerPull = 0) {
+  for (let i = 0; i < ticks; i++) v.step(DT, { steer, steerPull, analogSteer: false });
   return v.steerInput;
+}
+
+for (const pull of [-.03, .03]) {
+  const gt = new Vehicle({ tuning: getCar('gt').tuning });
+  const tap = key(gt, 1, 6);
+  gt.teleport();
+  for (const direction of [1, -1]) {
+    assert.equal(key(gt, 0, 120, pull), 0);
+    assert.equal(gt.keyTime, 0);
+    const bias = gt.steerAngle;
+    assert.ok(bias * pull > 0, 'damage still pulls the wheels with keys released');
+    assert.equal(key(gt, direction, 6, pull), direction * tap, 'damage preserves 50 ms tap easing');
+    assert.ok(Math.abs(gt.steerAngle - bias - direction * tap * bias / pull) < 1e-6);
+  }
 }
 
 for (const car of CARS) {

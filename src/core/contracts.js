@@ -66,6 +66,7 @@
  * @property {number} throttle   0..1
  * @property {number} brake      0..1 (also reverse when stopped)
  * @property {number} steer      -1..1, positive steers right
+ * @property {number} [steerPull] Damage bias in fractions of available steering lock.
  * @property {boolean} [analogSteer] True for the steering slider or stick, including return to centre.
  * @property {boolean} handbrake
  * @property {boolean} boost     Nitro requested.

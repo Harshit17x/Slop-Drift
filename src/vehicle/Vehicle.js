@@ -619,7 +619,9 @@ export class Vehicle {
     this.brakeSteering += (trail - this.brakeSteering) * -Math.expm1(-st.brakeRate * dt);
     const brakeLock = this.peakSlip * st.brakeLock;
     lock = lerp(lock, Math.min(lock, brakeLock), this.brakeSteering);
-    let steer = this.steerInput * lock;
+    // Damage deflects the wheels without holding a key or signalling drift intent.
+    const rack = clamp(this.steerInput + num(controls.steerPull), -1, 1);
+    let steer = rack * lock;
     const bodySlip = speed > 1.5 ? Math.atan2(latSpeed, Math.abs(fwdSpeed)) : 0;
     // A handbrake tap requests a slide. Keep that intent while the driver powers through it,
     // then progressively restore normal traction when they lift or straighten the car.
@@ -654,7 +656,7 @@ export class Vehicle {
     const slipFactor = smoothstep(as.slipStartDeg * DEG2RAD, as.slipFullDeg * DEG2RAD, Math.abs(bodySlip)) * smoothstep(as.minSpeed * 0.6, as.minSpeed, speed);
     const assistAmount = assist * slipFactor;
     if (assistAmount > 0 && fwdSpeed > 2) {
-      const assisted = frontTravel + this.steerInput * Math.min(lock, st.maxLockDeg * DEG2RAD) * as.driverAuthority;
+      const assisted = frontTravel + rack * Math.min(lock, st.maxLockDeg * DEG2RAD) * as.driverAuthority;
       // A committed steering command takes priority when catching or releasing a slide.
       const driverOverride = smoothstep(0.25, 0.95, Math.abs(this.steerInput));
       const catchAuthority = lerp(.8, 1, handling);
