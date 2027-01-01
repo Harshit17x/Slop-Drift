@@ -14,7 +14,7 @@ const HUNDRED = 100 / 3.6;
 const GAS = { throttle: 1 };
 const RAW = { abs: false, handling: 'none', driftAssist: false };
 const check = process.argv.includes('--check');
-const [file = 'docs/physics/phase-1-after.json', ...ids] = process.argv.slice(2).filter(arg => arg !== '--check');
+const [file, ...ids] = process.argv.slice(2).filter(arg => arg !== '--check');
 const start = performance.now();
 const round = n => Number(n.toFixed(4));
 const clamp = v => Math.max(-1, Math.min(1, v));
@@ -254,12 +254,15 @@ console.table(Object.entries(results).map(([car, r]) => ({
   raw: r.unaided100, camera: r.brakeCameraM, launch: r.launchCameraM, delta240: round(r.stop240M - r.stopM),
 })));
 const seconds = round((performance.now() - start) / 1000);
-mkdirSync(dirname(file), { recursive: true });
-writeFileSync(file, JSON.stringify({ hz: HZ, physicsUs, seconds, results }, null, 2) + '\n');
-console.log({ physicsUs, seconds, file });
+if (file) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ hz: HZ, physicsUs, seconds, results }, null, 2) + '\n');
+}
+console.log({ physicsUs, seconds });
 
 if (check) {
-  const before = JSON.parse(readFileSync(new URL('../../docs/physics/phase-1-before.json', import.meta.url)));
+  // Only retain the measurements from 97fed38 used by the checks below.
+  const before = JSON.parse(readFileSync(new URL('./baseline.json', import.meta.url)));
   const failures = [];
   for (const [id, r] of Object.entries(results)) {
     const stock = before.results[id];
