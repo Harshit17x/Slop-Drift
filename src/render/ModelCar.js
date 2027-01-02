@@ -213,8 +213,10 @@ function lampCore(material, finish) {
   ` : /* glsl */ `
     float centre = ${a} + vLampXY.x * (${b} + ${c} * vLampXY.x);
     float width = max(.002, fwidth(vLampXY.y));
-    float core = 1.0 - smoothstep(.0004, .002 + width, abs(vLampXY.y - centre));
-    totalEmissiveRadiance *= vec3(1.0) + vec3(1.5, 5.0, 3.0) * core;
+    // Broaden the emitter where the guide turns into the rear shoulder.
+    float tip = smoothstep(.65, .92, vLampXY.x);
+    float core = 1.0 - smoothstep(.0004, .002 + .004 * tip + width, abs(vLampXY.y - centre));
+    totalEmissiveRadiance *= (1.0 + .65 * tip) * (vec3(1.0) + vec3(1.5, 5.0, 3.0) * core);
   `;
   const prior = material.onBeforeCompile;
   const key = material.customProgramCacheKey;

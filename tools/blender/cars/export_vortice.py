@@ -2,7 +2,7 @@
 
 From the repo root with Blender 5.3 and the project's npm dependencies:
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 \
-  -P tools/blender/cars/export_vortice.py -- source-car/vortice_05_delivery.blend \
+  -P tools/blender/cars/export_vortice.py -- source-car/vortice_10_delivery.blend \
   --output source-car/check/vortice.glb --compare src/assets/cars/vortice.glb
 
 For delivery, omit --compare and set --output to src/assets/cars/vortice.glb.

@@ -23,3 +23,17 @@ The reviewer saw the design brief and pictures without the build history. Each p
 | The tail lacked definition at night. | Added a narrow luminous core along each curved light guide, strengthened the red halo and lifted the reflected light on exhaust lips and trim. |
 
 The seventh export contains 198,861 triangles. The packed mesh had no zero-area triangles and no coincident triangles with the same winding. Three reverse-facing painted pairs were retained. These checks alone cannot establish the quality of a moving reflection.
+
+## Third review
+
+The reviewer ranked the Vortice first for stance, silhouette and visual drama. The centre car had more convincing panel seams and headlight housings. The right car had clearer night lights.
+
+| Visible problem | Change in the tenth export and game |
+|---|---|
+| Wire ends made a sawtooth edge around the rear grille. | Recessed a continuous rolled surround into the duct and seated it against the weave. |
+| The tail lost its shape at night. | Widened the outer ends of the guides, broadened their emitting cores and increased the light reflected by trim and mesh. |
+| The rear shoulder highlight zigzagged. | Smoothed local surface normals across the quarter, flank and fender while preserving the shoulder crease. |
+| The liner looked pale and the skirt ended abruptly. | Reduced the rubber reflection, inset the liners and extended the sill blades. |
+| A black tab and a short ledge broke the front corner. | Painted the side aperture filler to match the body and extended the splitter under the leading corner. |
+
+The packed model has three opposite-facing coincident painted pairs and no same-facing duplicates or degenerate triangles. Blender also flagged 20 possible coplanar overlaps. The review pictures sample a finite set of angles and cannot rule out flicker at every distance.

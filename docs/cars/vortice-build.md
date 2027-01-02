@@ -23,4 +23,4 @@ The private `vortice_04_game.blend` contains 192,966 triangles. The reduction pr
 | Engine below the induction hardware | 12,870 |
 | Remaining hardware | 35,396 |
 
-The delivery copy is `vortice_05_delivery.blend`. Its complete export, including the removable wing, uses 196,451 triangles. The final clearance audit sampled 59 lid angles and 336 wheel and caliper poses.
+The delivery copy is `vortice_10_delivery.blend`. Its complete export, including the removable wing, uses 198,117 triangles. The final clearance audit sampled 59 lid angles and 336 wheel and caliper poses.

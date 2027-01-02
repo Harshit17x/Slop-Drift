@@ -50,15 +50,20 @@ export async function setupVorticeFrames(quality) {
     return result;
   };
 
+  const startTime = game.lastTime;
   function reset(enabled) {
+    // Leaving a run consumes the previous trial, so equip Ember afterwards.
+    if (career.run) game.meta.leaveRun();
     probe.invalidate();
     game.carReflections = enabled ? probe : null;
     career.startTrialCar(MODEL);
     career.startTrialPaint(PAINT);
     game.beginRun('roam', { timeOfDay: 'day', retry: true });
     if (game.carId !== MODEL || career.activePaintId() !== PAINT || game.state !== 'running') {
-      throw new Error('Not driving the test car in Ember');
+      throw new Error(JSON.stringify([game.carId, career.activePaintId(), game.state]));
     }
+    // Reuse the same clock origin so rounding cannot add a physics tick between runs.
+    game.lastTime = startTime;
     for (const material of game.car.model.paintMaterials) {
       material.userData.flakeLayers = enabled ? QUALITY_LAYERS[quality] : 0;
       material.needsUpdate = true;
