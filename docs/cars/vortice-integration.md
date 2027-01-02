@@ -1,6 +1,6 @@
 # Vortice V10 in Slop Drift
 
-**Review checkpoint.** The figures and screenshots here refer to the first in-game export. The [build record](vortice-build.md) describes the private modelling stages. The revised geometry, remaining visual reviews and final performance measurements are pending.
+See the [release report](vortice-release.md) for the final model, pictures and frame times. The [build record](vortice-build.md) describes the private modelling stages. The early playtest timings below are retained for comparison.
 
 ![The stock Vortice in Ember on Mussoorie](vortice-game.jpg)
 
@@ -30,19 +30,19 @@ Run `node tools/physics/bench.mjs generated_images/vortice-bench.json --check` f
 
 ![The open rear cover and ten intake runners](vortice-engine.jpg)
 
-The [body study](vortice-shape.md) had 1,027,294 evaluated triangles. The delivered model contains 196,451 triangles, 21 materials and 57 mesh primitives including the optional wing, detailed engine and exterior cabin. The 1,334,704-byte GLB uses Meshopt compression, floating-point positions for damage, 12-bit normals and vertex colours for ambient occlusion. The separate exterior cabin includes the windscreen and seal so they disappear when the animated cockpit takes over.
+The [body study](vortice-shape.md) had 1,027,294 evaluated triangles. The delivered model contains 198,117 triangles, 21 materials and 57 mesh primitives including the optional wing, detailed engine and exterior cabin. The 1,359,880-byte GLB uses Meshopt compression, floating-point positions for damage, 12-bit normals and vertex colours for ambient occlusion. The separate exterior cabin includes the windscreen and seal so they disappear when the animated cockpit takes over.
 
 - A Blender sweep checked 59 positions of the cover from 0° through 58° and 336 wheel and caliper poses. No intersections were detected in those samples.
 - The fitted tyre check swept both front wheels to ±52.32° and checked vertical movement from 80 mm of droop to 14 mm of front and 24 mm of rear compression. All three upgraded tyre profiles cleared the shell with a 1.5 mm safety margin.
 - High and Ultra add one and two layers of metallic flakes respectively. Glossy paint can reflect nearby scenery at 128 and 256 pixels per cube face respectively. The garage doubles those dimensions. Low, Medium, Paper, Clay and Pixel omit the extra passes.
-- After capturing all six faces, the probe updates one face per driving frame. If a half-second sample drops below 40 FPS, it backs off to every second frame, then every fourth. Two seconds above 55 FPS restore one step. After stopping, the probe finishes all six faces and holds the result. A teleport or lighting change refreshes the whole cube.
+- After capturing all six faces, the probe updates up to one face per driving frame, skipping redundant captures at low speed. If a half-second sample drops below 40 FPS, it backs off to every second frame, then every fourth. Two seconds above 55 FPS restore one step. After stopping, the probe finishes all six faces and holds the result. A teleport or lighting change refreshes the whole cube.
 - The driver test loads the actual GLB. It checks the wheels, independent calipers, signals, lid, wing, dashboard controls and clear forward sightlines in the cockpit.
 
 ## Production playtest
 
 The garage worked at 1280 × 720, 1024 × 600, 390 × 844 and 844 × 390. The test opened the rear cover, entered free roam, accelerated, switched on the lights, reset the car, cycled the four cameras, paused and restarted. The final run recorded no browser or WebGL errors. The smaller sizes used desktop Chrome's viewport emulation. Physical mobile hardware remains untested.
 
-### Launch frame times
+### First export launch frame times
 
 Headless Chrome 159 used Intel Graphics through ANGLE Direct3D 11 at 1280 × 720, device pixel ratio 1. Both cars used stock parts, pearl paint and chase view with traffic off. Each launch held W for 12 warm-up frames and 90 measured intervals. Entries give the mean and 95th percentile in milliseconds. Lower is better.
 
@@ -70,20 +70,20 @@ The two adaptive runs averaged 25.74 ms per frame against 19.82 ms for static re
 
 ## Review and verification
 
-The first blind review compared the same ten views of all three cars in daylight, at sunset and at night. The five priorities were the arch and shoulder joins, tail visibility at night, projector depth, intake mesh edges and wheel finish. The first material pass softened the spokes, shaded the barrels, added sidewall bands, adjusted the lenses and strengthened the rear running lights and reflected sky on metal and trim. Check those changes again with the revised geometry.
+The first blind review compared the same ten views of all three cars in daylight, at sunset and at night. The five priorities were the arch and shoulder joins, tail visibility at night, projector depth, intake mesh edges and wheel finish. The first material pass softened the spokes, shaded the barrels, added sidewall bands, adjusted the lenses and strengthened the rear running lights and reflected sky on metal and trim. The [review log](vortice-review.md) covers all three rounds.
 
-All seven original cars matched their Phase 1 benchmark records field for field. A moving jump exposed a splitter strike that the stationary drop test missed. The visible shell now limits its nose travel around the rear axle at contact. The driving forces are unchanged. All 22 moving landings passed with a minimum clearance of 2.38 mm. The gravel test held a 32.06° slide at 82.73 km/h on the keyboard. An unassisted gravel catch succeeded in both directions when the steering correction accounted for rotation rate.
+All seven original cars matched their Phase 1 benchmark records field for field. A moving jump exposed a splitter strike that the stationary drop test missed. The visible shell now limits its nose travel around the rear axle at contact. The driving forces are unchanged. All 22 moving landings passed with a minimum clearance of 2.77 mm. The gravel test held a 32.06° slide at 82.73 km/h on the keyboard. An unassisted gravel catch succeeded in both directions when the steering correction accounted for rotation rate.
 
-The earlier frame times above predate the nearby-geometry optimization. An intermediate launch comparison with both effects enabled and disabled measured an average increase of 1.85 ms on High and 2.96 ms on Ultra. High exceeded the 1.5 ms target. A subsequent change reduced repeat captures at low speed. Repeat the comparison after visual review.
+The earlier frame times above predate the nearby-geometry optimization. An intermediate launch comparison with both effects enabled and disabled measured an average increase of 1.85 ms on High and 2.96 ms on Ultra. High exceeded the 1.5 ms target. A subsequent change reduced repeat captures at low speed. See the release report for the repeat comparison.
 
 ## Source and rebuild
 
 The model adapts [work by SDC PERFORMANCE™️](https://sketchfab.com/models/df69d51ba10146f79c8c765810ca2132) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes include the unbranded body, intakes, lights, wheels, engine, cabin, materials, rig and geometry reduction. Attribution also appears in the garage and the GLB. See the [source inspection](vortice-source.md) for provenance.
 
-The editable Blender files and original archive stay in the ignored `source-car/` and `CARSs/` directories. Back them up separately. The local exporter reads `source-car/vortice_05_delivery.blend`. From the project root on Windows, with Blender 5.3 on the path, run each command after the previous one succeeds.
+The editable Blender files and original archive stay in the ignored `source-car/` and `CARSs/` directories. Back them up separately. The local exporter reads `source-car/vortice_10_delivery.blend`. From the project root on Windows, with Blender 5.3 on the path, run each command after the previous one succeeds.
 
 ```powershell
-blender --background --factory-startup --disable-autoexec -t 5 --python-exit-code 1 -P tools/blender/cars/export_vortice.py -- source-car/vortice_05_delivery.blend --output source-car/rebuild-check/vortice.glb --compare src/assets/cars/vortice.glb
+blender --background --factory-startup --disable-autoexec -t 5 --python-exit-code 1 -P tools/blender/cars/export_vortice.py -- source-car/vortice_10_delivery.blend --output source-car/rebuild-check/vortice.glb --compare src/assets/cars/vortice.glb
 node tests/driver.test.mjs
 node tests/vortice-landing.test.mjs
 npm test
