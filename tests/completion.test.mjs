@@ -81,7 +81,7 @@ function drill(id, car, lift = true, previous = null) {
     if (id === 'mill' && d >= 0 && d < 106) {
       input.brake = 0;
       if (car.id === 'hatch') input.throttle = lift && d>12 && d<20 ? 0 : .36;
-      if (['thar','supra'].includes(car.id) && d < 12) input.throttle = 0;
+      if (['thar','supra','vortice'].includes(car.id) && d < 12) input.throttle = 0;
       if (d>70) input.throttle = 1;
     }
     state = vehicle.step(dt,input);
@@ -95,6 +95,22 @@ for (const car of CARS) {
   const {practice,detail} = drill('mill',car);
   assert.ok(practice.age>=20 && practice.age<=30);
   assert.match(detail,/Goal met/);
+}
+{
+  const task = new HandlingTask('vortice', getCar('vortice').tuning.inertiaBox.width);
+  const sample = (progress, throttle, speed, count) => {
+    for (let i = 0; i < count; i++) task.sample(dt, progress, { halfWidth: 5, lateral: 0 },
+      { forwardSpeed: speed, steerAngle: 0 }, { throttle, brake: 0 });
+  };
+  sample(.1, 0, 0, 20);
+  assert.equal(task.coast, 0, 'waiting at rest is not coasting');
+  sample(.25, 0, 20, 12);
+  sample(.7, 1, 20, 6);
+  sample(.75, 0, 20, 1);
+  sample(.8, 1, 20, 6);
+  assert.equal(task.result().pass, false, 'separate taps do not count as a hold');
+  sample(.9, 1, 20, 6);
+  assert.equal(task.result().pass, true);
 }
 for (const id of ['orchard','windmill']) {
   const {practice} = drill(id,getCar('hatch'));

@@ -189,6 +189,7 @@ export const PAINT_OPTIONS = Object.freeze([
   Object.freeze({ id: 'prism-holo', label: 'Prismatic Holo Flip', finishTag: 'FLIP', finishMode: 0, iridescence: 1.0, skinUrl: skinUrl('prism-holo.webp'), color: 0x2ce8f5, creviceColor: 0x240b4c, flopColor: 0xff5fd8, metalness: 0.62, roughness: 0.10, clearcoat: 1.0, clearcoatRoughness: 0.02, flake: 0.30, blend: 0.74 }),
   Object.freeze({ id: 'papaya-gp', label: 'Papaya Motorsport GP', finishTag: 'GLOSS', finishMode: 0, iridescence: 0.22, skinUrl: skinUrl('papaya-gp.webp'), color: 0xf76b15, creviceColor: 0x3b1702, flopColor: 0xffb347, metalness: 0.32, roughness: 0.13, clearcoat: 0.98, clearcoatRoughness: 0.03, flake: 0.22, blend: 0.56 }),
   Object.freeze({ id: 'legend-7', label: '7-Day Legend', finishTag: 'LEGEND', finishMode: 3, iridescence: 0.92, color: 0xf7b32b, creviceColor: 0x3b1206, flopColor: 0xff2f92, metalness: 0.88, roughness: 0.11, clearcoat: 1.0, clearcoatRoughness: 0.03, flake: 0.34, blend: 0.72 }),
+  Object.freeze({ id: 'vortice-ember', label: 'Vortice Ember', finishTag: 'METALLIC', finishMode: 0, iridescence: .24, color: 0xa1160c, creviceColor: 0x280407, flopColor: 0xff721a, metalness: .55, roughness: .165, clearcoat: 1, clearcoatRoughness: .045, flake: .32, blend: .67 }),
 ]);
 
 export const SKIN_OPTIONS = PAINT_OPTIONS;
@@ -201,10 +202,10 @@ export function getSkin(id) { return getPaint(id); }
 export const QUALITY_PRESETS = Object.freeze({
   // Low still renders sharp: 1.25 is native on the common 1.25x Chromebook panel, and MSAA stays on (jagged edges read
   // as "pixelated"); only a software renderer goes without it (createRenderer, isSoftwareRenderer).
-  Low: Object.freeze({ pixelRatio: 1.25, shadowMapSize: 0, terrainLod: 0.6, trees: 0.35, effects: 0.45, bloom: false, clouds: false, anisotropy: 1, underglowCars: 1, wildlife: false, farClip: 3800, antialias: true }),
-  Medium: Object.freeze({ pixelRatio: 1.25, shadowMapSize: 1024, terrainLod: 0.85, trees: 0.65, effects: 0.75, bloom: false, clouds: true, anisotropy: 4, underglowCars: 2, wildlife: true, farClip: 5200, antialias: true }),
-  High: Object.freeze({ pixelRatio: 1.5, shadowMapSize: 2048, terrainLod: 1, trees: 1, effects: 1, bloom: true, clouds: true, anisotropy: 8, underglowCars: 6, wildlife: true, farClip: 7200, antialias: true }),
-  Ultra: Object.freeze({ pixelRatio: 2, shadowMapSize: 4096, terrainLod: 1.3, trees: 1.4, effects: 1.3, bloom: true, clouds: true, anisotropy: 8, underglowCars: 6, wildlife: true, farClip: 9000, antialias: true }),
+  Low: Object.freeze({ flakeLayers: 0, liveReflectionSize: 0, pixelRatio: 1.25, shadowMapSize: 0, terrainLod: 0.6, trees: 0.35, effects: 0.45, bloom: false, clouds: false, anisotropy: 1, underglowCars: 1, wildlife: false, farClip: 3800, antialias: true }),
+  Medium: Object.freeze({ flakeLayers: 0, liveReflectionSize: 0, pixelRatio: 1.25, shadowMapSize: 1024, terrainLod: 0.85, trees: 0.65, effects: 0.75, bloom: false, clouds: true, anisotropy: 4, underglowCars: 2, wildlife: true, farClip: 5200, antialias: true }),
+  High: Object.freeze({ flakeLayers: 1, liveReflectionSize: 128, pixelRatio: 1.5, shadowMapSize: 2048, terrainLod: 1, trees: 1, effects: 1, bloom: true, clouds: true, anisotropy: 8, underglowCars: 6, wildlife: true, farClip: 7200, antialias: true }),
+  Ultra: Object.freeze({ flakeLayers: 2, liveReflectionSize: 256, pixelRatio: 2, shadowMapSize: 4096, terrainLod: 1.3, trees: 1.4, effects: 1.3, bloom: true, clouds: true, anisotropy: 8, underglowCars: 6, wildlife: true, farClip: 9000, antialias: true }),
 });
 
 const SOFTWARE_GPU_RE = /swiftshader|llvmpipe|softpipe|basic render|mali-4|adreno[^\d]*(3\d\d|4\d\d|50\d)|powervr[^\w]*sgx/i;

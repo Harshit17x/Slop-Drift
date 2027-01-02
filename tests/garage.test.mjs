@@ -43,11 +43,11 @@ for (const car of CARS) {
   }
   console.log(car.id,UPGRADE_SLOTS.map(s=>upgradeEffect(car,null,s.id)).join(' | '));
 }
-assert.equal(count,5376);
+assert.equal(count,6144);
 assert.match(upgradeEffect(getCar('hatch'),null,'tires'),/\+7.9%/);
 assert.match(upgradeEffect(getCar('hatch'),null,'chassis'),/\+11.1%/);
 assert.match(upgradeEffect(getCar('thar'),null,'tires'),/\+4°/);
-console.log(count,'possible next purchases checked plus 1792 maxed slots');
+console.log(count,'possible next purchases checked plus 2048 maxed slots');
 
 
 // Measure motion with the same drivetrain, contact solver and fixed step used by a run.
@@ -187,7 +187,7 @@ for(const id of CARS.map(c=>c.id)) {
     assert.equal(look.neon.id,neon==='factory'?(id==='raijin'?'cyan':'off'):neon);
   }
 }
-console.log('Passed Factory, explicit Off and custom neon on all seven cars through MetaLayer');
+console.log('Passed Factory, explicit Off and custom neon on all eight cars through MetaLayer');
 const dt=1/60;
 for (const intensity of [1,.3]) {
   let reference;

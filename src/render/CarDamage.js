@@ -15,6 +15,7 @@ const MAX_TOTAL = 0.6; // per vertex, all hits together
 const HIT_COOLDOWN = 0.12;
 const DEBRIS_LIFE = 30; // seconds a piece stays on the road
 const GRAVITY = 9.81;
+const LAMP_ROLES = new Set(['main', 'left', 'right', 'tail', 'reverse']);
 
 /** Debris kinds: size (x, y, z metres), mass feel, how they move. */
 const KINDS = {
@@ -222,7 +223,7 @@ export class CarDamage {
         if (rigidRe.test(node.name || '')) return true;
       }
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      return mats.some((m) => m?.transparent || m?.userData?.lens || m?.userData?.role === 'tail' || m?.userData?.role === 'reverse' || rigidRe.test(m?.name || ''));
+      return mats.some((m) => m?.transparent || m?.userData?.lens || LAMP_ROLES.has(m?.userData?.role) || rigidRe.test(m?.name || ''));
     };
     carVisual.model.chassis.traverse((o) => {
       if (o.isMesh && !skip.has(o) && !rigid(o) && o.geometry?.attributes?.position) this.meshes.push({ mesh: o, original: null, offsets: null });

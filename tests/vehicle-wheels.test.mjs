@@ -179,7 +179,7 @@ for (let i = 0; i < 600; i++) {
 }
 assert.ok(hatch.velocity.length() < .05 && hatch.position.x > 6 && hatch.position.x < 16);
 assert.ok(peakSlipDeg < 8, 'Full braking should leave steering authority without a spin');
-console.log('Seven-car keyboard response, analogue input and emergency steering passed.');
+console.log('Keyboard response, analogue input and emergency steering passed for', CARS.length, 'cars.');
 
 // A full W+D hold spends more grip than a partial steering input. Measure
 // five seconds after turn-in to catch a slide that runs out of road speed.

@@ -4,6 +4,10 @@ node_modules/
 # Full-resolution artwork inputs. Runtime textures live in src/assets.
 /generated_images/
 
+# Keep downloaded vehicle sources and Blender working copies local.
+/source-car/
+/CARSs/
+
 # Production build outputs
 dist/
 

@@ -13,6 +13,10 @@ const DEG = 180 / Math.PI;
 const HUNDRED = 100 / 3.6;
 const GAS = { throttle: 1 };
 const RAW = { abs: false, handling: 'none', driftAssist: false };
+// Vortice joined after the Phase 1 comparison. Its reference uses the same dry road and stock assists.
+const PHASE_2_REFERENCE = {
+  vortice: { zero100: 3.2, stopM: 28.955, topKmh: 318.9434, g: 1.2704 },
+};
 const check = process.argv.includes('--check');
 const [file, ...ids] = process.argv.slice(2).filter(arg => arg !== '--check');
 const start = performance.now();
@@ -232,7 +236,7 @@ for (const car of fleet) {
   const locked = stop(car, { abs: false });
   const fast = stop(car, {}, 0, 240);
   const a = trace(car), b = trace(car);
-  const rearDrive = car.id === 'gt' || car.id === 'supra';
+  const rearDrive = car.id === 'gt' || car.id === 'supra' || car.id === 'vortice';
   results[car.id] = {
     zero100: balanced.time, stopM: brake.metres, topKmh: balanced.top, ...corner(car), dive: brake.dive,
     drift: slide(car, false), manual: slide(car, true), shiftN: balanced.shiftN,
@@ -265,7 +269,8 @@ if (check) {
   const before = JSON.parse(readFileSync(new URL('./baseline.json', import.meta.url)));
   const failures = [];
   for (const [id, r] of Object.entries(results)) {
-    const stock = before.results[id];
+    const stock = before.results[id] ?? PHASE_2_REFERENCE[id];
+    if (!stock) throw new Error('Missing physics benchmark reference for ' + id);
     for (const key of ['zero100', 'stopM', 'topKmh', 'g']) {
       const tolerance = key === 'g' ? .03 : .05;
       if (!(Math.abs(r[key] / stock[key] - 1) <= tolerance)) failures.push(id + ' ' + key);
@@ -275,10 +280,12 @@ if (check) {
     if (!r.deterministic || r.maxUse > 1.005) failures.push(id + ' repeatability or force');
     if (Math.max(r.flatMm, r.brakeMm, r.handbrakeMm) >= 1) failures.push(id + ' creep');
     if (r.brakeCameraM < .6 || r.launchCameraM < .3) failures.push(id + ' framing');
-    if (id === 'gt' || id === 'supra') {
+    if (id === 'gt' || id === 'supra' || id === 'vortice') {
       const sustained = id === 'gt' ? 4 : 7.5;
       if (!(r.keyboardCatchS >= sustained && r.catch.held >= sustained)) failures.push(id + ' recovery');
     }
+    if (id === 'vortice' && !(r.drift.min >= 25 && r.drift.max <= 35 && r.drift.kmh >= 70 && r.drift.kmh <= 100
+      && r.manual.held >= 5 && r.manual.peak < 60)) failures.push(id + ' sustained slide');
     if (id === 'tokyo' && !(r.unaided100 - r.zero100 >= .4 && r.unaidedSpinMps > r.spinMps)) {
       failures.push(id + ' wheelspin');
     }
@@ -293,5 +300,5 @@ if (check) {
   if (failures.length) {
     console.error('Outside target', failures);
     process.exitCode = 1;
-  } else console.log('Phase 1 numerical checks passed for', fleet.length, 'cars.');
+  } else console.log('Numerical checks passed for', fleet.length, 'cars.');
 }

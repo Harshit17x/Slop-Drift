@@ -3,7 +3,7 @@
 // tools/blender/cars/), and an interior style for the cockpit camera (see Cockpit.js STYLES).
 // Wheel positions and radii come from tools/blender/cars/split_export.py's printout.
 
-import { SURFACE } from '../config.js';
+import { SURFACE, getPaint } from '../config.js';
 import { BASE_TUNING } from './tuning.js';
 
 const HAS_URL = typeof import.meta.url === 'string';
@@ -82,6 +82,7 @@ export const CARS = Object.freeze([
   }),
   Object.freeze({
     id: 'gt',
+    modelNodes: { cabin: 'GT3R_ExteriorCabin', staticWheel: true, lid: 'rear' },
     engineLabel: '4.2 L flat-six',
     rearSurfaces: Object.freeze({ stop: [0.826, 2.136] }),
     label: 'Track GT3',
@@ -175,6 +176,7 @@ export const CARS = Object.freeze([
   }),
   Object.freeze({
     id: 'thar',
+    modelNodes: { cabin: 'ROXX_cabin', staticWheel: true, lid: 'front' },
     kitBase: { lockDeg: 36 },
     engineLabel: '2.2 L turbodiesel',
     rearSurfaces: Object.freeze({ reverse: [2.134889, 2.160141] }),
@@ -293,6 +295,7 @@ export const CARS = Object.freeze([
   }),
   Object.freeze({
     id: 'tokyo',
+    modelNodes: { cabin: 'Tokyo_ExteriorCabin', staticWheel: true, lid: 'front' },
     engineLabel: '2.5 L turbo boxer',
     label: 'Tokyo Sedan',
     titleLines: Object.freeze(['TOKYO', 'DRIFT']),
@@ -441,6 +444,7 @@ export const CARS = Object.freeze([
   // https://usa.nissannews.com/releases/2024-nissan-gt-r-press-kit
   Object.freeze({
     id: 'raijin',
+    modelNodes: { cabin: 'RJ_ExteriorCabin', staticWheel: true, lid: 'front' },
     engineLabel: 'Twin-turbo V6',
     label: 'Raijin GT',
     titleLines: Object.freeze(['RAIJIN', 'GT']),
@@ -574,6 +578,7 @@ export const CARS = Object.freeze([
   // Strada V8: rear V8 + MGU-K and two independent front motors.
   Object.freeze({
     id: 'strada',
+    modelNodes: { cabin: 'Strada_ExteriorCabin', staticWheel: true, lid: 'rear' },
     engineLabel: 'Hybrid V8',
     rearSurfaces: Object.freeze({ stop: [0.852139, 1.947826] }),
     label: 'Strada V8',
@@ -754,6 +759,7 @@ export const CARS = Object.freeze([
   // Street exhaust, clutch, turbo response, damper and tyre values are game tuning.
   Object.freeze({
     id: 'supra',
+    modelNodes: { cabin: 'A80_ExteriorCabin', engine: 'A80_Engine', fan: 'A80_Fan', lid: 'front' },
     engineLabel: '2JZ twin-turbo I6',
     label: 'Supra Mk4',
     titleLines: Object.freeze(['SUPRA', 'MK4']),
@@ -820,6 +826,133 @@ export const CARS = Object.freeze([
       aero: { dragArea: .64, liftArea: .18, downforceFront: .32 },
       body: { contactPoints: scalePoints(BASE_TUNING.body.contactPoints, .99, .93, 1.05),
         collisionSpheres: scalePoints(BASE_TUNING.body.collisionSpheres, 1, .94, 1.06) },
+    },
+  }),
+  Object.freeze({
+    id: 'vortice',
+    label: 'Vortice V10',
+    titleLines: Object.freeze(['VORTICE', 'V10']),
+    engineLabel: '5.2 L V10',
+    blurb: 'The V10 sits behind your shoulders. Hold a gear to 8,000 rpm, then ease off to tighten your line.',
+    classCode: 'S296', classRank: 296, classBand: 's',
+    origin: 'ITA', category: 'SUPERCAR', drivetrain: 'RWD', gearboxLabel: '7-SPD DCT',
+    thumbnail: HAS_URL ? new URL('../assets/ui/car-vortice.webp', import.meta.url).href : null,
+    ratings: Object.freeze({ acceleration: 9.0, topSpeed: 9.4, handling: 9.2, control: 7.8 }),
+    specs: Object.freeze({
+      massKg: 1520, displacementCc: 5204, peakPowerKw: 426, peakTorqueNm: 540, redlineRpm: 8500,
+      gears: 7, layoutLabel: 'RWD · Mid-engine V10', aeroLabel: 'Rear diffuser', nitro: true,
+    }),
+    model: HAS_URL ? new URL('../assets/cars/vortice.glb', import.meta.url).href : null,
+    credit: 'Adapted from SDC PERFORMANCE™️ · https://sketchfab.com/models/df69d51ba10146f79c8c765810ca2132 · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Revised body, lighting, wheels and rig',
+    modelNodes: { cabin: 'VRT_ExteriorCabin', engine: 'VRT_Engine', wing: 'VRT_Wing', lid: 'rear', lidAngleDeg: 58 },
+    // The wide kit needs a rounder front shoulder to clear the liners at full lock.
+    tyreFit: [
+      { halfWidth: .144, wideHalfWidth: .148, shoulder: .069 },
+      { halfWidth: .150, wideHalfWidth: .157, shoulder: .039 },
+    ],
+    cockpit: 'vortice', nitro: true, bonnet: 'Bonnet',
+    factoryPaint: getPaint('vortice-ember'),
+    rearSurfaces: Object.freeze({ stop: [.823, 2.2273] }),
+    exhaustTips: Object.freeze([[-.119, .602, 2.242], [.119, .602, 2.242]]),
+    underglowY: .043,
+    underglow: Object.freeze({ sideX: .93, runStartZ: -.91, runEndZ: .90,
+      frontZ: -2.34, rearZ: 2.09, frontHalfWidth: .76, rearHalfWidth: .69 }),
+    finish: {
+      VRT_Paint: { role: 'paint', paintMode: 'solid', color: 0xffffff, metalness: .55, roughness: .165,
+        clearcoat: 1, clearcoatRoughness: .045, envMapIntensity: 1.1, vertexAoStrength: .46, flake: .32, blend: .67 },
+      VRT_Alloy: { role: 'rim', factorySilver: 0x85878a, barrel: true, metalness: .82, roughness: .31, clearcoat: .17,
+        clearcoatRoughness: .21, envMapIntensity: .73, vertexAoStrength: .91 },
+      VRT_Glass: { color: 0x26383f, metalness: .10, roughness: .055, clearcoat: 1, clearcoatRoughness: .03, transparent: true, opacity: .43 },
+      VRT_Cover: { color: 0x43546a, metalness: .07, roughness: .035, clearcoat: 1, clearcoatRoughness: .03, transparent: true, opacity: .24 },
+      VRT_Tyre: { sidewall: true, roughness: .72, envMapIntensity: .46, grainStrength: .21, vertexAoStrength: .77 },
+      VRT_Disc: { color: 0x68696b, metalness: .76, roughness: .48, vertexAoStrength: .90 },
+      VRT_Caliper: { color: 0xc8661a, metalness: .25, roughness: .31, clearcoat: .63, clearcoatRoughness: .13, vertexAoStrength: .76 },
+      VRT_Trim: { skyBounce: .052, metalness: .12, roughness: .46, clearcoat: .09, vertexAoStrength: .85 },
+      VRT_Rubber: { roughness: .76, grainStrength: .055, vertexAoStrength: .48 },
+      VRT_Leather: { roughness: .71, grainStrength: .09, vertexAoStrength: .52 },
+      VRT_Metal: { skyBounce: .115, color: 0x83878a, metalness: .90, roughness: .33, vertexAoStrength: .86 },
+      VRT_Backing: { metalness: .06, roughness: .85, vertexAoStrength: .90 },
+      VRT_Mesh: { skyBounce: .035, metalness: .42, roughness: .52, vertexAoStrength: .60 },
+      VRT_Mirror: { metalness: .98, roughness: .055 },
+      VRT_Copper: { metalness: .75, roughness: .36, clearcoat: .16, vertexAoStrength: .41 },
+      VRT_Dipped: { role: 'lens', color: 0x97a3b6, metalness: .56, roughness: .12, clearcoat: 1, clearcoatRoughness: .045,
+        emissive: 0xd5e8ff, emissiveIntensity: .11, projector: [.685, .496, .016], beamGain: 2.2 },
+      VRT_Main: { role: 'main', color: 0x455778, metalness: .62, roughness: .08, clearcoat: 1, clearcoatRoughness: .04,
+        emissive: 0xe3efff, emissiveIntensity: 0 },
+      VRT_Left: { role: 'left', roughness: .16, clearcoat: .7, emissive: 0xff6806, emissiveIntensity: 0 },
+      VRT_Right: { role: 'right', roughness: .16, clearcoat: .7, emissive: 0xff6806, emissiveIntensity: 0 },
+      VRT_Tail: { role: 'tail', roughness: .16, clearcoat: .74, emissive: 0xff1c08, emissiveIntensity: .08,
+        runningIntensity: 2.25, halo: .32, lightGuide: [.701, .064, .047] },
+      VRT_Reverse: { role: 'reverse', roughness: .14, clearcoat: .7, emissive: 0xe8f2ff, emissiveIntensity: 0 },
+    },
+    sound: {
+      fires: 5, idleRpm: 970, tone: 1.24, intake: 1.96, intakeOrder: 3, drive: .79, body: 1.12,
+      shiftCut: .055, cutGain: .16, clunk: .32, crackle: 1.17, cracklePitch: 1.24, overrunBurst: true,
+      n2o: { hiss: .92, roar: 1.32, wet: false },
+      // Equal 72° firing intervals. Unequal header paths roughen the idle and blend into a clean fifth order at speed.
+      synth: {
+        firing: [0, 72, 144, 216, 288, 360, 432, 504, 576, 648],
+        stagger: [0, 6, -3, 4, -5, 7, -1, 3, -4, 5], amps: [1, .83, .95, .89, 1, .86, .99, .82, .96, .91],
+        highStagger: .14, pulse: [.028, .009], level: 1.09, sample: .29, exhaust: [185, 1.15, 5],
+        lowpass: [850, 12400], drive: .34, rough: .43, jitter: 5,
+      },
+    },
+    // Geometry comes from the approved body. Running mass, rev limit, inertia, gearing,
+    // tyre and suspension behaviour, aero and the curve between rated points are estimates.
+    tuning: {
+      // The narrow front wells need room for full countersteer. The rear tyres can tuck farther.
+      bodyPose: {
+        rollGain: .24, pitchGain: .16, heaveGain: .15, rollHz: 3.6, pitchHz: 3.9, archFront: .014, archRear: .024,
+        splitter: { y: .103, z: -2.479, pivotZ: 1.35, clearance: .003, travel: .045, minUp: .8 },
+      },
+      mass: 1520, com: { y: .414, z: .27 }, // 40% front load on the 2.70 m wheelbase
+      inertiaBox: { width: 2.048, length: 4.735, height: 1.186 },
+      geometry: { frontAxleZ: -1.35, rearAxleZ: 1.35, halfTrack: .875, frontHalfTrack: .865,
+        frontWheelRadius: .332333, wheelRadius: .353253, wheelCenterY: .353253 },
+      drivetrain: {
+        awd: false, frontDriveShare: 0, axleTorqueBias: 2.8, peakTorque: 540,
+        idleRpm: 970, launchRpm: 4450, redlineRpm: 8500, limiterRpm: 8500, upshiftRpm: 8330,
+        downshiftRpmCoast: 1750, downshiftRpmPower: 4250, engineBrakeBase: 17, engineInertia: .165,
+        // Scale the final drive for the larger rear tyre to preserve the road speed of each ratio.
+        gearRatios: [3.4925, 2.3225, 1.6875, 1.27, 1, .7925, .585], reverseRatio: 2.95,
+        finalDrive: 4.0604, shiftTime: .055, manualClutch: true,
+        torqueCurve: [
+          [0, .47], [1000, .56], [2000, .67], [3000, .76], [4000, .825], [5000, .90], [5800, .96],
+          [6500, 1], [7200, .989], [7600, .974], [8000, .942], [8300, .893], [8500, .845],
+        ],
+      },
+      suspension: {
+        staticLength: .215, travel: .074, springFront: 58200, springRear: 88400,
+        // Start the progressive stop at 26 mm to keep the low splitter and sills clear on landing.
+        bumpStopLength: .048, bumpStopStiffness: 700000, bumpStopDamping: 30000, maxForce: 90000,
+        bumpFront: 3150, reboundFront: 5190, bumpRear: 4490, reboundRear: 7590,
+        antiRollFront: 15300, antiRollRear: 14000, rollCentreFront: .048, rollCentreRear: .081, damperKnee: .115,
+      },
+      // Partial Ackermann puts the inside wheel just under 44° with the rack at its stop.
+      steering: { keyRamp: .10, maxLockDeg: 39, mechanicalLockDeg: 39.5, rate: 4.6, returnRate: 9.7,
+        response: 38, lockSpeedRef: 16, countersteerRange: 1.32, inputExponent: .94 },
+      assist: { carryAngleDeg: 37, maxCarryAngleDeg: 31, holdThrottle: .25, releaseRate: 1.65,
+        slipFullDeg: 22, steerBlend: .85, yawDamping: 2.15, handbrakeYawDamping: 1.1 },
+      // Keep enough rear grip after a handbrake tap for a delayed unassisted catch.
+      tire: { mu: 1.28, rearGrip: 1.29, peakSlipDeg: 9, relaxationLength: .21, slideRatio: .89,
+        lockedFriction: .90, balancedSlip: .85, fullSlip: .72, driftSlip: 6, longitudinalPeak: .75,
+        falloff: .96, gravelPeakDeg: 13, gravelSlideRatio: .93 },
+      brakes: { maxForce: 24200, frontBias: .61, absSlip: .82 },
+      aero: { dragArea: .88, liftArea: .62, downforceFront: .397 },
+      body: {
+        contactPoints: [
+          [-.88, .088, -2.28], [.88, .088, -2.28], [0, .088, -2.479],
+          [-.98, .084, -.92], [.98, .084, -.92], [-.98, .084, .90], [.98, .084, .90],
+          [-.86, .147, 2.10], [.86, .147, 2.10], [0, .23, 2.256],
+          [-1.024, .55, 1.35], [1.024, .55, 1.35],
+          [-.62, 1.09, -.45], [.62, 1.09, -.45], [-.61, 1.06, .56], [.61, 1.06, .56], [0, 1.186, .25],
+        ],
+        collisionSpheres: [
+          [-.70, .41, -1.99, .32], [.70, .41, -1.99, .32], [0, .39, -2.16, .31],
+          [-.67, .42, -.64, .33], [.67, .42, -.64, .33], [-.67, .42, .66, .33], [.67, .42, .66, .33],
+          [-.69, .48, 1.82, .33], [.69, .48, 1.82, .33], [0, .46, 1.93, .32],
+        ],
+      },
     },
   }),
 ]);

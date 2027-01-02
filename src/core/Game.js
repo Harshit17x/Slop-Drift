@@ -9,7 +9,7 @@ import { bendAhead, drivingCue } from '../game/roadCoach.js';
 import { RoadPasses } from '../audio/driveCues.js';
 import { MillExit, millKey } from '../game/MillExit.js';
 import { formatSpeed, localizeUnits } from '../ui/units.js';
-import { loadSkinTexture } from '../render/carPaintShader.js';
+import { loadSkinTexture, setCarPaintQuality } from '../render/carPaintShader.js';
 import { nextFrame } from './yield.js';
 import { prefetchMap } from './prefetch.js';
 import { World } from '../world/World.js';
@@ -45,6 +45,7 @@ import { SpeedTraps } from '../render/SpeedTraps.js';
 import { Atmosphere, paperSunDirection } from '../render/Atmosphere.js';
 import { warmCockpit } from '../render/cockpitPass.js';
 import { CarVisual } from '../render/CarVisual.js';
+import { CarReflections } from '../render/CarReflections.js';
 import { CameraRig, cameraModesFor } from '../render/CameraRig.js';
 import { Effects } from '../render/Effects.js';
 import { SpeedBlur } from '../render/SpeedBlur.js';
@@ -126,6 +127,7 @@ export class Game {
    *   CrazyGames save is attached before anything is read from it.
    */
   constructor(root, { platform = null } = {}) {
+    this.carReflections = new CarReflections();
     this.root = root;
     const hadSavedSettings = hasSavedSettings();
     this.settings = loadSettings();
@@ -503,6 +505,7 @@ export class Game {
    * are simply uploaded again by three.js when next drawn.
    */
   teardownMap() {
+    this.carReflections?.dispose();
     const safely = (fn) => { try { fn(); } catch (error) { console.warn('[map switch] teardown step failed', error); } };
     // Snapshot the roots first: some dispose() calls detach their group, which would hide it from the sweep.
     const keep = new Set([this.remotePlayers?.group, this.meta?.ghostCar?.group].filter(Boolean));
@@ -568,6 +571,10 @@ export class Game {
       this.hud.showLoading(0, `Driving to ${map.label}`);
       await nextFrame();
       try {
+        // A preview can still be linking in the GPU process when the player
+        // leaves the garage. Let it finish before freeing the map's materials.
+        await this._waitForCompiles();
+        if (this.disposed) return false;
         this.teardownMap();
         this.records = loadRecords(map.id);
         this.hud.setRecords(this.records);
@@ -640,6 +647,7 @@ export class Game {
       this.hud?.toast('Graphics context paused — restoring…', 'info');
     };
     this.onContextRestored = () => {
+      this.carReflections?.invalidate();
       this.contextLost = false;
       if (this.switching) return; // switchMap restarts the loop once the new map is built
       this.applyQuality();
@@ -662,7 +670,8 @@ export class Game {
     this.applyActiveVehicleTuning();
     this.syncEngineProfile();
     const wheelLayout = this.vehicle.wheelLayout.map((w) => ({ ...w }));
-    this.car = new CarVisual({ wheelLayout, carId: this.carId });
+    this.car = new CarVisual({ wheelLayout, carId: this.carId, world: this.world });
+    setCarPaintQuality(this.car.model, getQualityPreset(this.settings.quality, this.autoQuality), this.map?.id);
     this.garageShot = null;
     this.bonnetAngle = 0;
     this.carVisuals = new Map();
@@ -854,6 +863,7 @@ export class Game {
     hud.onGaragePreviewLights = () => {
       this.headlightsWanted = this.car.headlightsOn ? 0 : 1;
       this.car.setHeadlights(this.headlightsWanted);
+      this.carReflections?.invalidate();
       this.audio.ui();
       return this.car.headlightsOn;
     };
@@ -959,6 +969,7 @@ export class Game {
         if (!save) this.meta?.applyLook(this.car);
         // At night the low beams come on by themselves; the driver can still pick high beam (H).
         this.car.setHeadlights(this.headlightsWanted || (isNight ? 1 : 0));
+        this.carReflections?.invalidate();
         this.car.setNight(isNight);
         this.car.setNeon({ level: neonLevel(timeOfDay) });
         this.applyCarReflections(this.car);
@@ -1219,6 +1230,7 @@ export class Game {
     const route = this.world.routes.loop;
     this.vehicle.teleport(this.world.getSpawn('loop', route.startS - 8, this.pose));
     this.car.resetBodyMotion();
+    this.carReflections?.invalidate();
     this.drift.reset();
     this.effects.clear();
     this.damage.reset();
@@ -1328,6 +1340,7 @@ export class Game {
     }
     this.vehicle.teleport(spawn);
     this.car.resetBodyMotion();
+    this.carReflections?.invalidate();
     this.scenery?.runStart?.(route.roadId, mode.id === 'roam');
     this.adventure?.runStart(modeId);
     this.apexPractice?.reset();
@@ -1544,10 +1557,12 @@ export class Game {
     let next = this.carVisuals.get(key);
     const fresh = !next;
     if (fresh) {
-      next = new CarVisual({ wheelLayout: layout, carId: this.carId, deferCockpit: this.state === 'menu' && !this.startingRun });
+      next = new CarVisual({ wheelLayout: layout, carId: this.carId, world: this.world, deferCockpit: this.state === 'menu' && !this.startingRun });
       if (next.model.userData.visualReady) this.carVisuals.set(key, next);
     }
-    next.setQuality(getQualityPreset(this.settings.quality, this.autoQuality));
+    const quality = getQualityPreset(this.settings.quality, this.autoQuality);
+    next.setQuality(quality);
+    setCarPaintQuality(next.model, quality, this.map?.id);
     if (fresh) this.prewarmShaders(next.group);
     old.inspectPart?.(null);
     old.model?.setBonnet?.(0);
@@ -1701,8 +1716,10 @@ export class Game {
         const { wheelLayout } = new Vehicle({ world, tuning });
         const key = carVisualKey(id, wheelLayout);
         if (!this.carVisuals.has(key)) {
-          const visual = new CarVisual({ wheelLayout, carId: id, deferCockpit: true });
-          visual.setQuality(getQualityPreset(this.settings.quality, this.autoQuality));
+          const visual = new CarVisual({ wheelLayout, carId: id, world, deferCockpit: true });
+          const quality = getQualityPreset(this.settings.quality, this.autoQuality);
+          visual.setQuality(quality);
+          setCarPaintQuality(visual.model, quality, this.map?.id);
           this.meta?.applyLook(visual, id);
           this.carVisuals.set(key, visual);
           await this.prewarmShaders(visual.group);
@@ -1761,12 +1778,20 @@ export class Game {
     const start = programs?.length || 0;
     const ready = renderer.compileAsync(root, this.cameraRig.camera, this.scene);
     const added = programs?.slice(start) || [];
-    return ready.then(() => {
+    const warmup = ready.then(() => {
       if (this.contextLost || this.disposed || renderer.info?.programs !== programs) return;
       for (const program of added) {
         if (programs.includes(program) && program.isReady?.()) program.getUniforms?.();
       }
     });
+    const pending = this.compiling ??= new Set();
+    pending.add(warmup);
+    return warmup.finally(() => pending.delete(warmup));
+  }
+
+  async _waitForCompiles() {
+    // A second preview can start while the first batch is linking.
+    while (this.compiling?.size) await Promise.allSettled(this.compiling);
   }
 
   /**
@@ -2381,6 +2406,7 @@ export class Game {
     cut?.reset();
     this.vehicle.teleport(pose);
     this.car.resetBodyMotion();
+    this.carReflections?.invalidate();
     this.effects.resetTyres();
     this.session.addRespawn();
     this.lesson?.resetAttempt?.();
@@ -2896,9 +2922,10 @@ export class Game {
         this.cameraRig.home(dt, state);
       } else if (engineOpen) {
         const aspect = this.cameraRig.camera.aspect;
-        this.engineFocus.copy(state.position).addScaledVector(state.forward, 1.39);
+        const rearLid = getCar(this.car.carId).modelNodes?.lid === 'rear';
+        this.engineFocus.copy(state.position).addScaledVector(state.forward, rearLid ? -1.29 : 1.39);
         this.cameraRig.showcase(dt, this.engineFocus, {
-          baseYaw: Math.atan2(state.forward.x, -state.forward.z),
+          baseYaw: Math.atan2(state.forward.x, -state.forward.z) + (rearLid ? Math.PI : 0),
           yawOffset: this.engineOrbit.yaw, pitchOffset: this.engineOrbit.pitch,
           radius: aspect <= 1 ? Math.max(3.2, 2.53 / aspect) : 3.1,
           fov: 40, shiftRight: 0, shiftUp: aspect <= 1 ? .12 : .09,
@@ -2964,6 +2991,7 @@ export class Game {
     this.effects.setLight(this.atmosphere.ambientColor);
     this.effects.setViewport(this.renderer.domElement.height, camera.fov);
     this.atmosphere.update(paused ? 0 : dt, camera, state.position, dt); // the paper sky fades and twinkles while paused too
+    this.carReflections?.update(this, state, camera, garage, dt);
     this.terrain?.update(camera);
     this.scenery.update(camera.position, paused ? 0 : dt, this.atmosphere.isNight, state.position, camera);
     const propDt = paused ? 0 : dt;
@@ -3133,7 +3161,8 @@ export class Game {
     this.atmosphere?.setQuality?.(this.map?.id === 'pixel' && quality.shadowMapSize > 2048 ? { ...quality, shadowMapSize: 2048 } : quality);
     this.effects?.setQuality?.(quality);
     this.car?.setQuality?.(quality);
-    this.remotePlayers?.setQuality?.(quality);
+    if (this.car?.model) setCarPaintQuality(this.car.model, quality, this.map?.id);
+    this.remotePlayers?.setQuality?.(quality, this.map?.id);
     // Fujimi's Mount Fuji stands 3.4 km out: keep it inside the far plane on Low too.
     this.cameraRig?.setQuality?.(this.map?.id === 'fujimi' ? { ...quality, farClip: Math.max(quality?.farClip ?? 0, 5200) } : quality);
     this.trimGarageCars?.();
@@ -3258,6 +3287,7 @@ export class Game {
   }
 
   dispose() {
+    this.carReflections?.dispose();
     this.paperPractice?.visual?.dispose();
     this.paperPractice = null;
     this.disposed = true;

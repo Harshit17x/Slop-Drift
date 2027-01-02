@@ -15,6 +15,7 @@ const FIT = {
   supra:  [-.367, .743, -.183, -.22, .169, 1.043, .253, .98],
   raijin: [-.38,  .90, -.27,  .36, .18,  1.106, .36, 1],
   strada: [-.36,  .74, -.33,  .34, .165, .959, .274, .96],
+  vortice: [-.439, .685, -.45, .25, .152, .842, -.018, .92],
 };
 
 const ivory = 0xf2efe5, black = 0x12161d, red = 0xe43127;
@@ -141,7 +142,7 @@ export class ExteriorDriver extends T.Group {
     this.name = 'ExteriorDriver';
     const id = model.carDef?.id ?? 'hatch';
     const [x,y,z,tilt,r,hy,hz,size] = FIT[id] ?? FIT.hatch;
-    this.motion = new DriverMotion(id==='gt' || id==='strada');
+    this.motion = new DriverMotion(id==='gt' || id==='strada' || id==='vortice');
     this.radius = r;
     this.sequential = id==='hatch' || id==='tokyo' || id==='supra';
     const fabric = new T.MeshStandardMaterial({vertexColors:true,roughness:.82});

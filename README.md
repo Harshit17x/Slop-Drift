@@ -83,7 +83,7 @@ Go twice around in **Two-Realm Circuit** or link slides for two minutes in **Spe
 
 ![The garage](docs/screenshots/garage.png)
 
-Choose from seven cars.
+Choose from eight cars.
 
 - 🚙 **Rally Hatch**, the AWD all-rounder that's ready for anything
 - 🛻 **Hill 4x4**, built to go where the road ends
@@ -91,6 +91,7 @@ Choose from seven cars.
 - ⚡ **Raijin GT**, lightning on four wheels
 - 🏎️ **Track GT3**, pure race-bred speed
 - **Strada V8**, a hybrid with an electric front axle
+- [**Vortice V10**](docs/cars/vortice-integration.md), a mid-engine, rear-drive supercar with a seven-speed gearbox
 - **Supra Mk4**, a rear-drive coupe for learning throttle control
 
 Open the garage to make it yours.

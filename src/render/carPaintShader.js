@@ -90,6 +90,53 @@ export const SKIN_FINISHES = Object.freeze({
   BRUSHED: 3,
 });
 
+// These worlds have their own palette and surface treatment.
+const STYLISED_MAPS = new Set(['paper', 'clay', 'pixel']);
+let _emptyCube;
+
+function emptyCube() {
+  if (!_emptyCube) {
+    const black = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    _emptyCube = new THREE.CubeTexture(Array(6).fill(black));
+    _emptyCube.generateMipmaps = false;
+    _emptyCube.minFilter = THREE.LinearFilter;
+    _emptyCube.needsUpdate = true;
+  }
+  return _emptyCube;
+}
+
+export function supportsPaintDetails(mapId) {
+  return !STYLISED_MAPS.has(mapId);
+}
+
+export function setCarPaintQuality(model, quality, mapId) {
+  const layers = supportsPaintDetails(mapId) ? quality?.flakeLayers ?? 0 : 0;
+  for (const material of model.paintMaterials || [model.bodyMaterial]) {
+    const data = material?.userData;
+    if (!data?.carPaintUniforms || (data.flakeLayers ?? 0) === layers) continue;
+    const uniforms = data.carPaintUniforms;
+    uniforms.uLive ??= { value: emptyCube() };
+    uniforms.uLiveMix ??= { value: 0 };
+    uniforms.uLive.value = emptyCube();
+    uniforms.uLiveMix.value = 0;
+    data.flakeLayers = layers;
+    material.needsUpdate = true;
+  }
+}
+
+// Only the active car receives a live target. Cached cars must not retain it.
+export function setCarReflection(model, texture, weight) {
+  const panels = model.paintMaterials;
+  const count = panels ? panels.length : 1;
+  for (let i = 0; i < count; i++) {
+    const panel = panels ? panels[i] : model.bodyMaterial;
+    const u = panel?.userData?.carPaintUniforms;
+    if (!u?.uLive) continue;
+    u.uLive.value = texture || emptyCube();
+    u.uLiveMix.value = texture ? weight : 0;
+  }
+}
+
 /**
  * Compute shared chassis-local bounding box across a vehicle's paintable body meshes so
  * `sampleCarSkin` maps front-to-rear & spine-to-rocker proportionally on every silhouette.
@@ -335,7 +382,67 @@ if ( uPaintMode > 0.5 && uPaintMode < 1.5 ) {
 }
 `;
 
-const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
+// The section of a jittered ellipsoid through the panel gives each flake
+// a different rounded outline. Skew the grid away from the panel axes so
+// the roof and doors cannot all fall between rows of flakes.
+const FLAKE_PARS = /* glsl */ `
+uniform mat3 normalMatrix;
+uniform samplerCube uLive;
+uniform float uLiveMix;
+vec3 flakeHash(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+
+vec3 metalFlakes(vec3 p, float lod) {
+  vec3 grid = mat3(1., 2., 2., 2., 1., -2., -2., 2., -1.) * p / 3.;
+  vec3 sum = vec3(0.);
+  // Crossfade between two fixed pitches so the grains stay on the body as the camera moves.
+  for (int i = 0; i < 2; i++) {
+    vec3 pos = grid * exp2(floor(lod) + float(i));
+    vec3 cell = floor(pos);
+    vec3 delta = fract(pos) - 0.35 - 0.30 * flakeHash(cell);
+    vec3 tilt = flakeHash(cell + 43.57) * 2.0 - 1.0;
+    float radius = 0.18 + 0.15 * carHash31(cell + 8.0);
+    float along = dot(delta, tilt);
+    float d = sqrt(dot(delta, delta) + along * along);
+    float grain = 1.0 - smoothstep(radius * 0.54, radius + 0.02, d);
+    sum += tilt * grain * (i == 0 ? 1.0 - fract(lod) : fract(lod));
+  }
+  return sum;
+}
+`;
+
+const FLAKE_NORMALS = /* glsl */ `
+{
+  float px = length(fwidth(vCarLocalPos));
+  float visibility = carGloss * (1.0 - smoothstep(0.35, 0.9, px * 230.0));
+  if (visibility > 0.0 && uPaintFlake > 0.0) {
+    float lod = clamp(-log2(max(px * 1.55, 1e-5)), 8.1, 10.4);
+    vec3 tilt = metalFlakes(vCarLocalPos, lod);
+    #ifdef CAR_DEEP_FLAKES
+      // A dimmer population just below the surface shifts in parallax by up to 0.12 mm.
+      vec3 ray = normalize(normalize(vViewPosition) * normalMatrix);
+      tilt += 0.44 * metalFlakes(vCarLocalPos + 0.019 - ray * 0.00012, lod + 0.43);
+    #endif
+    normal = normalize(normal + normalMatrix * tilt * 0.18 * saturate(uPaintFlake * 2.5) * visibility);
+  }
+  #if defined(CAR_DEEP_FLAKES) && defined(USE_CLEARCOAT)
+    // Very shallow orange peel bends only the top reflection.
+    float coatDetail = carGloss * (1.0 - smoothstep(0.002, 0.008, px));
+    if (coatDetail > 0.0) {
+      vec3 p = vCarLocalPos * vec3(207., 231., 197.);
+      vec3 ripple = sin(p.zxy + 0.67 * p.yzx + sin(p + 0.47 * p.zxy));
+      clearcoatNormal = normalize(clearcoatNormal + normalMatrix * ripple * 0.0016 * coatDetail);
+    }
+  #endif
+}
+`;
+
+function baseCoat(flakes) {
+  const colourGrain = flakes ? 'uPaintFlake > 0.001 && carGloss == 0.0' : 'uPaintFlake > 0.001';
+  return /* glsl */ `
 {
   float dotNV = clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 );
   float carDist = length( vViewPosition );
@@ -354,7 +461,7 @@ const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
     vec3 flopTarget = mix( uPaintFlop, skinFlop, uSkinMix * 0.85 );
     coatColor = mix( coatColor, flopTarget, flopT );
     coatColor = applyPpfIridescence( coatColor, uPaintFlop, vCarLocalNormal, dotNV );
-    if ( uPaintFlake > 0.001 ) {
+    if ( ${colourGrain} ) {
       float f1 = carHash31( floor( vCarLocalPos * 230.0 ) );
       float sparkle = smoothstep( 0.80, 0.99, f1 ) * uPaintFlake * detailFade * ( 0.35 + 0.65 * dotNV )
         * ( 1.0 - smoothstep( 0.35, 0.9, length( fwidth( vCarLocalPos ) ) * 230.0 ) ); // no sparkle crawl when flakes go sub-pixel
@@ -380,7 +487,7 @@ const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
     vec3 flopTarget = mix( uPaintFlop, skinFlop, uSkinMix * 0.85 );
     coatColor = mix( coatColor, flopTarget, flopT );
     coatColor = applyPpfIridescence( coatColor, uPaintFlop, vCarLocalNormal, dotNV );
-    if ( uPaintFlake > 0.001 ) {
+    if ( ${colourGrain} ) {
       float f1 = carHash31( floor( vCarLocalPos * 230.0 ) );
       float sparkle = smoothstep( 0.80, 0.99, f1 ) * uPaintFlake * detailFade * ( 0.35 + 0.65 * dotNV )
         * ( 1.0 - smoothstep( 0.35, 0.9, length( fwidth( vCarLocalPos ) ) * 230.0 ) ); // no sparkle crawl when flakes go sub-pixel
@@ -400,10 +507,12 @@ const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
   }
 }
 `;
+}
 
 // Panel-local artwork follows the same vertices as the wrap, including the moving Supra lid.
 // Flip Z only on the right door, where the driver's forward direction is screen-right.
-const FITTED_PANELS = /* glsl */ `
+function fittedPanels(flakes) {
+  return /* glsl */ `
 if ( uPaintMode < 1.5 || uCarbonHood > 0.5 ) {
   vec3 p = vCarLocalPos;
   if ( uDoorFit.z > 0.0 && abs(p.x) > 0.60 && abs(vCarLocalNormal.x) > 0.48 ) {
@@ -412,7 +521,7 @@ if ( uPaintMode < 1.5 || uCarbonHood > 0.5 ) {
       vec4 board = texture2D(uDoorBoard, uvBoard);
       diffuseColor.rgb = mix(diffuseColor.rgb, board.rgb, board.a);
       roughnessFactor = mix(roughnessFactor, 0.46, board.a);
-      metalnessFactor *= 1.0 - board.a;
+      metalnessFactor *= 1.0 - board.a;${flakes ? '\n      carGloss *= 1.0 - board.a;' : ''}
     }
   }
   if ( uCarbonHood > 0.5 ) {
@@ -425,16 +534,41 @@ if ( uPaintMode < 1.5 || uCarbonHood > 0.5 ) {
       float thread = sin(weave.x * 3.14159) * sin(weave.y * 6.28318) * detail;
       diffuseColor.rgb = vec3(0.039,0.045,0.054) * (1.0 + 0.66 * thread);
       roughnessFactor = 0.32 + 0.12 * thread;
-      metalnessFactor = 0.25;
+      metalnessFactor = 0.25;${flakes ? '\n      carGloss = 0.0;' : ''}
     }
   }
 }
+`;
+}
+
+// Opaque number boards and the fitted carbon lid cover the original finish.
+// Keep the old colour grain on satin, carbon and brushed wraps.
+const GLOSS_MASK = /* glsl */ `
+float carGloss = uPaintMode < 0.5 ? 1.0 : carZoneMask;
+if (uSkinFinish > 0.5 || uPaintRoughness >= 0.30 || uPaintMode > 1.5) carGloss = 0.0;
+`;
+const LEGACY_PAINT = baseCoat(false) + '\n' + fittedPanels(false);
+const FLAKE_PAINT = GLOSS_MASK + baseCoat(true) + fittedPanels(true) + FLAKE_NORMALS;
+
+// Keep the night sky fill visible behind dark trees. Compress the combined
+// moon glint on metal and lacquer so a bright spot keeps its paint colour.
+const NIGHT_GLOSS = /* glsl */ `
+#ifdef USE_CLEARCOAT
+  vec3 directGlint = reflectedLight.directSpecular + clearcoatSpecularDirect * material.clearcoat;
+  float peak = max(directGlint.r, max(directGlint.g, directGlint.b));
+  float shoulder = 1.0 / (1.0 + 0.48 * max(0.0, peak - 0.36));
+  float gain = mix(1.0, shoulder, carGloss * uNightFill);
+  reflectedLight.directSpecular *= gain;
+  clearcoatSpecularDirect *= gain;
+#endif
+  carLiveCoverage *= 0.55;
 `;
 
 // A broad, cool sky reflection on the painted shell. Keep its hue from the
 // actual wrap, including on metallic panels with very little diffuse light.
 // This doesn't add scene lights or raise the exposure of the road and sky.
-const NIGHT_REFLECTION = /* glsl */ `
+function nightReflection(live) {
+  return /* glsl */ `
 if ( uNightFill > 0.0 && uPaintMode < 1.5 ) {
   vec3 N = inverseTransformDirection( normal, viewMatrix );
   float sky = smoothstep( -0.45, 0.85, N.y );
@@ -442,8 +576,32 @@ if ( uNightFill > 0.0 && uPaintMode < 1.5 ) {
   float panel = uPaintMode < 0.5 ? 1.0 : carZoneMask;
   vec3 bounce = diffuseColor.rgb * mix( 0.15, 0.53, sky );
   vec3 sheen = vec3( 0.62, 0.78, 1.0 ) * ( 0.012 + 0.05 * sky + 0.17 * edge );
-  reflectedLight.indirectSpecular += ( bounce + sheen ) * panel * uNightFill;
+${live ? NIGHT_GLOSS : ''}  reflectedLight.indirectSpecular += ( bounce + sheen ) * panel * uNightFill${live ? ' * (1.0 - carLiveCoverage) * mix(1.0, 0.72, carGloss)' : ''};
 }
+`;
+}
+
+// Capture over transparent black. Where no nearby object is present the
+// existing prefiltered sky fills in, including on partially covered texels.
+const LOCAL_REFLECTION = /* glsl */ `
+float carLiveCoverage = 0.0;
+#if defined(USE_CLEARCOAT) && defined(RE_IndirectSpecular)
+{
+  float amount = uLiveMix * carGloss * (1.0 - smoothstep(0.08, 0.30, material.clearcoatRoughness));
+  if (uLiveMix > 0.0) {
+    vec3 R = reflect(-geometryViewDir, geometryClearcoatNormal);
+    R = normalize((vec4(R, 0.0) * viewMatrix).xyz);
+    // Filter by the wider of the lacquer lobe and a screen pixel. Sampling
+    // only the base level aliases trees on wheel arches and sharp creases.
+    float footprint = max(length(dFdx(R)), length(dFdy(R)));
+    float lobe = 2.0 * pow2(material.clearcoatRoughness);
+    float texels = float(textureSize(uLive, 0).x) * max(footprint, lobe);
+    vec4 localLight = textureLod(uLive, R, log2(max(1.0, texels)));
+    carLiveCoverage = amount * localLight.a;
+    clearcoatRadiance = clearcoatRadiance * (1.0 - carLiveCoverage) + amount * localLight.rgb;
+  }
+}
+#endif
 `;
 
 const FRAGMENT_CLEARCOAT_AFTER = /* glsl */ `
@@ -458,6 +616,15 @@ if ( uPaintMode < 0.5 ) {
 } else if ( uPaintMode > 1.5 && uPaintMode < 2.5 ) {
   material.clearcoat = saturate( mix( 0.0, 0.42, carZoneMask ) );
 }
+#endif
+`;
+
+// Preserve the normal-derivative roughness that Three calculates for
+// curved panels. Restoring just the paint uniform discarded this term.
+const FILTERED_CLEARCOAT = FRAGMENT_CLEARCOAT_AFTER + /* glsl */ `
+#ifdef USE_CLEARCOAT
+  float coatBlur = max(material.clearcoatRoughness, 0.0525) + geometryRoughness;
+  material.clearcoatRoughness = mix(material.clearcoatRoughness, min(1.0, coatBlur), carGloss);
 #endif
 `;
 
@@ -512,22 +679,31 @@ export function patchCarPaint(material, options = {}) {
   const previousKey = material.customProgramCacheKey;
   material.onBeforeCompile = function onBeforeCompile(shader, renderer) {
     previous?.call(this, shader, renderer);
+    const layers = this.userData.flakeLayers;
+    if (layers === 2) shader.defines = { ...shader.defines, CAR_DEEP_FLAKES: '' };
+    const pars = layers ? FRAGMENT_PARS + FLAKE_PARS : FRAGMENT_PARS;
+    const paint = layers ? FLAKE_PAINT : LEGACY_PAINT;
     Object.assign(shader.uniforms, paintUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX_MAIN}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FRAGMENT_PARS}`)
+      .replace('#include <common>', `#include <common>\n${pars}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${options.panelMask === 'gt3r' ? GT3R_MASK : FRAGMENT_MAP_AFTER}`)
       .replace('#include <color_fragment>', FRAGMENT_COLOR_REPLACE)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAGMENT_ROUGH_AFTER}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${FRAGMENT_METAL_AFTER}`)
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${NIGHT_REFLECTION}`)
-      .replace('#include <lights_physical_fragment>', `${FRAGMENT_BEFORE_LIGHTING}\n${FITTED_PANELS}\n#include <lights_physical_fragment>\n${FRAGMENT_CLEARCOAT_AFTER}`);
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${nightReflection(layers)}`)
+      .replace('#include <lights_physical_fragment>', `${paint}\n#include <lights_physical_fragment>\n${layers ? FILTERED_CLEARCOAT : FRAGMENT_CLEARCOAT_AFTER}`);
+    if (layers) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${LOCAL_REFLECTION}`);
+    }
   };
   material.customProgramCacheKey = function customProgramCacheKey() {
     const prev = previousKey ? previousKey.call(this) : '';
-    return `${prev}|car-paint-skin-v4|${options.panelMask || 'atlas'}`;
+    const key = `${prev}|car-paint-skin-v4|${options.panelMask || 'atlas'}`;
+    return this.userData.flakeLayers ? `${key}|flakes-${this.userData.flakeLayers}` : key;
   };
   material.needsUpdate = true;
   return material;

@@ -18,6 +18,7 @@ import { CARS, getCar } from '../vehicle/cars.js';
 const DOOR_FIT = {
   gt: [-0.03, 0.555, 0.56], thar: [-0.19, 0.83, 0.60], tokyo: [-0.30, 0.59, 0.56],
   raijin: [-0.04, 0.58, 0.57], strada: [-0.17, 0.485, 0.45], supra: [-0.07, 0.55, 0.56],
+  vortice: [-.398, .495, .41],
 };
 
 const WHEEL_NODES = { frontLeft: 'wheel_FL', frontRight: 'wheel_FR', rearLeft: 'wheel_RL', rearRight: 'wheel_RR' };
@@ -29,10 +30,9 @@ const RIG_WHEEL_NODES = {
 };
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const templates = new Map();
-function cabinMesh(template) {
-  return template.getObjectByName('A80_ExteriorCabin') || template.getObjectByName('ROXX_cabin') || template.getObjectByName('GT3R_ExteriorCabin')
-    || template.getObjectByName('Tokyo_ExteriorCabin') || template.getObjectByName('RJ_ExteriorCabin')
-    || template.getObjectByName('Strada_ExteriorCabin');
+function cabinMesh(template, car) {
+  const name = car.modelNodes?.cabin ?? getCar(car.id).modelNodes?.cabin;
+  return name && template.getObjectByName(name);
 }
 
 const loading = new Map();
@@ -68,8 +68,8 @@ export function loadCarModels(ids) {
     if (!loading.has(car.id)) {
       loading.set(car.id, loadTimedModel(loader => loader.loadAsync(car.model))
         .then(({ scene }) => {
-          const cabin = cabinMesh(scene);
-          if (cabin && car.id !== 'supra') removeStaticWheel(cabin, car.id);
+          const cabin = cabinMesh(scene, car);
+          if (cabin && car.modelNodes?.staticWheel) removeStaticWheel(cabin, car.id);
           templates.set(car.id, scene);
         })
         .catch((error) => {
@@ -167,6 +167,70 @@ function finishMode(spec) {
   return PAINT_MODES.TRIM_ONLY;
 }
 
+// The barrel sits in the shadow of the spokes. A single alloy primitive
+// keeps its inner surface and the spoke faces on the same draw call.
+const BARREL = /* glsl */ `
+  float barrel = smoothstep(0.205, 0.236, length(vCarLocalPos.yz));
+  float spoke = smoothstep(0.035, 0.123, abs(vCarLocalPos.x));
+  outgoingLight *= mix(1.0, 0.23, barrel * (1.0 - spoke));
+`;
+
+const SIDEWALL = /* glsl */ `
+  float shoulder = smoothstep(0.116, 0.14, abs(vCarLocalPos.x));
+  float radius = length(vCarLocalPos.yz);
+  float band = sin(radius * 1670.0) * (1.0 - smoothstep(.0007, .0024, fwidth(radius)));
+  outgoingLight *= mix(.74, 1.0 + .11 * band, shoulder);
+`;
+
+function detailFinish(material, finish) {
+  const prior = material.onBeforeCompile;
+  const key = material.customProgramCacheKey;
+  const shape = finish.barrel ? BARREL : finish.sidewall ? SIDEWALL : '';
+  const bounce = finish.skyBounce ? /* glsl */ `
+    // Grazing edges and upward-facing surfaces pick up more of the night sky.
+    float up = clamp(dot(normal, viewMatrix[1].xyz) * .5 + .5, 0.0, 1.0);
+    float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+    outgoingLight += uNightFill * ${finish.skyBounce.toFixed(4)} * vec3(.67,.79,1.0)
+      * (.10 + up * up + .45 * edge * edge);
+  ` : '';
+  material.onBeforeCompile = function onBeforeCompile(shader, renderer) {
+    prior.call(this, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+      shape + bounce + '\n#include <opaque_fragment>');
+  };
+  material.customProgramCacheKey = function customProgramCacheKey() {
+    return key.call(this) + '|detail-' + this.name + '-' + (finish.skyBounce || 0);
+  };
+}
+
+// The emitting core is narrower than its lens. Both use the same surface so
+// the highlight follows the housing through a dent without another draw call.
+function lampCore(material, finish) {
+  const [a, b, c] = (finish.projector || finish.lightGuide).map(n => n.toFixed(5));
+  const core = finish.projector ? /* glsl */ `
+    float r = length(vLampXY - vec2(${a}, ${b}));
+    totalEmissiveRadiance *= 1.0 + 3.5 * (1.0 - smoothstep(.002, ${c}, r));
+  ` : /* glsl */ `
+    float centre = ${a} + vLampXY.x * (${b} + ${c} * vLampXY.x);
+    float width = max(.002, fwidth(vLampXY.y));
+    float core = 1.0 - smoothstep(.0004, .002 + width, abs(vLampXY.y - centre));
+    totalEmissiveRadiance *= vec3(1.0) + vec3(1.5, 5.0, 3.0) * core;
+  `;
+  const prior = material.onBeforeCompile;
+  const key = material.customProgramCacheKey;
+  material.onBeforeCompile = function onBeforeCompile(shader, renderer) {
+    prior.call(this, shader, renderer);
+    const varying = 'varying vec2 vLampXY;\n';
+    shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvLampXY = vec2(abs(position.x), position.y);');
+    shader.fragmentShader = varying + shader.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n' + core);
+  };
+  material.customProgramCacheKey = function customProgramCacheKey() {
+    return key.call(this) + '|lamp-' + finish.role + '-' + [a, b, c].join('-');
+  };
+}
+
 function makeFinish(material, car, hasVertexColors) {
   const name = material.name.replace(/\.\d+$/, '');
   const finish = car.bakedTexture ? car.finish?.scan : car.finish?.[name];
@@ -236,6 +300,10 @@ function makeFinish(material, car, hasVertexColors) {
       };
       copy.customProgramCacheKey = () => `scan-saturation-${amount}`;
     }
+    if (copy.userData.carPaintUniforms && (finish.barrel || finish.sidewall || finish.skyBounce)) {
+      detailFinish(copy, finish);
+    }
+    if (finish.projector || finish.lightGuide) lampCore(copy, finish);
     return copy;
   }
   copy = material.clone();
@@ -251,6 +319,11 @@ function makeFinish(material, car, hasVertexColors) {
 }
 
 export class ModelCar extends ProceduralCar {
+  setNightFinish(night) {
+    super.setNightFinish(night);
+    for (const material of this.skyLitTrim || []) material.userData.carPaintUniforms.uNightFill.value = night ? 1 : 0;
+  }
+
   // RemotePlayers uses the compact lamp API without a CarLights rig.
   setBraking(on) {
     if (!this.gtLamps) return super.setBraking(on);
@@ -289,6 +362,9 @@ export class ModelCar extends ProceduralCar {
       const key = `${material.uuid}:${hasVertexColors ? 1 : 0}:${bonnet}`;
       if (!copies.has(key)) {
         const copy = makeFinish(material, car, hasVertexColors);
+        if (copy.userData.paintDefaults?.skyBounce && copy.userData.carPaintUniforms) {
+          (this.skyLitTrim ??= []).push(copy);
+        }
         if (copy.userData.gtLamp) (this.gtLamps ??= {})[copy.userData.gtLamp] = copy;
         if (copy.name === 'Tokyo_Carbon') this.carbonMaterial = copy;
         if (copy.name === 'GT3R_Number') copy.visible = false; // superseded by the fitted door artwork
@@ -319,12 +395,15 @@ export class ModelCar extends ProceduralCar {
     };
     const instance = (node) => {
       const object = node.clone(true);
+      // A multi-material panel can have unnamed primitives below its hinge.
+      const lid = car.bonnet && object.getObjectByName(car.bonnet);
       object.traverse((child) => {
         if (!child.isMesh) return;
         const hasColors = Boolean(child.geometry?.attributes?.color);
+        const onLid = Boolean(lid?.getObjectById(child.id));
         child.material = Array.isArray(child.material)
-          ? child.material.map((m) => own(m, hasColors))
-          : own(child.material, hasColors, Boolean(car.bonnet && child.name.startsWith(car.bonnet)));
+          ? child.material.map((m) => own(m, hasColors, onLid))
+          : own(child.material, hasColors, onLid);
         child.castShadow = true;
         child.receiveShadow = true;
       });
@@ -342,12 +421,19 @@ export class ModelCar extends ProceduralCar {
       this.bodyMesh = body;
       if (car.bonnet) {
         this.bonnet = body.getObjectByName(car.bonnet);
-        this.engineBay = body.getObjectByName('A80_Engine');
-        this.coolingFan = this.engineBay?.getObjectByName('A80_Fan');
+        const nodes = car.modelNodes;
+        this.engineBay = body.getObjectByName(nodes.engine);
+        if (nodes.fan) this.coolingFan = this.engineBay?.getObjectByName(nodes.fan);
+        if (nodes.wing) {
+          this.wing = body.getObjectByName(nodes.wing);
+          if (this.wing) this.wing.visible = false;
+        }
+        const angle = nodes.lidAngleDeg ? THREE.MathUtils.degToRad(nodes.lidAngleDeg) : 1.14;
+        this.lidAngle = nodes.lid === 'rear' ? -angle : angle;
         this.setBonnet(0);
       }
       // Exterior cabin sits behind the glass. CarVisual swaps it for the animated driver layout.
-      const exteriorCabin = cabinMesh(template);
+      const exteriorCabin = cabinMesh(template, car);
       if (exteriorCabin) this.chassis.add(instance(exteriorCabin));
     } else {
       body = new THREE.Group();
@@ -454,6 +540,7 @@ export class ModelCar extends ProceduralCar {
     }
     if (!car.bonnet) this.moveCover = attachEngineCover(this, car);
     this.wheelCentreY = this.wheelPivots.get('frontLeft').position.y;
+    if (car.factoryPaint) this.setPaint(car.factoryPaint);
     return this;
   }
 
@@ -469,7 +556,7 @@ export class ModelCar extends ProceduralCar {
     fraction = THREE.MathUtils.clamp(fraction, 0, 1);
     if (this.moveCover) this.moveCover(fraction);
     else {
-      this.bonnet.rotation.x = 1.14 * fraction;
+      this.bonnet.rotation.x = this.lidAngle * fraction;
       this.engineBay.visible = fraction > 0;
     }
     this.syncEngineKits();
@@ -538,7 +625,11 @@ export class ModelCar extends ProceduralCar {
     }
     for (const mat of this.rimMaterials) {
       const defs = mat.userData.paintDefaults || {};
-      if (mat.userData.paintMode === PAINT_MODES.MASKED_RIM) {
+      if (defs.factorySilver && colorOrRim?.id === 'silver') {
+        mat.color.set(defs.factorySilver);
+        mat.roughness = defs.roughness;
+        mat.metalness = defs.metalness;
+      } else if (mat.userData.paintMode === PAINT_MODES.MASKED_RIM) {
         setCarPaintUniforms(mat, {
           rimColor: color,
           rimMetalness: metalness ?? defs.rimMetalness ?? 0.88,

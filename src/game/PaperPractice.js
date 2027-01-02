@@ -3,6 +3,9 @@ import { RaceSession } from './RaceSession.js';
 import { STEER_TELEPORT } from '../ghost/ghostCodec.js';
 import { formatSpeed } from '../ui/units.js';
 
+const VORTICE_HOLD_SECONDS = .2;
+const TIME_EPSILON = 1e-6;
+
 export const TASKS = {
   hatch: 'Use power in the first half, then lift for 0.2 s. Compare road margin.',
   gt: 'Brake on approach. Release before turn-in and keep the body inside the edge.',
@@ -10,6 +13,7 @@ export const TASKS = {
   tokyo: 'Steer smoothly. Keep the exit to one correction or fewer.',
   raijin: 'Add power as you unwind. Hold gas with straight steering for 0.3 s.',
   strada: 'Finish braking before entry. Add power in the final third.',
+  vortice: 'Coast for 0.2 s in the first half, then hold power for 0.2 s in the final third.',
   supra: 'Lift for 0.2 s near entry, then power out as you unwind.',
 };
 
@@ -23,6 +27,7 @@ export class HandlingTask {
     this.braked = this.lateBrake = this.early = this.lift = this.coast = 0;
     this.power = this.unwind = this.corrections = this.sign = 0;
     this.currentLift = this.currentCoast = this.currentPower = 0;
+    this.exitHold = this.bestExitHold = 0;
   }
   sample(dt, progress, loc, state, controls) {
     if (progress < 0) {
@@ -38,7 +43,10 @@ export class HandlingTask {
     const lifting = !gas && (this.car === 'hatch' ? this.early >= .1 && progress < .8 : progress <= .4);
     this.currentLift = lifting ? this.currentLift + dt : 0;
     this.lift = Math.max(this.lift, this.currentLift);
-    this.currentCoast = !gas && !brake && progress < .6 ? this.currentCoast + dt : 0;
+    const coasting = this.car === 'vortice'
+      ? state.forwardSpeed > 3 && controls.throttle <= .05 && progress <= .5
+      : !gas && progress < .6;
+    this.currentCoast = coasting && !brake ? this.currentCoast + dt : 0;
     this.coast = Math.max(this.coast, this.currentCoast);
     if (progress < .6) return;
     const angle = state.steerAngle;
@@ -46,7 +54,10 @@ export class HandlingTask {
       if (this.sign && Math.sign(angle) !== this.sign) this.corrections++;
       this.sign = Math.sign(angle);
     }
-    if (gas && !brake && progress >= 2/3) this.power += dt;
+    const poweringOut = gas && !brake && progress >= 2/3;
+    if (poweringOut) this.power += dt;
+    this.exitHold = poweringOut ? this.exitHold + dt : 0;
+    this.bestExitHold = Math.max(this.bestExitHold, this.exitHold);
     this.currentPower = gas && !brake && Math.abs(angle) < .1 ? this.currentPower + dt : 0;
     this.unwind = Math.max(this.unwind, this.currentPower);
   }
@@ -60,6 +71,8 @@ export class HandlingTask {
       tokyo: [this.corrections <= 1 && this.margin >= 0, 'Exit corrections ' + this.corrections],
       raijin: [this.unwind >= .299, 'Straight power ' + seconds(this.unwind)],
       strada: [this.braked > 0 && this.lateBrake <= .05 && this.power >= .1, 'Late braking ' + seconds(this.lateBrake) + ' · Power ' + seconds(this.power)],
+      vortice: [Math.min(this.coast, this.bestExitHold) + TIME_EPSILON >= VORTICE_HOLD_SECONDS,
+        'Coast ' + seconds(this.coast) + ' · Exit power ' + seconds(this.bestExitHold)],
       supra: [this.lift >= .199 && this.unwind >= .1, 'Entry lift ' + seconds(this.lift) + ' · Straight power ' + seconds(this.unwind)],
     }[this.car];
     return { pass, detail, margin: this.margin };

@@ -10,6 +10,7 @@ const voices = {
   tokyo:  { order: 6, pipe: [154, 105, 192], compressor: 5100 },
   raijin: { order: 5, pipe: [325, 217, 410], compressor: 5750 },
   strada: { order: 4, pipe: [255, 172, 335], compressor: 4420 },
+  vortice: { order: 3, pipe: [374, 241, 502], compressor: 6230 },
   supra:  { order: 5, pipe: [278, 169, 358], compressor: 4210 },
 };
 

@@ -5,7 +5,7 @@ const scissor = new Vector4();
 
 // Draw before the main view clears the canvas. A separate render target would
 // compile a second set of world shaders (linear output without tone mapping).
-export function renderInset(renderer, scene, camera, frame = null) {
+export function renderInset(renderer, scene, camera, frame = null, primeShadows = false) {
   if (renderer.getRenderTarget()) return false;
   const { width, height } = frame?.image ?? { width: 96, height: 64 };
   if (renderer.domElement.width < width || renderer.domElement.height < height) return false;
@@ -15,7 +15,8 @@ export function renderInset(renderer, scene, camera, frame = null) {
   const test = renderer.getScissorTest();
   const { autoUpdate, needsUpdate } = renderer.shadowMap;
   try {
-    renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = primeShadows;
     renderer.setViewport(0, 0, width / ratio, height / ratio);
     renderer.setScissor(0, 0, width / ratio, height / ratio);
     renderer.setScissorTest(true);
@@ -47,11 +48,18 @@ export function warmCockpit(renderer, scene, cockpit) {
     marked.push(node);
   }
   try {
-    scene.traverseVisible(node => { if (node.isLight) include(node); });
+    // Before the first main frame a comparison sampler has no depth texture.
+    // Allocate it once on the cockpit layer. Mirrors can reuse it thereafter.
+    let primeShadows = false;
+    scene.traverseVisible(node => {
+      if (!node.isLight) return;
+      include(node);
+      if (renderer.shadowMap.enabled && node.castShadow && !node.shadow?.map) primeShadows = true;
+    });
     cockpit.visible = true;
     if (cockpit.rearView) cockpit.rearView.screen.material = cockpit.rearView.feed;
     cockpit.traverseVisible(node => { if (node.isMesh) include(node); });
-    cockpit.warmed = renderInset(renderer, scene, camera);
+    cockpit.warmed = renderInset(renderer, scene, camera, null, primeShadows);
   } catch (error) {
     console.warn('Cockpit preloading unavailable', error);
   } finally {

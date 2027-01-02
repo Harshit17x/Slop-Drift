@@ -25,6 +25,7 @@ const DEFAULT = [
   'src/assets/cars/tokyo.glb',
   'src/assets/cars/strada.glb',
   'src/assets/cars/supra.glb',
+  'src/assets/cars/vortice.glb',
   'src/assets/cars/rally-kit.glb',
   'src/assets/maps/apex-pylon.glb',
   'src/assets/maps/apex-grid-gt.glb',
@@ -34,6 +35,8 @@ const DEFAULT = [
   'src/assets/maps/mussoorie/props.glb',
 ];
 const FLAGS = ['-cc', '-kn', '-km', '-ke', '-vpf', '-vtf'];
+// Large gloss panels show the steps between adjacent 8-bit normals.
+const NORMAL_BITS = new Map([['vortice.glb', 12]]);
 
 function extensionsUsed(file) {
   const raw = readFileSync(file);
@@ -41,7 +44,11 @@ function extensionsUsed(file) {
   return JSON.parse(raw.subarray(20, 20 + length).toString('utf8')).extensionsUsed || [];
 }
 
-const files = process.argv.slice(2).length ? process.argv.slice(2) : DEFAULT.map((f) => path.join(root, f));
+const requested = process.argv.slice(2);
+const files = requested.length ? requested.map((name) => {
+  const asset = DEFAULT.find((file) => path.basename(file, '.glb') === name);
+  return asset ? path.join(root, asset) : name;
+}) : DEFAULT.map((f) => path.join(root, f));
 const gltfpackCli = path.join(root, 'node_modules', 'gltfpack', 'cli.js');
 for (const file of files) {
   if (extensionsUsed(file).includes('EXT_meshopt_compression')) {
@@ -50,7 +57,9 @@ for (const file of files) {
   }
   const before = statSync(file).size;
   const tmp = `${file}.tmp.glb`;
-  execFileSync(process.execPath, [gltfpackCli, '-i', file, '-o', tmp, ...FLAGS], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const bits = NORMAL_BITS.get(path.basename(file));
+  const precision = bits ? ['-vn', String(bits)] : [];
+  execFileSync(process.execPath, [gltfpackCli, '-i', file, '-o', tmp, ...FLAGS, ...precision], { stdio: ['ignore', 'ignore', 'inherit'] });
   renameSync(tmp, file);
   const after = statSync(file).size;
   console.log(`done  ${path.relative(root, file)}  ${(before / 1024).toFixed(0)} KB -> ${(after / 1024).toFixed(0)} KB`);

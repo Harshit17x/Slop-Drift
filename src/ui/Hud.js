@@ -4674,13 +4674,15 @@ export class Hud {
   setEngineView(open) {
     const button = this.q('[data-act="garage-engine"]');
     if (!button) return;
-    this.inspectEngine = Boolean(open && getCar(this.selectedCarId()).bonnet);
+    const car = getCar(this.selectedCarId());
+    this.inspectEngine = Boolean(open && car.bonnet);
     this.q('.sdh-garage-view')?.classList.toggle('is-engine-open', this.inspectEngine);
     this.syncGarageRev();
-    button.textContent = this.inspectEngine ? 'CLOSE HOOD' : 'ENGINE';
+    const cover = car.modelNodes?.lid === 'rear' ? 'cover' : 'hood';
+    button.textContent = this.inspectEngine ? `CLOSE ${cover.toUpperCase()}` : 'ENGINE';
     button.classList.toggle('is-on', this.inspectEngine);
     button.setAttribute('aria-pressed', String(this.inspectEngine));
-    button.title = this.inspectEngine ? 'Close hood' : 'Open hood and inspect engine';
+    button.title = this.inspectEngine ? `Close ${cover}` : `Open ${cover} and inspect engine`;
   }
 
   syncGarageRev() {

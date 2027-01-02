@@ -39,6 +39,12 @@ const mounts = {
     turbo: [.371,.094,.103], outlet: [.092,.04,.242],
     head: [.226,.049,-.067,.14,.409,4], banks: true, twin: true,
   },
+  vortice: {
+    y: .752, z: 1.29, rear: true,
+    filter: [.369,.091,-.115], inlet: [.115,.073,-.202],
+    turbo: [.39,.085,.131], outlet: [.108,.068,.247],
+    head: [.225,.066,0,.139,.515,5], banks: true, twin: true,
+  },
   supra: {
     y: .65, z: -1.35,
     filter: [.394,.049,-.428], inlet: [.298,-.012,-.172],

@@ -6,7 +6,7 @@ import { NitroJets } from './NitroJets.js';
 import { Cockpit, cockpitEye } from './Cockpit.js';
 import { createCarModel } from './ModelCar.js';
 import { getCar } from '../vehicle/cars.js';
-import { BODY_POSE, bodyPoseTarget, smoothBodyPose, springBodyPose, visibleCompression } from './bodyPose.js';
+import { BODY_POSE, bodyPoseTarget, clearSplitter, smoothBodyPose, springBodyPose, visibleCompression } from './bodyPose.js';
 import { CarLights } from './CarLights.js';
 
 const SPIN_AXIS = new THREE.Vector3(0, 1, 0);
@@ -27,7 +27,7 @@ export class CarVisual {
    * @param {{x:number,y:number,z:number}[]} options.wheelLayout  Vehicle.wheelLayout (rest wheel centres).
    * @param {string} [options.carId]  An id from src/vehicle/cars.js.
    */
-  constructor({ color = 0xe9eef5, wheelLayout, carId = 'hatch', deferCockpit = false }) {
+  constructor({ color = 0xe9eef5, wheelLayout, carId = 'hatch', deferCockpit = false, world = null }) {
     this.model = createCarModel(carId, { color, wheelLayout });
     this.group = this.model;
     this.carId = this.model.carDef ? carId : 'hatch';
@@ -91,6 +91,11 @@ export class CarVisual {
     this.bodyPoseTarget = { roll: 0, pitch: 0, squat: 0 };
     this.bodyVelocity = { roll: 0, pitch: 0 };
     this.bodyTuning = { ...BODY_POSE, ...getCar(this.carId).tuning.bodyPose };
+    if (this.bodyTuning.splitter) {
+      this.world = world;
+      this.splitterPoint = new THREE.Vector3();
+      this.contactPose = { ...this.bodyPose };
+    }
   }
 
   resetBodyMotion() {
@@ -230,12 +235,13 @@ export class CarVisual {
       bodyPoseTarget(state.wheels, this.poseGeometry, target, tuning);
       springBodyPose(pose, target, this.bodyVelocity, dt, tuning);
     }
-    this.model.setBodyDynamics?.(pose);
+    const visible = clearSplitter(pose, state, this.world, tuning.splitter, this.splitterPoint, this.contactPose);
+    this.model.setBodyDynamics?.(visible);
     for (let i = 0; i < 4; i += 1) {
       const wheel = state.wheels[i];
       const pivot = this.poseGeometry.pivots[i];
       const clearance = i < 2 ? tuning.archFront : tuning.archRear;
-      this.model.setSuspension(WHEEL_KEYS[i], visibleCompression(wheel.compression, pivot, pose, clearance));
+      this.model.setSuspension(WHEEL_KEYS[i], visibleCompression(wheel.compression, pivot, visible, clearance));
       this.model.setWheelSpin(WHEEL_KEYS[i], wheel.spinAngle);
       if (this.carId === 'hatch') this.model.setTyreSurface(WHEEL_KEYS[i], wheel, state.speed, dt);
     }

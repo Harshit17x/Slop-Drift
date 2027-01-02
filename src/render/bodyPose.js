@@ -122,3 +122,25 @@ export function visibleCompression(compression, pivot, pose, clearance) {
   const arch = clearance + pose.squat + pivot.x * pose.roll - pivot.z * pose.pitch;
   return Math.min(compression, arch);
 }
+
+/** Resolve a nose strike around the rear axle without feeding it back into the suspension spring. */
+export function clearSplitter(pose, state, world, splitter, point, result) {
+  if (!splitter || !world) return pose;
+  // Recorded poses have a quaternion but no separate up vector.
+  const q = state.quaternion;
+  const up = state.up?.y ?? 1 - 2 * (q.x * q.x + q.z * q.z);
+  if (up < splitter.minUp) return pose;
+  const { y, z, pivotZ, clearance, travel } = splitter;
+  const c = Math.cos(pose.pitch), s = Math.sin(pose.pitch);
+  const height = y * Math.cos(pose.roll);
+  point.set(-y * Math.sin(pose.roll), height * c - z * s + pose.squat, height * s + z * c);
+  point.applyQuaternion(state.quaternion).add(state.position);
+  const gap = point.y - world.heightAt(point.x, point.z, point.y);
+  if (gap >= clearance) return pose;
+  const correction = Math.min(travel, (clearance - gap) / up);
+  const pitch = correction / (pivotZ - z);
+  result.pitch = pose.pitch + pitch;
+  result.roll = pose.roll;
+  result.squat = pose.squat + pivotZ * pitch;
+  return result;
+}
