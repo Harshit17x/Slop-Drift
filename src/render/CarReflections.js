@@ -58,22 +58,41 @@ function indexSurface(mesh) {
       blocks.push({ box: box.applyMatrix4(mesh.matrixWorld), start, end, materialIndex: group.materialIndex });
     }
   }
-  return { mesh, blocks, ranges: [], materials: Array.isArray(material) ? material : [material] };
+  return { mesh, blocks, nearby: [], ranges: [], materials: Array.isArray(material) ? material : [material] };
 }
 
-function selectRanges(surface, bounds) {
+function selectNearby(surface, bounds) {
   let last;
   let count = 0;
-  for (const block of surface.blocks) {
+  const { blocks, nearby } = surface;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
     if (!bounds.intersectsBox(block.box)) continue;
-    if (!last || last.materialIndex !== block.materialIndex || last.start + last.count !== block.start) {
-      last = surface.ranges[count++] ??= {};
-      last.start = block.start;
+    if (!last || last.materialIndex !== block.materialIndex || last.end !== block.start) {
+      last = nearby[count++] ??= {};
+      last.first = i;
       last.materialIndex = block.materialIndex;
     }
-    last.count = block.end - last.start;
+    last.last = i;
+    last.end = block.end;
   }
-  surface.ranges.length = count;
+  nearby.length = count;
+}
+
+// The same road can cross several cube faces. Trim only the invisible ends
+// of each run so a winding road never takes extra draw calls.
+function trimToFace({ nearby, blocks, ranges }, frustum) {
+  let count = 0;
+  for (const run of nearby) {
+    let { first, last } = run;
+    while (first <= last && !frustum.intersectsBox(blocks[first].box)) first++;
+    if (first > last) continue;
+    while (last > first && !frustum.intersectsBox(blocks[last].box)) last--;
+    run.start = blocks[first].start;
+    run.count = blocks[last].end - run.start;
+    ranges[count++] = run;
+  }
+  ranges.length = count;
 }
 
 // Three orders cube faces +X, -X, +Y, -Y, +Z, -Z. Keep the cameras fixed
@@ -103,6 +122,7 @@ export class CarReflections {
     this.batches = new Map();
     this.instanceTransform = new THREE.Matrix4();
     this.instanceBounds = new THREE.Sphere();
+    this.instancePool = [];
     this.cachePosition = new THREE.Vector3(Infinity, Infinity, Infinity);
     this.bounds = new THREE.Box3();
     this.surfaces = [];
@@ -157,7 +177,7 @@ export class CarReflections {
     this.forest.clear();
     this.ground?.geometry.dispose();
     this.ground = this.roads = null;
-    this.surfaces.length = this.roadPosts.length = this.trees.length = 0;
+    this.surfaces.length = this.roadPosts.length = this.trees.length = this.instancePool.length = 0;
     this.cachePosition.set(Infinity, Infinity, Infinity);
     this.target = this.cube = this.model = this.environment = null;
   }
@@ -312,9 +332,10 @@ export class CarReflections {
     this.cachePosition.copy(this.lastPosition);
     this.bounds.min.copy(this.cachePosition).addScalar(-CACHE_REACH);
     this.bounds.max.copy(this.cachePosition).addScalar(CACHE_REACH + PROBE_HEIGHT);
-    for (const surface of this.surfaces) selectRanges(surface, this.bounds);
+    for (const surface of this.surfaces) selectNearby(surface, this.bounds);
     this.trees.length = 0;
     if (!scenery.tiles || !scenery.group) return;
+    let used = 0;
     for (const tile of scenery.tiles) {
       if (tile.layer >= 2 || !this.bounds.intersectsSphere(tile.sphere)) continue;
       for (const mesh of tile.meshes) {
@@ -324,7 +345,13 @@ export class CarReflections {
         for (let i = 0; i < mesh.count; i++) {
           mesh.getMatrixAt(i, this.instanceTransform);
           this.instanceBounds.copy(mesh.geometry.boundingSphere).applyMatrix4(this.instanceTransform);
-          if (this.bounds.intersectsSphere(this.instanceBounds)) nearby.push(i);
+          // Static transforms are shared by all six faces until the probe
+          // leaves the cache. Only the frustum test changes between faces.
+          if (!this.bounds.intersectsSphere(this.instanceBounds)) continue;
+          const entry = this.instancePool[used++] ??= { sphere: new THREE.Sphere() };
+          entry.i = i;
+          entry.sphere.copy(this.instanceBounds);
+          nearby.push(entry);
         }
         if (nearby.length) this.trees.push({ mesh, nearby });
       }
@@ -344,10 +371,12 @@ export class CarReflections {
     let batch = this.batches.get(geometry);
     const count = nearby ? nearby.length : mesh.count;
     for (let n = 0; n < count; n++) {
-      const i = nearby ? nearby[n] : n;
-      mesh.getMatrixAt(i, this.instanceTransform);
-      this.instanceBounds.copy(geometry.boundingSphere).applyMatrix4(this.instanceTransform);
-      if (!this.frustum.intersectsSphere(this.instanceBounds)) continue;
+      const i = nearby ? nearby[n].i : n;
+      if (!nearby) {
+        mesh.getMatrixAt(i, this.instanceTransform);
+        this.instanceBounds.copy(geometry.boundingSphere).applyMatrix4(this.instanceTransform);
+      }
+      if (!this.frustum.intersectsSphere(nearby ? nearby[n].sphere : this.instanceBounds)) continue;
       if (!batch || batch.count === batch.instanceMatrix.count) {
         const capacity = batch ? batch.count * 2 : INITIAL_BATCH_SIZE;
         const next = new THREE.InstancedMesh(geometry, material, capacity);
@@ -387,9 +416,14 @@ export class CarReflections {
 
     // The forest and terrain cull manually against the chase camera. Use
     // their distant tree meshes here so off-screen trees can reflect too.
-    if (scenery.tiles) {
+    if (scenery.tiles || (!this.garage && this.surfaces.length)) {
       this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       this.frustum.setFromProjectionMatrix(this.viewProjection, renderer.coordinateSystem);
+      if (!this.garage) {
+        for (const surface of this.surfaces) trimToFace(surface, this.frustum);
+      }
+    }
+    if (scenery.tiles) {
       for (const batch of this.batches.values()) batch.count = 0;
       if (!this.garage && scenery.group) {
         for (const entry of this.trees) this._collectInstances(entry.mesh, entry.nearby);
